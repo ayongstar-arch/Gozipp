@@ -144,6 +144,36 @@ const ChatModal: React.FC<ChatModalProps> = ({
         return date.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
     };
 
+    // Zero-Token Instant Bilingual Ride-Hailing Auto-Translator (TH ⇄ EN / ZH)
+    const [autoTranslate, setAutoTranslate] = useState(true);
+    const translateMessageZeroToken = (text: string): string | null => {
+        if (!autoTranslate || !text) return null;
+        const t = text.trim();
+        const dict: Array<{ match: RegExp; out: string }> = [
+            { match: /ใกล้ถึงแล้ว/i, out: '🇬🇧 Almost there • 🇨🇳 快到了' },
+            { match: /รอสักครู่/i, out: '🇬🇧 Please wait a moment • 🇨🇳 请稍等' },
+            { match: /อยู่ตรงไหน|อยู่ไหน/i, out: '🇬🇧 Where are you located? • 🇨🇳 您在哪里？' },
+            { match: /รับทราบ|โอเค|ตกลง/i, out: '🇬🇧 Got it / Understood • 🇨🇳 收到' },
+            { match: /รอหน้าร้าน|หน้าร้าน/i, out: '🇬🇧 Waiting in front of the shop • 🇨🇳 在店门口等' },
+            { match: /เสื้อสีขาว/i, out: '🇬🇧 Wearing a white shirt • 🇨🇳 穿白色衣服' },
+            { match: /รีบหน่อย|รีบมาก/i, out: '🇬🇧 In a hurry, please • 🇨🇳 赶时间，麻烦快点' },
+            { match: /ขอบคุณ/i, out: '🇬🇧 Thank you! • 🇨🇳 谢谢！' },
+            { match: /ถึงแล้ว|มาถึงแล้ว/i, out: '🇬🇧 I have arrived at pickup • 🇨🇳 我已经到了' },
+            { match: /รถติด/i, out: '🇬🇧 Heavy traffic ahead • 🇨🇳 路上堵车' },
+            { match: /ปากซอย/i, out: '🇬🇧 At the alley entrance (Soi) • 🇨🇳 在巷口' },
+            { match: /ป้อม รปภ|ใต้ตึก/i, out: '🇬🇧 At security guardhouse / building lobby • 🇨🇳 在保安亭/楼下' },
+            { match: /where are you/i, out: '🇹🇭 คุณอยู่ตรงไหนครับ?' },
+            { match: /i am here|i'm here|arrived/i, out: '🇹🇭 ฉันรออยู่จุดนัดพบแล้ว' },
+            { match: /thank you|thanks/i, out: '🇹🇭 ขอบคุณครับ/ค่ะ' },
+            { match: /ok|okay/i, out: '🇹🇭 ตกลง / รับทราบครับ' },
+            { match: /hurry/i, out: '🇹🇭 รีบหน่อยนะครับ' },
+        ];
+        for (const item of dict) {
+            if (item.match.test(t)) return item.out;
+        }
+        return null;
+    };
+
     // Quick replies
     const quickReplies = myType === 'DRIVER'
         ? ['ใกล้ถึงแล้วครับ', 'รอสักครู่นะครับ', 'อยู่ตรงไหนครับ?', 'รับทราบครับ']
@@ -178,7 +208,18 @@ const ChatModal: React.FC<ChatModalProps> = ({
                             ออนไลน์
                         </div>
                     </div>
-                    <div className="text-2xl">💬</div>
+                    <button
+                        type="button"
+                        onClick={() => setAutoTranslate(v => !v)}
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full border transition-all ${
+                            autoTranslate
+                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                                : 'bg-white/10 border-white/20 text-slate-400'
+                        }`}
+                        title="ระบบแปลภาษาอัตโนมัติ (0 Token)"
+                    >
+                        🌐 แปลอัตโนมัติ {autoTranslate ? 'ON' : 'OFF'}
+                    </button>
                 </div>
 
                 {/* Messages */}
@@ -204,6 +245,13 @@ const ChatModal: React.FC<ChatModalProps> = ({
                                         }`}
                                 >
                                     <div className="text-sm leading-relaxed">{msg.content}</div>
+                                    {translateMessageZeroToken(msg.content) && (
+                                        <div className={`text-[11px] mt-1 pt-1 border-t font-medium ${
+                                            isMe ? 'border-emerald-400/40 text-emerald-50' : 'border-slate-100 text-emerald-600'
+                                        }`}>
+                                            {translateMessageZeroToken(msg.content)}
+                                        </div>
+                                    )}
                                     <div className={`text-[10px] mt-1 ${isMe ? 'text-emerald-100' : 'text-slate-400'}`}>
                                         {formatTime(msg.createdAt)}
                                         {isMe && msg.isRead && ' ✓✓'}

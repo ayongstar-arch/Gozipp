@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Circle, Polygon, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { API_BASE_URL } from '@/constants';
@@ -21,6 +21,20 @@ interface NearbyDriverMarker {
   etaMins: number;
   serviceType: 'MOTO' | 'TAXI';
   plate?: string;
+  heading?: number;
+}
+
+// Generate Uber H3-style Hexagonal Grid vertices around a center coordinate (0 Token Cost)
+function createHexagonVertices(centerLat: number, centerLng: number, radiusDeg = 0.0036): [number, number][] {
+  const vertices: [number, number][] = [];
+  for (let i = 0; i < 6; i++) {
+    const angleRad = ((60 * i - 30) * Math.PI) / 180;
+    vertices.push([
+      centerLat + radiusDeg * Math.sin(angleRad),
+      centerLng + radiusDeg * Math.cos(angleRad),
+    ]);
+  }
+  return vertices;
 }
 
 // Controller to smoothly pan map when GPS coordinates update or recenter is clicked
@@ -234,19 +248,33 @@ export default function PassengerHomeMap({
           maxZoom={16}
         />
 
-        {/* Progressive Search Radius Ring when actively searching for a ride */}
-        {isSearching && (
-          <Circle
-            center={[center.lat, center.lng]}
-            radius={1500}
-            pathOptions={{
-              color: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-              fillColor: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-              fillOpacity: 0.08,
-              weight: 1.5,
-              dashArray: '6, 6',
-            }}
-          />
+        {/* Progressive Search Radius Ring & Uber H3 Hexagonal Spatial Grid */}
+        {(isSearching || selectedService === 'TAXI') && (
+          <>
+            <Polygon
+              positions={createHexagonVertices(center.lat, center.lng, 0.0038)}
+              pathOptions={{
+                color: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
+                fillColor: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
+                fillOpacity: isSearching ? 0.11 : 0.04,
+                weight: 1.2,
+                dashArray: '4, 6',
+              }}
+            />
+            {isSearching && (
+              <Circle
+                center={[center.lat, center.lng]}
+                radius={1500}
+                pathOptions={{
+                  color: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
+                  fillColor: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
+                  fillOpacity: 0.07,
+                  weight: 1.5,
+                  dashArray: '6, 6',
+                }}
+              />
+            )}
+          </>
         )}
 
         {/* Center User Location Marker with radar & tooltip */}

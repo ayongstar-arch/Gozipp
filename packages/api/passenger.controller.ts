@@ -145,6 +145,12 @@ export class PassengerController {
       serviceType,
     );
   }
+
+  /** GET /api/v1/passenger/demand-heatmap?lat=...&lng=... */
+  @Get('demand-heatmap')
+  async getDemandHeatmap(@Query('lat') lat: string, @Query('lng') lng: string) {
+    return this.passengerService.getDemandHeatmap(parseFloat(lat), parseFloat(lng));
+  }
 }
 
 // ===== RIDE OPERATIONS =====

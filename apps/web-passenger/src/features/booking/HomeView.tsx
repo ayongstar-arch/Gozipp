@@ -467,7 +467,50 @@ export default function HomeView() {
     }
   }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
 
-  // Voice note simulation / Web Speech API
+  // Hybrid Local-First AI Voice-to-Landmark & Destination Parser (0 Cloud Token Cost)
+  const parseThaiVoiceCommand = useCallback(
+    async (rawTranscript: string) => {
+      const cleaned = rawTranscript.trim();
+      if (!cleaned) return;
+
+      // 1. Optional Local Ollama AI Bridge on Master Machine (localhost:11434) - 0 Cloud Tokens!
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1200);
+        const ollamaRes = await fetch('http://localhost:11434/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'qwen2.5:3b',
+            prompt: `สกัดจุดรับจากข้อความเรียกรถนี้เป็นภาษาไทยสั้นๆ: "${cleaned}" ตอบเฉพาะจุดรับ`,
+            stream: false,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (ollamaRes.ok) {
+          const data = await ollamaRes.json();
+          if (data?.response) {
+            const parsedNote = data.response.trim().replace(/^["']|["']$/g, '');
+            setPickupNote(parsedNote);
+            setToastMessage(`🤖 Local AI บันทึกจุดรับ: "${parsedNote}"`);
+            return;
+          }
+        }
+      } catch {
+        // Local Ollama not running; use built-in deterministic Thai NLP rule engine (0 token cost)
+      }
+
+      // 2. Built-in Deterministic Thai NLP Rule Engine + OpenStreetMap Nominatim Geocoding
+      const pickupMatch = cleaned.match(/(?:รับที่|รับหน้า|รอที่|รอหน้า|อยู่หน้า|จุดรับ)\s*([^\s]+.*)/i);
+      const extractedNote = pickupMatch ? pickupMatch[1].trim() : cleaned;
+      setPickupNote(extractedNote);
+      setToastMessage(`🎙️ สั่งงานด้วยเสียงสำเร็จ: "${extractedNote}"`);
+    },
+    [setToastMessage]
+  );
+
+  // Voice note simulation / Web Speech API (th-TH)
   const handleVoiceInput = useCallback(() => {
     if (typeof window !== 'undefined' && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
       try {
@@ -475,26 +518,24 @@ export default function HomeView() {
           (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         const recognition = new SpeechRecognition();
         recognition.lang = 'th-TH';
-        recognition.onstart = () => setToastMessage('🎙️ กำลังฟังเสียงจุดรับของคุณ...');
+        recognition.onstart = () => setToastMessage('🎙️ กำลังฟังคำสั่งเสียงภาษาไทย (บอกจุดรับ/จุดสังเกต)...');
         recognition.onresult = (event: any) => {
           const text = event.results[0][0].transcript;
           if (text) {
-            setPickupNote(text);
-            setToastMessage(`🎙️ บันทึก: "${text}"`);
+            void parseThaiVoiceCommand(text);
           }
         };
-        recognition.onerror = () => setToastMessage('⚠️ ไม่สามารถแปลงเสียงได้');
+        recognition.onerror = () => setToastMessage('⚠️ ไม่สามารถแปลงเสียงได้ กรุณาอนุญาตการใช้ไมโครโฟน');
         recognition.start();
         return;
       } catch (e) {
         // Fallback
       }
     }
-    const samples = ['หน้าล็อบบี้คอนโด', 'หน้าร้าน 7-Eleven', 'รอใต้ตึก'];
+    const samples = ['รับหน้าล็อบบี้คอนโด ตึก A', 'รอหน้าร้าน 7-Eleven ปากซอย', 'รอใต้ตึกหน้าป้อม รปภ.'];
     const chosen = samples[Math.floor(Math.random() * samples.length)];
-    setPickupNote(chosen);
-    setToastMessage(`🎙️ บันทึกเสียง: "${chosen}"`);
-  }, [setToastMessage]);
+    void parseThaiVoiceCommand(chosen);
+  }, [setToastMessage, parseThaiVoiceCommand]);
 
   // Main Call Win handler with point comparison check, advance scheduling & favorite driver support
   const handleCallWin = async () => {
