@@ -94,6 +94,10 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
                 trip,
                 expiresInSeconds: offer.timeoutSeconds,
               });
+              setTimeout(
+                () => void this.expireTaxiOffer(tripId, offer.offerId, telemetry.assignedDriverId!),
+                offer.timeoutSeconds * 1000,
+              );
             }
           } else if (telemetry.finalState === 'NO_DRIVER_FOUND') {
             this.server.to(`user:${trip.passengerId}`).emit('NO_TAXI_AVAILABLE', { tripId });
@@ -141,6 +145,14 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     if (status !== 'SEARCHING' || offeredDriverId !== driverId) return;
     await this.redis.hdel(`trip:${tripId}`, 'offeredDriverId');
     if (stationId) await this.fairQueueService.handleTimeout(stationId, driverId);
+    await this.offerTripToNextDriver(tripId);
+  }
+
+  private async expireTaxiOffer(tripId: string, offerId: string, driverId: string) {
+    if (!this.taxiMatchingService) return;
+    const offer = await this.taxiMatchingService.getOffer(offerId);
+    if (!offer || offer.state !== 'OFFERED') return;
+    await this.taxiMatchingService.rejectOffer(driverId, offerId, 'TIMEOUT');
     await this.offerTripToNextDriver(tripId);
   }
 
@@ -232,6 +244,16 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       client.emit('SYSTEM_MESSAGE', { text: res.message, status: res.status });
       const waitingTrips = await this.passengerService.getSearchingTripIds();
       for (const tripId of waitingTrips) void this.offerTripToNextDriver(tripId);
+    } else if (data.status === 'BUSY' && data.location) {
+      await this.driverService.updateLiveLocation(user.userId, data.location.lat, data.location.lng);
+      const trip = await this.driverService.getActiveTripForDriver(user.userId);
+      if (trip) {
+        this.server.to(`trip:${trip.id}`).emit('DRIVER_LOCATION_UPDATE', {
+          tripId: trip.id,
+          lat: data.location.lat,
+          lng: data.location.lng,
+        });
+      }
     }
   }
 
@@ -241,6 +263,9 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   async handleDriverLocation(@MessageBody() data: { lat: number; lng: number; heading?: number }, @ConnectedSocket() client: Socket) {
     const user = this.getUser(client);
     if (!user || user.role !== 'DRIVER') return;
+    if (typeof data?.lat === 'number' && typeof data?.lng === 'number') {
+      await this.driverService.updateLiveLocation(user.userId, data.lat, data.lng);
+    }
     const trip = await this.driverService.getActiveTripForDriver(user.userId);
     if (!trip) return;
     this.server.to(`trip:${trip.id}`).emit('DRIVER_LOCATION_UPDATE', { tripId: trip.id, ...data });
@@ -467,7 +492,22 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       throw new UnauthorizedException('Taxi matching engine not available');
     }
     const result = await this.taxiMatchingService.acceptOffer(user.userId, data.offerId);
+    client.join(`trip:${result.tripId}`);
     client.emit('TAXI_OFFER_ACCEPTED', result);
+
+    const trip = await this.passengerService.getTripForDispatch(result.tripId);
+    const driver = await this.driverService.getPublicDriver(user.userId);
+    if (trip?.passengerId) {
+      this.server.to(`user:${trip.passengerId}`).emit('TRIP_ACCEPT', {
+        tripId: result.tripId,
+        driver,
+      });
+    }
+    this.server.to(`trip:${result.tripId}`).emit('TRIP_STATUS_UPDATE', {
+      tripId: result.tripId,
+      status: 'ACCEPTED',
+      driver,
+    });
     return result;
   }
 
@@ -481,6 +521,10 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       throw new UnauthorizedException('Only drivers can reject taxi offers');
     }
     if (!this.taxiMatchingService) return { success: true };
-    return this.taxiMatchingService.rejectOffer(user.userId, data.offerId, data.reason);
+    const res = await this.taxiMatchingService.rejectOffer(user.userId, data.offerId, data.reason);
+    if (res.tripId) {
+      void this.offerTripToNextDriver(res.tripId);
+    }
+    return res;
   }
 }

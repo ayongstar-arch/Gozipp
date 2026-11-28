@@ -219,13 +219,16 @@ export class TaxiMatchingService implements OnModuleInit {
         }
       }
 
-      // If location is not in DB geometry, check Redis live location cache
-      if (!driverLat || !driverLng) {
-        const liveGeo = await this.redis.hgetall(`driver:${driver.id}:location`);
-        if (liveGeo && liveGeo.lat && liveGeo.lng) {
-          driverLat = parseFloat(liveGeo.lat);
-          driverLng = parseFloat(liveGeo.lng);
-          if (liveGeo.timestamp) lastSeenTime = parseInt(liveGeo.timestamp, 10);
+      // Check Redis live location cache (prioritize if fresher or if DB geometry is absent)
+      const liveGeo = await this.redis.hgetall(`driver:${driver.id}:location`);
+      if (liveGeo && liveGeo.lat && liveGeo.lng) {
+        const redisLat = parseFloat(liveGeo.lat);
+        const redisLng = parseFloat(liveGeo.lng);
+        const redisTs = liveGeo.timestamp ? parseInt(liveGeo.timestamp, 10) : 0;
+        if (!isNaN(redisLat) && !isNaN(redisLng) && (!driverLat || !driverLng || redisTs >= lastSeenTime)) {
+          driverLat = redisLat;
+          driverLng = redisLng;
+          if (redisTs > 0) lastSeenTime = redisTs;
         }
       }
 
@@ -430,13 +433,14 @@ export class TaxiMatchingService implements OnModuleInit {
     };
   }
 
-  async rejectOffer(driverId: string, offerId: string, reason?: string): Promise<{ success: boolean }> {
+  async rejectOffer(driverId: string, offerId: string, reason?: string): Promise<{ success: boolean; tripId?: string }> {
     const offer = await this.getOffer(offerId);
     if (offer && offer.driverId === driverId) {
       await this.redis.sadd(`trip:${offer.tripId}:excluded_drivers`, driverId);
       await this.redis.del(`offer:${offerId}`);
       await this.redis.del(`driver:${driverId}:pending_offer`);
       this.logger.log(`Taxi offer ${offerId} rejected by driver ${driverId}. Reason: ${reason || 'N/A'}`);
+      return { success: true, tripId: offer.tripId };
     }
     return { success: true };
   }

@@ -226,9 +226,22 @@ export class DriverService implements OnModuleInit {
 
   async goOnline(dto: DriverOnlineDto) {
     const { driverId, lat, lng } = dto;
+    const now = Date.now();
 
     await this.redis.geoadd('drivers:locations', lng, lat, driverId);
-    await this.driverRepo.update(driverId, { current_status: 'IDLE' });
+    await this.redis.hset(
+      `driver:${driverId}:location`,
+      'lat',
+      String(lat),
+      'lng',
+      String(lng),
+      'timestamp',
+      String(now),
+    );
+    await this.driverRepo.update(driverId, {
+      current_status: 'IDLE',
+      last_seen_at: new Date(now),
+    });
 
     const driver = await this.driverRepo.findOne({ where: { id: driverId } });
     if (driver) {
@@ -248,6 +261,25 @@ export class DriverService implements OnModuleInit {
     } else {
       return { status: 'ROAMING', message: 'อยู่นอกเขตวิน (กำลังวิ่งรับงานอิสระ)' };
     }
+  }
+
+  async updateLiveLocation(driverId: string, lat: number, lng: number) {
+    if (!driverId || typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
+      return;
+    }
+    const now = Date.now();
+    await Promise.all([
+      this.redis.geoadd('drivers:locations', lng, lat, driverId),
+      this.redis.hset(
+        `driver:${driverId}:location`,
+        'lat',
+        String(lat),
+        'lng',
+        String(lng),
+        'timestamp',
+        String(now),
+      ),
+    ]);
   }
 
   async getQueueStatus(driverId: string) {
