@@ -39,8 +39,20 @@ export default function Navbar() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center">
             {/* Logo */}
-            <Link href="/" className="flex items-center gap-2">
-              <img src="/brand/media__1779896490550.png" alt="GOZIPP" className="h-16 w-auto object-contain" />
+            <Link href="/" className="flex items-center gap-3 group py-1">
+              <div className="relative flex items-center">
+                {/* Ambient glow behind logo */}
+                <div className="absolute -inset-2 bg-gradient-to-r from-emerald-500/20 via-[#A3FF3F]/25 to-transparent rounded-2xl blur-lg opacity-40 group-hover:opacity-100 transition-all duration-500 pointer-events-none" />
+                <img 
+                  src="/brand/logo-gozipp-horizontal-transparent.png" 
+                  alt="GOZIPP - RIDE FAST. MOVE SMART." 
+                  className={`w-auto object-contain transition-all duration-300 group-hover:scale-[1.03] drop-shadow-[0_0_18px_rgba(163,255,63,0.35)] ${
+                    scrolled 
+                      ? 'h-11 sm:h-12 md:h-13' 
+                      : 'h-13 sm:h-15 md:h-17'
+                  }`} 
+                />
+              </div>
             </Link>
 
             {/* Desktop Menu */}
@@ -97,8 +109,25 @@ export default function Navbar() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: '100%' }}
             transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-            className="fixed inset-0 z-40 bg-[#0B1120] flex flex-col pt-24 px-6 md:hidden"
+            className="fixed inset-0 z-40 bg-[#04070B] flex flex-col pt-6 px-6 md:hidden overflow-y-auto"
           >
+            {/* Drawer Header with Prominent Brand Logo */}
+            <div className="flex items-center justify-between pb-6 mb-6 border-b border-gray-800">
+              <Link href="/" onClick={() => setMobileMenuOpen(false)} className="flex items-center">
+                <img 
+                  src="/brand/logo-gozipp-horizontal-transparent.png" 
+                  alt="GOZIPP" 
+                  className="h-12 w-auto object-contain drop-shadow-[0_0_20px_rgba(163,255,63,0.4)]" 
+                />
+              </Link>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-gray-400 hover:text-white p-2.5 rounded-2xl bg-gray-900 border border-gray-800 transition-colors"
+                aria-label="Close menu"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
             <div className="flex flex-col space-y-6 flex-1">
               {navLinks.map((link) => (
                 <Link

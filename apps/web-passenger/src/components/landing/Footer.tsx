@@ -10,8 +10,15 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
           {/* Brand Info */}
           <div className="space-y-6">
-            <Link href="/" className="flex items-center gap-2">
-              <img src="/brand/media__1779896490550.png" alt="GOZIPP" className="h-20 w-auto object-contain" />
+            <Link href="/" className="flex items-center gap-2 group inline-block">
+              <div className="relative">
+                <div className="absolute -inset-1.5 bg-gradient-to-r from-emerald-500/20 via-[#A3FF3F]/25 to-transparent rounded-2xl blur-md opacity-30 group-hover:opacity-100 transition duration-300 pointer-events-none" />
+                <img 
+                  src="/brand/logo-gozipp-horizontal-transparent.png" 
+                  alt="GOZIPP - RIDE FAST. MOVE SMART." 
+                  className="relative h-16 md:h-20 w-auto object-contain drop-shadow-[0_0_25px_rgba(163,255,63,0.3)] group-hover:scale-105 transition-all duration-300" 
+                />
+              </div>
             </Link>
             <p className="text-gray-400 font-kanit text-sm leading-relaxed">
               แพลตฟอร์มวินมอเตอร์ไซค์ชุมชนยุคใหม่ที่มุ่งเน้นความยุติธรรม ปลอดภัย และยั่งยืนสำหรับทุกคนในชุมชน

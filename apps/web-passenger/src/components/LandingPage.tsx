@@ -43,8 +43,13 @@ const LandingPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center mb-8">
-            <div className="w-24 h-24 mx-auto mb-6 bg-white rounded-3xl p-2 shadow-lg shadow-orange-500/20">
-                <img src={APP_LOGO_PATH} alt="MyWin" className="w-full h-full object-contain rounded-2xl" />
+            <div className="relative inline-flex items-center justify-center p-3 mb-4 group">
+                <div className="absolute -inset-2 bg-gradient-to-r from-emerald-500/30 to-[#A3FF3F]/30 rounded-3xl blur-xl opacity-60 group-hover:opacity-100 transition-opacity" />
+                <img 
+                    src="/brand/logo-gozipp-horizontal-transparent.png" 
+                    alt="GOZIPP" 
+                    className="relative h-14 sm:h-16 w-auto object-contain drop-shadow-[0_0_20px_rgba(163,255,63,0.45)]" 
+                />
             </div>
             
             {referrer ? (
@@ -56,8 +61,8 @@ const LandingPage: React.FC = () => {
                 </div>
             ) : (
                 <>
-                    <h1 className="text-3xl font-bold text-white mb-2">ยินดีต้อนรับสู่ MyWin</h1>
-                    <p className="text-slate-400 text-sm">แอปเรียกวินมอเตอร์ไซค์ ดูแลโดยชุมชน</p>
+                    <h1 className="text-3xl font-black text-white mb-2 font-kanit">ยินดีต้อนรับสู่ GOZIPP</h1>
+                    <p className="text-slate-400 text-sm">จุดเริ่มความเร็ว เพื่อทุกการเดินทาง</p>
                 </>
             )}
         </div>

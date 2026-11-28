@@ -27,6 +27,14 @@ export default function DownloadCtaSection() {
 
           {/* Center Content */}
           <div className="relative z-10 max-w-xl mx-auto flex flex-col items-center">
+            {/* World-Class Brand Seal */}
+            <div className="mb-6 inline-flex items-center justify-center bg-[#04070B] px-6 py-2.5 rounded-2xl shadow-2xl border border-black/20 hover:scale-105 transition-transform">
+              <img 
+                src="/brand/logo-gozipp-horizontal-transparent.png" 
+                alt="GOZIPP" 
+                className="h-10 md:h-12 w-auto object-contain drop-shadow-[0_0_20px_rgba(163,255,63,0.5)]" 
+              />
+            </div>
             <h2 className="text-4xl md:text-5xl font-black text-[#04070B] font-kanit tracking-tight mb-4 leading-tight">
               เริ่มต้นใช้งาน GOZIPP วันนี้
             </h2>
