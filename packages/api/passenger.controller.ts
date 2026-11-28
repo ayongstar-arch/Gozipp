@@ -129,6 +129,22 @@ export class PassengerController {
   async getFavoriteCandidates(@Query('stationId') stationId?: string) {
     return this.passengerService.getFavoriteCandidates(stationId);
   }
+
+  /** GET /api/v1/passenger/nearby-drivers?lat=...&lng=...&radiusKm=5&serviceType=MOTO|TAXI */
+  @Get('nearby-drivers')
+  async getNearbyDrivers(
+    @Query('lat') lat: string,
+    @Query('lng') lng: string,
+    @Query('radiusKm') radiusKm = '5',
+    @Query('serviceType') serviceType?: 'MOTO' | 'TAXI',
+  ) {
+    return this.passengerService.getNearbyDrivers(
+      parseFloat(lat),
+      parseFloat(lng),
+      parseFloat(radiusKm) || 5,
+      serviceType,
+    );
+  }
 }
 
 // ===== RIDE OPERATIONS =====

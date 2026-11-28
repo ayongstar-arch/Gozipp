@@ -868,4 +868,113 @@ export class PassengerService implements OnModuleInit {
       totalTrips: d.total_trips,
     }));
   }
+
+  // --- REAL-TIME NEARBY DRIVERS RADAR (MOTO & ROAMING TAXI) ---
+
+  async getNearbyDrivers(
+    lat: number,
+    lng: number,
+    radiusKm = 5,
+    serviceType?: 'MOTO' | 'TAXI',
+  ) {
+    if (isNaN(lat) || isNaN(lng)) return [];
+
+    const onlineDrivers = await this.driverRepo.find({
+      where: {
+        approval_status: 'APPROVED',
+        current_status: 'IDLE',
+      },
+      take: 50,
+    });
+
+    const results: Array<{
+      id: string;
+      name: string;
+      plate: string;
+      rating: number;
+      lat: number;
+      lng: number;
+      distanceKm: number;
+      distanceText: string;
+      etaMins: number;
+      serviceType: 'MOTO' | 'TAXI';
+    }> = [];
+
+    const now = Date.now();
+    const MAX_AGE_MS = 300000; // 5 minutes freshness gate
+
+    for (const d of onlineDrivers) {
+      let dLat = 0;
+      let dLng = 0;
+      let lastSeen = d.last_seen_at ? new Date(d.last_seen_at).getTime() : 0;
+
+      if (d.location && typeof d.location === 'object') {
+        if (Array.isArray((d.location as any).coordinates)) {
+          dLng = (d.location as any).coordinates[0];
+          dLat = (d.location as any).coordinates[1];
+        } else if (typeof (d.location as any).x === 'number') {
+          dLng = (d.location as any).x;
+          dLat = (d.location as any).y;
+        }
+      }
+
+      try {
+        const liveGeo = await this.redis.hgetall(`driver:${d.id}:location`);
+        if (liveGeo && liveGeo.lat && liveGeo.lng) {
+          const rLat = parseFloat(liveGeo.lat);
+          const rLng = parseFloat(liveGeo.lng);
+          const rTs = liveGeo.timestamp ? parseInt(liveGeo.timestamp, 10) : 0;
+          if (!isNaN(rLat) && !isNaN(rLng) && (!dLat || !dLng || rTs >= lastSeen)) {
+            dLat = rLat;
+            dLng = rLng;
+            if (rTs > 0) lastSeen = rTs;
+          }
+        }
+      } catch {}
+
+      if (!dLat || !dLng || isNaN(dLat) || isNaN(dLng)) continue;
+      if (lastSeen > 0 && now - lastSeen > MAX_AGE_MS) continue;
+
+      const distKm = this.calculateDistanceKm(lat, lng, dLat, dLng);
+      if (distKm > radiusKm) continue;
+
+      const inferredService: 'MOTO' | 'TAXI' =
+        d.plate && d.plate.includes('ท') ? 'TAXI' : serviceType || 'MOTO';
+
+      const distanceText =
+        distKm < 1
+          ? `${Math.max(50, Math.round(distKm * 1000))} ม.`
+          : `${distKm.toFixed(1)} กม.`;
+      const etaMins = Math.max(1, Math.round((distKm / 30) * 60));
+
+      results.push({
+        id: d.id,
+        name: d.name,
+        plate: d.plate,
+        rating: Number(d.rating) || 5.0,
+        lat: dLat,
+        lng: dLng,
+        distanceKm: Number(distKm.toFixed(2)),
+        distanceText,
+        etaMins,
+        serviceType: inferredService,
+      });
+    }
+
+    return results.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 15);
+  }
+
+  private calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
 }

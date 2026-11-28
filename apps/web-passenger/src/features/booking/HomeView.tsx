@@ -682,19 +682,24 @@ export default function HomeView() {
     <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none">
       {/* 1. FULL BACKGROUND DARK MAP */}
       <div className="absolute inset-0 z-0 pointer-events-auto">
-        <PassengerHomeMap center={mapCenter} triggerRecenter={triggerRecenter} />
+        <PassengerHomeMap
+          center={mapCenter}
+          triggerRecenter={triggerRecenter}
+          selectedService={selectedService}
+          isSearching={isSearching}
+        />
       </div>
 
       {/* 2. TOP FLOATING CARDS (Sleek & Compact) */}
       <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-2.5 space-y-1.5 pointer-events-none w-full max-w-full min-w-0 box-border">
         {/* Header Bar */}
         <div className="flex items-center justify-between pointer-events-auto w-full max-w-full min-w-0">
-          {/* Logo (Official GoZipp Branding - Transparent) */}
+          {/* Logo (Official GoZipp Branding - High-Res Horizontal Transparent) */}
           <div className="flex items-center shrink-0">
             <img
-              src="/brand/logo-gozipp-transparent.png"
+              src="/brand/logo-gozipp-horizontal-transparent.png"
               alt="GOZIPP - RIDE FAST. MOVE SMART."
-              className="h-8 sm:h-9 w-auto object-contain drop-shadow-[0_2px_10px_rgba(0,229,139,0.25)] select-none pointer-events-none"
+              className="h-9 sm:h-11 w-auto object-contain drop-shadow-[0_2px_12px_rgba(0,229,139,0.35)] select-none pointer-events-none"
             />
           </div>
 
