@@ -5,6 +5,13 @@ interface Driver {
   id: string;
   name: string;
   plate: string;
+  province?: string;
+  brand?: string;
+  model?: string;
+  color?: string;
+  vehicleCategory?: 'MOTORCYCLE' | 'PUBLIC_TAXI' | 'PRIVATE_CAR_FOR_HIRE';
+  serviceType?: 'MOTO' | 'TAXI';
+  profilePicUrl?: string;
   phone: string;
   rating?: number;
 }
@@ -31,7 +38,7 @@ interface RideState {
   rideStatus: string | null;
   estimate: RideEstimate | null;
   driverLocation: DriverLocation | null;
-  
+
   setIsSearching: (isSearching: boolean) => void;
   setActiveDriver: (driver: Driver | null) => void;
   setStationId: (id: string) => void;
@@ -61,12 +68,13 @@ export const useRideStore = create<RideState>((set) => ({
   setRideStatus: (rideStatus) => set({ rideStatus }),
   setEstimate: (estimate) => set({ estimate }),
   setDriverLocation: (driverLocation) => set({ driverLocation }),
-  resetRide: () => set({
-    isSearching: false,
-    activeDriver: null,
-    currentTripId: null,
-    rideStatus: null,
-    estimate: null,
-    driverLocation: null,
-  }),
+  resetRide: () =>
+    set({
+      isSearching: false,
+      activeDriver: null,
+      currentTripId: null,
+      rideStatus: null,
+      estimate: null,
+      driverLocation: null,
+    }),
 }));

@@ -406,16 +406,18 @@ export class DriverService implements OnModuleInit {
       }
 
       const driver = await this.driverRepo.findOne({ where: { id: dto.driverId } });
+      const publicDriver = await this.getPublicDriver(dto.driverId, vehicleId, serviceType as any);
       return {
         success: true,
         passengerId: trip.passenger_id,
-        driver: driver ? {
+        driver: publicDriver || (driver ? {
           id: driver.id,
           name: driver.name,
           plate: driver.plate,
           phone: driver.phone,
           rating: Number(driver.rating),
-        } : null,
+          serviceType: (serviceType as any) || 'MOTO',
+        } : null),
       };
     } catch (error) {
       if (deductionSuccess && shouldCharge) {
@@ -746,16 +748,50 @@ export class DriverService implements OnModuleInit {
     };
   }
 
-  async getPublicDriver(driverId: string | null | undefined) {
+  async getPublicDriver(
+    driverId: string | null | undefined,
+    vehicleId?: string | null,
+    serviceType?: 'MOTO' | 'TAXI',
+  ) {
     if (!driverId) return null;
     const driver = await this.driverRepo.findOne({ where: { id: driverId } });
     if (!driver) return null;
+
+    let vehicle: DriverVehicleEntity | null = null;
+    if (this.vehicleRepo) {
+      if (vehicleId) {
+        vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
+      }
+      if (!vehicle && serviceType && this.serviceProfileRepo) {
+        const profile = await this.serviceProfileRepo.findOne({
+          where: { driver_id: driverId, service_type: serviceType },
+        });
+        if (profile?.active_vehicle_id) {
+          vehicle = await this.vehicleRepo.findOne({ where: { id: profile.active_vehicle_id } });
+        }
+      }
+      if (!vehicle) {
+        vehicle = await this.vehicleRepo.findOne({ where: { driver_id: driverId } });
+      }
+    }
+
+    const resolvedServiceType: 'MOTO' | 'TAXI' =
+      serviceType ||
+      (vehicle?.category && vehicle.category !== 'MOTORCYCLE' ? 'TAXI' : 'MOTO');
+
     return {
       id: driver.id,
       name: driver.name,
-      plate: driver.plate,
+      plate: vehicle?.plate || driver.plate,
+      province: vehicle?.province || 'กรุงเทพมหานคร',
+      brand: vehicle?.brand || undefined,
+      model: vehicle?.model || undefined,
+      color: vehicle?.color || undefined,
+      vehicleCategory: vehicle?.category || (resolvedServiceType === 'TAXI' ? 'PUBLIC_TAXI' : 'MOTORCYCLE'),
+      serviceType: resolvedServiceType,
       phone: driver.phone,
-      rating: Number(driver.rating),
+      rating: Number(driver.rating) || 5.0,
+      profilePicUrl: driver.profile_pic_url || undefined,
     };
   }
 

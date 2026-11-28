@@ -45,13 +45,31 @@ export const useRide = () => {
     const handleTripAccept = (data: any) => {
       console.log('[Socket] TRIP_ACCEPT received:', data);
       if (data?.driver) {
+        const d = data.driver;
         setActiveDriver({
-          id: data.driver.id,
-          name: data.driver.name,
-          plate: data.driver.plate,
-          phone: data.driver.phone || '',
-          rating: Number(data.driver.rating || 5),
+          id: d.id,
+          name: d.name,
+          plate: d.plate,
+          province: d.province,
+          brand: d.brand,
+          model: d.model,
+          color: d.color,
+          vehicleCategory: d.vehicleCategory,
+          serviceType: d.serviceType,
+          profilePicUrl: d.profilePicUrl,
+          phone: d.phone || '',
+          rating: Number(d.rating || 5),
         });
+        setRideStatus('ACCEPTED');
+        setIsSearching(false);
+        const isTaxi = d.serviceType === 'TAXI' || (d.vehicleCategory && d.vehicleCategory !== 'MOTORCYCLE');
+        const vehicleInfo = [d.brand, d.model, d.color ? `สี${d.color}` : ''].filter(Boolean).join(' ');
+        setToastMessage(
+          isTaxi
+            ? `🚕 แท็กซี่ทะเบียน ${d.plate} ${vehicleInfo ? `(${vehicleInfo})` : ''} รับงานแล้ว! กำลังมารับคุณ`
+            : `🛵 พี่วินทะเบียน ${d.plate} รับงานแล้ว! กำลังเดินทางมา...`
+        );
+        return;
       }
       setRideStatus('ACCEPTED');
       setIsSearching(false);
@@ -70,12 +88,20 @@ export const useRide = () => {
       }
 
       if (data.driver) {
+        const d = data.driver;
         setActiveDriver({
-          id: data.driver.id,
-          name: data.driver.name,
-          plate: data.driver.plate,
-          phone: data.driver.phone || '',
-          rating: Number(data.driver.rating || 5),
+          id: d.id,
+          name: d.name,
+          plate: d.plate,
+          province: d.province,
+          brand: d.brand,
+          model: d.model,
+          color: d.color,
+          vehicleCategory: d.vehicleCategory,
+          serviceType: d.serviceType,
+          profilePicUrl: d.profilePicUrl,
+          phone: d.phone || '',
+          rating: Number(d.rating || 5),
         });
       }
 

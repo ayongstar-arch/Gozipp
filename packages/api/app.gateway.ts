@@ -191,7 +191,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       } else if (payload.role === 'PASSENGER') {
         const activeTrip = await this.passengerService.getActiveTripForPassenger(payload.sub);
         if (activeTrip) {
-          const driver = await this.driverService.getPublicDriver(activeTrip.driver_id);
+          const driver = await this.driverService.getPublicDriver(
+            activeTrip.driver_id,
+            activeTrip.vehicle_id,
+            (activeTrip.service_type as any) || 'MOTO',
+          );
           client.join(`trip:${activeTrip.id}`);
           client.emit('STATE_RESTORED', {
             type: 'ACTIVE_TRIP',
@@ -496,7 +500,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     client.emit('TAXI_OFFER_ACCEPTED', result);
 
     const trip = await this.passengerService.getTripForDispatch(result.tripId);
-    const driver = await this.driverService.getPublicDriver(user.userId);
+    const driver = await this.driverService.getPublicDriver(
+      user.userId,
+      (trip as any)?.vehicleId || (trip as any)?.vehicle_id,
+      'TAXI',
+    );
     if (trip?.passengerId) {
       this.server.to(`user:${trip.passengerId}`).emit('TRIP_ACCEPT', {
         tripId: result.tripId,
