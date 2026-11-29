@@ -61,8 +61,8 @@ export class RolesGuard implements CanActivate {
 
     const userRoles: string[] = user.roles || [];
 
-    // SUPER and SUPERADMIN bypass all role checks
-    if (userRoles.includes('SUPER') || userRoles.includes('SUPERADMIN')) {
+    // SUPER, SUPERADMIN, and SUPER_ADMIN bypass all role checks
+    if (userRoles.includes('SUPER') || userRoles.includes('SUPERADMIN') || userRoles.includes('SUPER_ADMIN')) {
       return true;
     }
 

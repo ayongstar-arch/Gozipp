@@ -32,33 +32,12 @@ const kanit = Kanit({
 });
 
 export const metadata: Metadata = {
-  title: 'GOZIPP – แอปเรียกวินอัจฉริยะ รวดเร็ว ปลอดภัย',
-  description: 'จองรถมอเตอร์ไซค์รับจ้างได้ทันทีกับ GOZIPP ปลอดภัย ฉลาด และราคาประหยัด เพื่อการเดินทางในเมืองที่ไร้ขีดจำกัด',
+  title: 'GOZIPP Control Center – ศูนย์บริหารปฏิบัติการวินและแท็กซี่',
+  description: 'ศูนย์ควบคุมและบริหารจัดการแพลตฟอร์ม GOZIPP แบบ Real-time รองรับวินมอเตอร์ไซค์ แท็กซี่มิเตอร์ DLT ระบบ KYC PDPA และศูนย์ความปลอดภัย SOS',
   manifest: '/manifest.json',
   icons: {
     icon: '/logo-gozipp-symbol-transparent.png',
     apple: '/logo-gozipp-symbol-transparent.png',
-  },
-  openGraph: {
-    title: 'GOZIPP – แอปเรียกวินที่คนไทยไว้วางใจ',
-    description: 'จุดเริ่มความเร็ว เพื่อทุกการเดินทาง ไปกับ GOZIPP',
-    url: 'https://gozipp.app',
-    siteName: 'GOZIPP',
-    images: [
-      {
-        url: '/og-gozipp.png',
-        width: 1200,
-        height: 630,
-      },
-    ],
-    locale: 'th_TH',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'GOZIPP – แอปเรียกวินที่คนไทยไว้วางใจ',
-    description: 'จุดเริ่มความเร็ว เพื่อทุกการเดินทาง ไปกับ GOZIPP',
-    images: ['/og-gozipp.png'],
   },
 };
 

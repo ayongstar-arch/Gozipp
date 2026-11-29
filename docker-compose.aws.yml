@@ -145,6 +145,7 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - NEXT_TELEMETRY_DISABLED=1
+      - NEST_API_URL=http://gozipp-api:3000
     deploy:
       resources:
         limits:

@@ -1,276 +1,189 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Shield, Filter, Calendar, ChevronDown } from 'lucide-react';
-
-type AuditAction =
-  | 'APPROVE_DRIVER'
-  | 'REJECT_DRIVER'
-  | 'QUEUE_OVERRIDE'
-  | 'CONFIG_CHANGE'
-  | 'ROLE_CHANGE'
-  | 'LOGIN'
-  | 'EXPORT_DATA'
-  | 'PAYMENT_CONFIG'
-  | 'SYSTEM_ALERT'
-  | 'AI_SCAN';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Shield, Filter, RefreshCw, ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
+import { adminFetch } from '@/lib/adminApi';
 
 interface AuditEntry {
   id: string;
-  timestamp: string;
-  actor: string;
-  action: AuditAction;
-  actionLabel: string;
-  resource: string;
-  ipAddress: string;
+  createdAt: string;
+  actorId: string;
+  actorRole: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  ipAddress?: string;
+  metadata?: Record<string, any>;
 }
 
-const ACTION_COLORS: Record<AuditAction, string> = {
-  APPROVE_DRIVER: 'text-emerald-400 bg-emerald-500/10',
-  REJECT_DRIVER: 'text-red-400 bg-red-500/10',
-  QUEUE_OVERRIDE: 'text-amber-400 bg-amber-500/10',
-  CONFIG_CHANGE: 'text-blue-400 bg-blue-500/10',
-  ROLE_CHANGE: 'text-purple-400 bg-purple-500/10',
-  LOGIN: 'text-slate-400 bg-white/5',
-  EXPORT_DATA: 'text-cyan-400 bg-cyan-500/10',
-  PAYMENT_CONFIG: 'text-green-400 bg-green-500/10',
-  SYSTEM_ALERT: 'text-red-400 bg-red-500/10',
-  AI_SCAN: 'text-violet-400 bg-violet-500/10',
+const ACTION_COLORS: Record<string, string> = {
+  DRIVER_APPROVED: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+  DRIVER_REJECTED: 'text-red-400 bg-red-500/10 border-red-500/20',
+  DRIVER_SUSPENDED: 'text-red-400 bg-red-500/10 border-red-500/20',
+  QUEUE_OVERRIDE: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
+  CONFIG_CHANGED: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
+  POINT_ADJUSTMENT: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
+  DAILY_CLOSE: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
 };
 
-const MOCK_AUDIT_LOG: AuditEntry[] = [
-  {
-    id: 'AUD-001',
-    timestamp: '2026-05-27 20:45:12',
-    actor: 'admin@gozipp.app',
-    action: 'APPROVE_DRIVER',
-    actionLabel: 'อนุมัติคนขับ',
-    resource: 'DRV-0305',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-002',
-    timestamp: '2026-05-27 20:32:08',
-    actor: 'admin@gozipp.app',
-    action: 'QUEUE_OVERRIDE',
-    actionLabel: 'ลัดคิว',
-    resource: 'WIN-CENTRAL-01 / DRV-0042',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-003',
-    timestamp: '2026-05-27 19:55:30',
-    actor: 'finance@gozipp.app',
-    action: 'PAYMENT_CONFIG',
-    actionLabel: 'แก้ไขช่องทางชำระ',
-    resource: 'PromptPay — PM-1',
-    ipAddress: '110.164.22.88',
-  },
-  {
-    id: 'AUD-004',
-    timestamp: '2026-05-27 19:10:44',
-    actor: 'admin@gozipp.app',
-    action: 'CONFIG_CHANGE',
-    actionLabel: 'เปลี่ยนการตั้งค่า',
-    resource: 'referral_points: 50 → 75',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-005',
-    timestamp: '2026-05-27 18:22:15',
-    actor: 'admin@gozipp.app',
-    action: 'AI_SCAN',
-    actionLabel: 'เรียก AI Scan',
-    resource: 'Intelligence Audit v2.1',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-006',
-    timestamp: '2026-05-27 17:50:02',
-    actor: 'security@gozipp.app',
-    action: 'ROLE_CHANGE',
-    actionLabel: 'เปลี่ยน Role',
-    resource: 'ops_user01 → ADMIN',
-    ipAddress: '182.53.110.90',
-  },
-  {
-    id: 'AUD-007',
-    timestamp: '2026-05-27 17:05:38',
-    actor: 'admin@gozipp.app',
-    action: 'REJECT_DRIVER',
-    actionLabel: 'ปฏิเสธคนขับ',
-    resource: 'DRV-0299 (เอกสารไม่ครบ)',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-008',
-    timestamp: '2026-05-27 16:30:11',
-    actor: 'admin@gozipp.app',
-    action: 'EXPORT_DATA',
-    actionLabel: 'ส่งออกข้อมูล',
-    resource: 'accounting_daily_2026-05-27.csv',
-    ipAddress: '203.150.45.12',
-  },
-  {
-    id: 'AUD-009',
-    timestamp: '2026-05-27 15:15:55',
-    actor: 'SYSTEM',
-    action: 'SYSTEM_ALERT',
-    actionLabel: 'แจ้งเตือนระบบ',
-    resource: 'API Gateway CPU > 85%',
-    ipAddress: '10.0.0.1',
-  },
-  {
-    id: 'AUD-010',
-    timestamp: '2026-05-27 14:02:30',
-    actor: 'security@gozipp.app',
-    action: 'LOGIN',
-    actionLabel: 'เข้าสู่ระบบ',
-    resource: 'Admin Panel',
-    ipAddress: '182.53.110.90',
-  },
-];
-
 export default function AuditLogViewer() {
-  const [actionFilter, setActionFilter] = useState<string>('ALL');
+  const [logs, setLogs] = useState<AuditEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [resourceFilter, setResourceFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const limit = 25;
 
-  const filtered =
-    actionFilter === 'ALL'
-      ? MOCK_AUDIT_LOG
-      : MOCK_AUDIT_LOG.filter((e) => e.action === actionFilter);
+  const fetchLogs = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const q = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (resourceFilter) q.set('resourceType', resourceFilter);
+      const res = await adminFetch<{ logs: AuditEntry[]; total: number }>(`/api/v1/admin/audit-logs?${q.toString()}`);
+      setLogs(Array.isArray(res?.logs) ? res.logs : []);
+      setTotal(res?.total || 0);
+    } catch (e: any) {
+      setError(e?.message || 'ไม่สามารถดึงบันทึก Audit Log จากฐานข้อมูลได้');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, resourceFilter]);
+
+  useEffect(() => {
+    fetchLogs();
+  }, [fetchLogs]);
+
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-      >
+    <div className="p-6 space-y-5">
+      <div className="admin-glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center">
-            <Shield className="w-5 h-5 text-purple-400" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+            <Shield className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-black text-white tracking-tight">
-              Audit Trail — บันทึกการดำเนินงาน
-            </h2>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-              Security & Compliance Logs
+            <h2 className="text-sm font-black text-white">บันทึกตรวจสอบความปลอดภัยจริง (PostgreSQL Audit Trail)</h2>
+            <p className="text-[11px] text-slate-400">
+              บันทึกทุกการอนุมัติคนขับ/รถ เปลี่ยนสวิตช์แท็กซี่ ปรับราคา ลัดคิว และปิดยอดบัญชี ({total.toLocaleString()} รายการ)
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-black text-amber-400 uppercase tracking-wider
-            bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 rounded-lg">
-            🔒 SECURITY & SUPER roles only
-          </span>
-        </div>
-      </motion.div>
-
-      {/* Filters */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="flex flex-wrap items-center gap-3"
-      >
-        {/* Action Type Dropdown */}
-        <div className="relative">
-          <div className="flex items-center gap-2 bg-white/[0.03] border border-white/5
-            rounded-xl px-3 py-2 text-xs font-bold text-slate-400">
-            <Filter className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 bg-slate-950 border border-white/10 rounded-xl px-3 py-1.5 text-xs">
+            <Filter className="w-3.5 h-3.5 text-slate-500" />
             <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 focus:outline-none cursor-pointer
-                appearance-none pr-4"
+              value={resourceFilter}
+              onChange={(e) => {
+                setPage(1);
+                setResourceFilter(e.target.value);
+              }}
+              className="bg-transparent text-white font-bold focus:outline-none"
             >
-              <option value="ALL" className="bg-slate-900">ทั้งหมด</option>
-              <option value="APPROVE_DRIVER" className="bg-slate-900">อนุมัติคนขับ</option>
-              <option value="REJECT_DRIVER" className="bg-slate-900">ปฏิเสธคนขับ</option>
-              <option value="QUEUE_OVERRIDE" className="bg-slate-900">ลัดคิว</option>
-              <option value="CONFIG_CHANGE" className="bg-slate-900">เปลี่ยนการตั้งค่า</option>
-              <option value="ROLE_CHANGE" className="bg-slate-900">เปลี่ยน Role</option>
-              <option value="LOGIN" className="bg-slate-900">เข้าสู่ระบบ</option>
-              <option value="EXPORT_DATA" className="bg-slate-900">ส่งออกข้อมูล</option>
-              <option value="SYSTEM_ALERT" className="bg-slate-900">แจ้งเตือนระบบ</option>
-              <option value="AI_SCAN" className="bg-slate-900">AI Scan</option>
+              <option value="" className="bg-slate-900">ทรัพยากรทั้งหมด</option>
+              <option value="DRIVER" className="bg-slate-900">DRIVER (คนขับ)</option>
+              <option value="VEHICLE" className="bg-slate-900">VEHICLE (รถวิน/แท็กซี่)</option>
+              <option value="TAXI_CONFIG" className="bg-slate-900">TAXI_CONFIG (สวิตช์แท็กซี่)</option>
+              <option value="SOS_EVENT" className="bg-slate-900">SOS_EVENT (ฉุกเฉิน)</option>
+              <option value="TRIP" className="bg-slate-900">TRIP (ทริป)</option>
+              <option value="CONFIG" className="bg-slate-900">CONFIG (ราคา/ระบบ)</option>
+              <option value="FINANCE" className="bg-slate-900">FINANCE (การเงิน)</option>
             </select>
-            <ChevronDown className="w-3 h-3 absolute right-3 pointer-events-none" />
           </div>
-        </div>
 
-        {/* Date Range (cosmetic) */}
-        <div className="flex items-center gap-2 bg-white/[0.03] border border-white/5
-          rounded-xl px-3 py-2 text-xs font-bold text-slate-400">
-          <Calendar className="w-3.5 h-3.5" />
-          <span>27 พ.ค. 2569</span>
+          <button
+            onClick={fetchLogs}
+            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
+          </button>
         </div>
+      </div>
 
-        <div className="ml-auto text-[10px] font-bold text-slate-600">
-          แสดง {filtered.length} รายการ
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4" /> {error}
         </div>
-      </motion.div>
+      )}
 
-      {/* Table */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="admin-glass rounded-2xl overflow-hidden"
-      >
+      <div className="admin-glass rounded-3xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-white/[0.03] text-[10px] uppercase font-black tracking-widest text-slate-500">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-900/90 text-slate-400 border-b border-white/10">
               <tr>
-                <th className="px-5 py-4">เวลา</th>
-                <th className="px-5 py-4">ผู้ดำเนินการ</th>
-                <th className="px-5 py-4">การกระทำ</th>
-                <th className="px-5 py-4">ทรัพยากร</th>
-                <th className="px-5 py-4">IP Address</th>
+                <th className="py-3.5 px-4">เวลา (Timestamp)</th>
+                <th className="py-3.5 px-4">ผู้ดำเนินการ (Actor / Role)</th>
+                <th className="py-3.5 px-4">การกระทำ (Action)</th>
+                <th className="py-3.5 px-4">เป้าหมาย (Resource)</th>
+                <th className="py-3.5 px-4">IP Address</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {filtered.map((entry, i) => (
-                <motion.tr
-                  key={entry.id}
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.3, delay: i * 0.03 }}
-                  className="hover:bg-white/[0.03] transition-colors group"
-                >
-                  <td className="px-5 py-4 text-xs text-slate-400 font-mono whitespace-nowrap">
-                    {entry.timestamp}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
-                      {entry.actor}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span
-                      className={`text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider
-                        ${ACTION_COLORS[entry.action]}`}
-                    >
-                      {entry.actionLabel}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-xs text-slate-400 max-w-[200px] truncate">
-                    {entry.resource}
-                  </td>
-                  <td className="px-5 py-4 text-xs text-slate-600 font-mono">
-                    {entry.ipAddress}
-                  </td>
-                </motion.tr>
-              ))}
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-16 text-center text-slate-500">กำลังโหลด Audit Logs จากฐานข้อมูล...</td>
+                </tr>
+              ) : logs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-16 text-center text-slate-500">ยังไม่มีรายการบันทึกการตรวจสอบ</td>
+                </tr>
+              ) : (
+                logs.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-white/[0.02]">
+                    <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">
+                      {new Date(entry.createdAt).toLocaleString('th-TH')}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-white font-mono">{entry.actorId?.slice(0, 12) || 'SYSTEM'}</div>
+                      <div className="text-[10px] text-emerald-400 font-bold">{entry.actorRole}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                          ACTION_COLORS[entry.action] || 'text-slate-300 bg-white/5 border-white/10'
+                        }`}
+                      >
+                        {entry.action}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-bold text-slate-200">{entry.resourceType}</span>
+                      {entry.resourceId && (
+                        <span className="ml-1.5 font-mono text-slate-500">({entry.resourceId.slice(0, 16)})</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-500">{entry.ipAddress || '-'}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
-      </motion.div>
+
+        {/* Pagination */}
+        <div className="p-4 border-t border-white/5 flex items-center justify-between text-xs text-slate-400">
+          <span>หน้า {page} จาก {totalPages}</span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-40 text-white flex items-center gap-1"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> ก่อนหน้า
+            </button>
+            <button
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-40 text-white flex items-center gap-1"
+            >
+              ถัดไป <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

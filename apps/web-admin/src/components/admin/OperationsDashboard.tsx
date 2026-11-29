@@ -7,6 +7,12 @@ import {
   Navigation,
   Clock,
   Activity,
+  Car,
+  Bike,
+  UserCheck,
+  RefreshCw,
+  ArrowUpRight,
+  AlertCircle,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -23,17 +29,8 @@ import {
 import KpiCard from './KpiCard';
 import LiveActivityFeed from './LiveActivityFeed';
 import { useAdminDashboard } from '@/hooks/useAdminDashboard';
+import { useAdminStore } from '@/stores/adminStore';
 
-// ---------- Zone Performance Data ----------
-const ZONE_PERFORMANCE = [
-  { name: 'วิน Central Plaza', trips: 42, pct: 100 },
-  { name: 'วิน MRT สุทธิสาร', trips: 38, pct: 90 },
-  { name: 'วิน BTS อารีย์', trips: 31, pct: 74 },
-  { name: 'วิน หน้า MBK', trips: 27, pct: 64 },
-  { name: 'วิน BTS สีลม', trips: 22, pct: 52 },
-];
-
-// ---------- Custom Tooltip ----------
 function ChartTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
@@ -49,7 +46,9 @@ function ChartTooltip({ active, payload, label }: any) {
 }
 
 export default function OperationsDashboard() {
-  const { kpis, hourlyTrips, dailyRevenue, recentActivity, isLoading } = useAdminDashboard();
+  const { kpis, hourlyTrips, dailyRevenue, recentActivity, activeQueues, isLoading, error, refresh } =
+    useAdminDashboard();
+  const setActiveSection = useAdminStore((s) => s.setActiveSection);
 
   const healthColor =
     kpis.systemHealth === 'HEALTHY'
@@ -58,39 +57,73 @@ export default function OperationsDashboard() {
       ? 'amber'
       : 'red';
 
+  const maxQueue = Math.max(1, ...activeQueues.map((q) => q.queueCount || 0));
+
   return (
     <div className="space-y-6 p-6">
-      {/* ── KPI Row ── */}
+      {/* Live Data Status Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            Real-time PostgreSQL & Redis (0% Mock Data)
+          </span>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold border ${
+              kpis.taxiFlags.publicBookingEnabled
+                ? 'bg-amber-400/15 text-amber-300 border-amber-400/30'
+                : 'bg-slate-900 text-slate-400 border-white/10'
+            }`}
+          >
+            <Car className="w-3.5 h-3.5" />
+            GOZIPP TAXI: {kpis.taxiFlags.publicBookingEnabled ? 'LIVE PUBLIC' : 'STAGING / GATED'}
+          </span>
+        </div>
+
+        <button
+          onClick={refresh}
+          className="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          <span>อัปเดต KPI</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* ── Primary KPI Row ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          title="คนขับออนไลน์"
+          title="คนขับออนไลน์ทั้งหมด"
           value={kpis.activeDrivers}
-          trend={{ value: 12, direction: 'up' }}
           icon={Users}
           color="green"
           loading={isLoading}
           index={0}
         />
         <KpiCard
-          title="เที่ยววันนี้"
+          title="เที่ยววิ่งวันนี้ (วิน + แท็กซี่)"
           value={kpis.tripsToday}
-          trend={{ value: 8, direction: 'up' }}
           icon={Navigation}
           color="blue"
           loading={isLoading}
           index={1}
         />
         <KpiCard
-          title="เวลารอเฉลี่ย"
+          title="เวลารอจับคู่เฉลี่ย"
           value={kpis.avgWaitTime}
-          trend={{ value: 5, direction: 'down' }}
           icon={Clock}
           color="amber"
           loading={isLoading}
           index={2}
         />
         <KpiCard
-          title="สถานะระบบ"
+          title="สถานะระบบโครงสร้าง"
           value={kpis.systemHealth}
           icon={Activity}
           color={healthColor}
@@ -99,24 +132,90 @@ export default function OperationsDashboard() {
         />
       </div>
 
-      {/* ── Charts Row ── */}
+      {/* ── Dual-Mobility Breakdown + Pending Action Cards ── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-black text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+              <Bike className="w-3.5 h-3.5" /> GOZIPP MOTO (วิน 0% GP)
+            </div>
+            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+              {kpis.serviceBreakdown.motoTripsToday} <span className="text-xs font-sans text-slate-400">เที่ยววันนี้</span>
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              คนขับวินออนไลน์: <strong className="text-emerald-400">{kpis.serviceBreakdown.motoDriversOnline}</strong> • ผู้โดยสารรวม {kpis.totalPassengers.toLocaleString()}
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveSection('warroom')}
+            className="p-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400"
+            title="เปิดแผนที่ War Room"
+          >
+            <ArrowUpRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between border border-amber-400/15">
+          <div>
+            <div className="text-[10px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Car className="w-3.5 h-3.5" /> GOZIPP TAXI (DLT มิเตอร์)
+            </div>
+            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+              {kpis.serviceBreakdown.taxiTripsToday} <span className="text-xs font-sans text-slate-400">เที่ยววันนี้</span>
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              แท็กซี่พร้อมรับงาน: <strong className="text-amber-300">{kpis.serviceBreakdown.taxiDriversOnline}</strong> • รถผ่าน DLT {kpis.serviceBreakdown.totalTaxiVehicles} คัน
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveSection('taxi')}
+            className="p-2.5 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 text-amber-300"
+            title="เปิดศูนย์ควบคุมแท็กซี่"
+          >
+            <ArrowUpRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] font-black text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5" /> คิวรอตรวจ KYC & รถ DLT
+            </div>
+            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+              {kpis.pendingDrivers + kpis.pendingVehicles}{' '}
+              <span className="text-xs font-sans text-slate-400">รายการค้างตรวจ</span>
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              คนขับใหม่ <strong className="text-white">{kpis.pendingDrivers}</strong> • ยานพาหนะใหม่{' '}
+              <strong className="text-amber-300">{kpis.pendingVehicles}</strong>
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveSection('kyc')}
+            className="p-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-400"
+            title="เปิดหน้าอนุมัติเอกสาร PDPA"
+          >
+            <ArrowUpRight className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* ── Real Charts Row ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Hourly Trips Area Chart */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.4 }}
           className="admin-glass rounded-2xl p-6"
         >
           <div className="flex items-center justify-between mb-5">
             <div>
-              <h3 className="text-sm font-black text-white tracking-tight">จำนวนเที่ยวรายชั่วโมง</h3>
+              <h3 className="text-sm font-black text-white tracking-tight">จำนวนเที่ยวรายชั่วโมง (ฐานข้อมูลจริง)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                Hourly Trips
+                Hourly Trips Today
               </p>
             </div>
-            <span className="text-[10px] font-bold text-slate-600 uppercase bg-white/5 px-2.5 py-1 rounded-lg">
-              วันนี้
+            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
+              สำเร็จ {kpis.completedTripsToday} เที่ยว
             </span>
           </div>
           <div className="h-56">
@@ -132,49 +231,30 @@ export default function OperationsDashboard() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                  <XAxis
-                    dataKey="hour"
-                    stroke="#334155"
-                    tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    stroke="#334155"
-                    tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+                  <XAxis dataKey="hour" stroke="#334155" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} axisLine={false} tickLine={false} />
+                  <YAxis stroke="#334155" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={<ChartTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="count"
-                    stroke="#22C55E"
-                    strokeWidth={2}
-                    fill="url(#tripGrad)"
-                  />
+                  <Area type="monotone" dataKey="count" stroke="#22C55E" strokeWidth={2} fill="url(#tripGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
         </motion.div>
 
-        {/* Daily Revenue Bar Chart */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.5 }}
           className="admin-glass rounded-2xl p-6"
         >
           <div className="flex items-center justify-between mb-5">
             <div>
-              <h3 className="text-sm font-black text-white tracking-tight">รายได้รายวัน</h3>
+              <h3 className="text-sm font-black text-white tracking-tight">มูลค่าค่าโดยสาร 7 วันย้อนหลัง (฿)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                Daily Revenue
+                7-Day Gross Volume (100% To Drivers)
               </p>
             </div>
-            <span className="text-[10px] font-bold text-slate-600 uppercase bg-white/5 px-2.5 py-1 rounded-lg">
-              สัปดาห์นี้
+            <span className="text-[10px] font-bold text-slate-300 bg-white/5 px-2.5 py-1 rounded-lg font-mono">
+              วันนี้ ฿{kpis.revenueToday.toLocaleString()}
             </span>
           </div>
           <div className="h-56">
@@ -184,26 +264,10 @@ export default function OperationsDashboard() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dailyRevenue} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                  <XAxis
-                    dataKey="day"
-                    stroke="#334155"
-                    tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    stroke="#334155"
-                    tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+                  <XAxis dataKey="day" stroke="#334155" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} axisLine={false} tickLine={false} />
+                  <YAxis stroke="#334155" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700 }} axisLine={false} tickLine={false} />
                   <Tooltip content={<ChartTooltip />} />
-                  <Bar
-                    dataKey="amount"
-                    fill="#22C55E"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={40}
-                  />
+                  <Bar dataKey="amount" fill="#22C55E" radius={[6, 6, 0, 0]} maxBarSize={40} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -211,66 +275,55 @@ export default function OperationsDashboard() {
         </motion.div>
       </div>
 
-      {/* ── Bottom Row ── */}
+      {/* ── Bottom Row: Real Activity Feed & Active Win Stations ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Live Activity Feed */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.6 }}
-        >
-          <LiveActivityFeed events={recentActivity} loading={isLoading} />
-        </motion.div>
+        <LiveActivityFeed events={recentActivity} loading={isLoading} />
 
-        {/* Win Zone Performance */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.7 }}
-          className="admin-glass rounded-2xl p-6"
-        >
+        <div className="admin-glass rounded-2xl p-6">
           <div className="flex items-center justify-between mb-5">
             <div>
-              <h3 className="text-sm font-black text-white tracking-tight">
-                ผลงานประจำวิน
-              </h3>
+              <h3 className="text-sm font-black text-white tracking-tight">สถานะคิววินปัจจุบัน (Live Redis Queues)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                Win Zone Performance
+                Active Win Stations
               </p>
             </div>
-            <span className="text-[10px] font-bold text-emerald-400 uppercase bg-emerald-500/10 px-2.5 py-1 rounded-lg">
-              Top 5
-            </span>
+            <button
+              onClick={() => setActiveSection('queue')}
+              className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300"
+            >
+              จัดการคิวทั้งหมด →
+            </button>
           </div>
 
-          <div className="space-y-4">
-            {ZONE_PERFORMANCE.map((zone, i) => (
-              <div key={zone.name} className="group">
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-[10px] font-black text-slate-600 w-4 text-right">
-                      {i + 1}
-                    </span>
-                    <span className="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
-                      {zone.name}
-                    </span>
+          {activeQueues.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-500">
+              ยังไม่มีข้อมูลจุดวินที่เชื่อมต่อคิวสด
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {activeQueues.map((zone, i) => {
+                const pct = Math.min(100, Math.round(((zone.queueCount || 0) / maxQueue) * 100));
+                return (
+                  <div key={zone.id}>
+                    <div className="flex items-center justify-between mb-1.5 text-xs">
+                      <span className="font-bold text-slate-200">
+                        {i + 1}. {zone.name}{' '}
+                        <span className="text-[10px] text-slate-500">({zone.area || zone.id})</span>
+                      </span>
+                      <span className="font-mono font-black text-emerald-400">{zone.queueCount} คัน</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-white/5 overflow-hidden">
+                      <div
+                        style={{ width: `${Math.max(6, pct)}%` }}
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all"
+                      />
+                    </div>
                   </div>
-                  <span className="text-xs font-black text-gozipp-green tabular-nums">
-                    {zone.trips} เที่ยว
-                  </span>
-                </div>
-                <div className="ml-6 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${zone.pct}%` }}
-                    transition={{ duration: 0.8, delay: 0.8 + i * 0.1, ease: 'easeOut' }}
-                    className="h-full bg-gradient-to-r from-gozipp-green to-emerald-400 rounded-full"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </motion.div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

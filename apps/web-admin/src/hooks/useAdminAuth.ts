@@ -9,7 +9,7 @@
 import { useState, useCallback } from 'react';
 import { useAdminStore } from '../stores/adminStore';
 import { useUIStore } from '../stores/uiStore';
-import { API_BASE_URL } from '@/constants';
+import { adminFetch } from '@/lib/adminApi';
 
 export type AdminLoginResult =
   | { ok: true; loggedIn: true }
@@ -24,15 +24,10 @@ export type AdminLoginResult =
   | { ok: false };
 
 const apiPost = async (path: string, body: unknown) => {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return adminFetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
     body: JSON.stringify(body),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
-  return data;
 };
 
 export const useAdminAuth = () => {

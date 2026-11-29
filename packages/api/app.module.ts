@@ -128,7 +128,7 @@ import { FareEstimationService } from './fare-estimation.service';
       logging: process.env.NODE_ENV !== 'production',
       retryAttempts: 3,
       retryDelay: 3000,
-      ssl: process.env.DB_SSL === 'true' || process.env.DB_HOST?.includes('supabase.co') || process.env.DB_HOST?.includes('neon.tech')
+      ssl: process.env.DB_SSL === 'true' || process.env.DB_HOST?.includes('supabase.co') || process.env.DB_HOST?.includes('neon.tech') || process.env.DB_HOST?.includes('rds.amazonaws.com')
         ? { rejectUnauthorized: false }
         : false,
       extra: { max: parseInt(process.env.DB_POOL_MAX || '15', 10), idleTimeoutMillis: 30000 },

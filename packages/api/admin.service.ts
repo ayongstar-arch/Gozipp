@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, MoreThanOrEqual } from 'typeorm';
 import Redis from 'ioredis';
@@ -6,7 +6,13 @@ import { OverrideQueueDto, DailyCloseDto } from './dtos';
 import { DriverEntity } from './entities/driver.entity';
 import { TripEntity } from './entities/trip.entity';
 import { PassengerEntity } from './entities/passenger.entity';
+import { DriverVehicleEntity } from './entities/driver-vehicle.entity';
+import { VehicleDocumentEntity } from './entities/vehicle-document.entity';
+import { DriverServiceProfileEntity } from './entities/driver-service-profile.entity';
 import { AiService } from './ai.service';
+import { TaxiMatchingService, TaxiMatchingConfig } from './taxi-matching.service';
+import { FareEstimationService } from './fare-estimation.service';
+import { PassengerService } from './passenger.service';
 
 @Injectable()
 export class AdminService {
@@ -20,7 +26,22 @@ export class AdminService {
     private tripRepo: Repository<TripEntity>,
     @InjectRepository(PassengerEntity)
     private passengerRepo: Repository<PassengerEntity>,
-    private aiService: AiService
+    private aiService: AiService,
+    @Optional()
+    @InjectRepository(DriverVehicleEntity)
+    private vehicleRepo?: Repository<DriverVehicleEntity>,
+    @Optional()
+    @InjectRepository(VehicleDocumentEntity)
+    private vehicleDocRepo?: Repository<VehicleDocumentEntity>,
+    @Optional()
+    @InjectRepository(DriverServiceProfileEntity)
+    private serviceProfileRepo?: Repository<DriverServiceProfileEntity>,
+    @Optional()
+    private taxiMatchingService?: TaxiMatchingService,
+    @Optional()
+    private fareEstimationService?: FareEstimationService,
+    @Optional()
+    private passengerService?: PassengerService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
       lazyConnect: true,
@@ -78,15 +99,40 @@ export class AdminService {
     const today = new Date();
     const todayStr = today.toISOString().split('T')[0];
     const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const sevenDaysAgo = new Date(startOfToday.getTime() - 6 * 24 * 60 * 60 * 1000);
 
     let activeDrivers = 0;
     let pendingDrivers = 0;
+    let pendingVehicles = 0;
     let totalDrivers = 0;
     let totalPassengers = 0;
     let tripsToday = 0;
     let completedTripsToday = 0;
     let revenueToday = 0;
     let avgWaitTimeSeconds = 45;
+    let motoTripsToday = 0;
+    let taxiTripsToday = 0;
+    let motoDriversOnline = 0;
+    let taxiDriversOnline = 0;
+    let totalTaxiVehicles = 0;
+
+    // Build real 18-hour buckets (06:00..23:00) and real 7-day revenue buckets
+    const hourBuckets: Record<string, number> = {};
+    for (let h = 6; h <= 23; h++) {
+      hourBuckets[`${String(h).padStart(2, '0')}:00`] = 0;
+    }
+
+    const dayLabels = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+    const dayBuckets: { dateKey: string; day: string; amount: number; trips: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(startOfToday.getTime() - i * 24 * 60 * 60 * 1000);
+      dayBuckets.push({
+        dateKey: d.toISOString().split('T')[0],
+        day: dayLabels[d.getDay()],
+        amount: 0,
+        trips: 0,
+      });
+    }
 
     try {
       activeDrivers = await this.driverRepo.count({
@@ -98,11 +144,55 @@ export class AdminService {
       totalDrivers = await this.driverRepo.count();
       totalPassengers = await this.passengerRepo.count();
 
-      const tripsTodayList = await this.tripRepo.find({
-        where: { requested_at: MoreThanOrEqual(startOfToday) }
+      if (this.vehicleRepo) {
+        pendingVehicles = await this.vehicleRepo.count({
+          where: { verification_status: In(['PENDING', 'LEGACY_REVIEW']) },
+        });
+        totalTaxiVehicles = await this.vehicleRepo.count({
+          where: { category: In(['PUBLIC_TAXI', 'PRIVATE_CAR_FOR_HIRE']), verification_status: 'VERIFIED' },
+        });
+      }
+
+      if (this.serviceProfileRepo) {
+        motoDriversOnline = await this.serviceProfileRepo.count({
+          where: { service_type: 'MOTO', is_online: true },
+        });
+        taxiDriversOnline = await this.serviceProfileRepo.count({
+          where: { service_type: 'TAXI', is_online: true },
+        });
+      }
+
+      const recentTrips = await this.tripRepo.find({
+        where: { requested_at: MoreThanOrEqual(sevenDaysAgo) },
       });
 
+      const tripsTodayList = recentTrips.filter(
+        (t) => new Date(t.requested_at).getTime() >= startOfToday.getTime(),
+      );
+
       tripsToday = tripsTodayList.length;
+      motoTripsToday = tripsTodayList.filter((t) => (t.service_type || 'MOTO') === 'MOTO').length;
+      taxiTripsToday = tripsTodayList.filter((t) => (t.service_type || 'MOTO') === 'TAXI').length;
+
+      for (const t of tripsTodayList) {
+        const hr = new Date(t.requested_at).getHours();
+        const key = `${String(hr).padStart(2, '0')}:00`;
+        if (hourBuckets[key] !== undefined) {
+          hourBuckets[key]++;
+        }
+      }
+
+      for (const t of recentTrips) {
+        const key = new Date(t.requested_at).toISOString().split('T')[0];
+        const bucket = dayBuckets.find((b) => b.dateKey === key);
+        if (bucket) {
+          bucket.trips++;
+          if (t.status === 'COMPLETED') {
+            bucket.amount += Number(t.fare) || 0;
+          }
+        }
+      }
+
       const completed = tripsTodayList.filter(t => t.status === 'COMPLETED');
       completedTripsToday = completed.length;
       revenueToday = completed.reduce((sum, t) => sum + (Number(t.fare) || 0), 0);
@@ -118,15 +208,34 @@ export class AdminService {
       this.logger.warn(`Error computing real DB stats: ${err.message}`);
     }
 
+    const taxiCfg = this.taxiMatchingService?.getConfig();
+
     return {
       date: todayStr,
       activeDrivers,
       pendingDrivers,
+      pendingVehicles,
       totalDrivers,
       totalPassengers,
       tripsToday,
       completedTripsToday,
       avgWaitTimeSeconds,
+      serviceBreakdown: {
+        motoTripsToday,
+        taxiTripsToday,
+        motoDriversOnline: motoDriversOnline || activeDrivers,
+        taxiDriversOnline,
+        totalTaxiVehicles,
+      },
+      taxiFlags: taxiCfg
+        ? {
+            matchingEnabled: taxiCfg.matchingEnabled,
+            dispatchEnabled: taxiCfg.dispatchEnabled,
+            publicBookingEnabled: taxiCfg.publicBookingEnabled,
+          }
+        : { matchingEnabled: false, dispatchEnabled: false, publicBookingEnabled: false },
+      hourlyTrips: Object.entries(hourBuckets).map(([hour, count]) => ({ hour, count })),
+      dailyRevenue: dayBuckets.map(({ day, amount, trips }) => ({ day, amount, trips })),
       systemHealth: {
         database: 'OK',
         redis: 'OK',
@@ -560,6 +669,27 @@ export class AdminService {
       take: 100
     });
 
+    // Map driver -> active service profiles (MOTO / TAXI) & vehicle category
+    const driverServicesMap = new Map<string, { serviceTypes: string[]; vehicleCategory: string }>();
+    if (this.serviceProfileRepo && drivers.length > 0) {
+      try {
+        const profiles = await this.serviceProfileRepo.find({
+          where: { driver_id: In(drivers.map((d) => d.id)) },
+          relations: ['active_vehicle'],
+        });
+        for (const p of profiles) {
+          const cur = driverServicesMap.get(p.driver_id) || { serviceTypes: [], vehicleCategory: 'MOTORCYCLE' };
+          if (p.eligibility_status === 'ELIGIBLE' || p.is_enabled) {
+            cur.serviceTypes.push(p.service_type);
+          }
+          if (p.service_type === 'TAXI' && p.active_vehicle?.category) {
+            cur.vehicleCategory = p.active_vehicle.category;
+          }
+          driverServicesMap.set(p.driver_id, cur);
+        }
+      } catch {}
+    }
+
     const enrichedDrivers = [];
     for (const d of drivers) {
       let lat = 13.7463;
@@ -586,6 +716,10 @@ export class AdminService {
         }
       }
 
+      const svcInfo = driverServicesMap.get(d.id);
+      const serviceTypes = svcInfo && svcInfo.serviceTypes.length > 0 ? svcInfo.serviceTypes : ['MOTO'];
+      const primaryService = serviceTypes.includes('TAXI') ? 'TAXI' : 'MOTO';
+
       enrichedDrivers.push({
         id: d.id,
         name: d.name,
@@ -595,6 +729,9 @@ export class AdminService {
         stationId: d.station_id || 'WIN-CENTRAL-01',
         currentStatus: d.current_status,
         approvalStatus: d.approval_status,
+        serviceTypes,
+        primaryService,
+        vehicleCategory: svcInfo?.vehicleCategory || 'MOTORCYCLE',
         rating: Number(d.rating) || 5.0,
         totalTrips: d.total_trips || 0,
         lat,
@@ -611,13 +748,24 @@ export class AdminService {
       order: { requested_at: 'DESC' }
     });
 
-    return {
-      timestamp: new Date().toISOString(),
-      drivers: enrichedDrivers,
-      activeTrips: activeTrips.map(t => ({
+    const enrichedTrips = [];
+    for (const t of activeTrips) {
+      let shareToken: string | null = null;
+      try {
+        shareToken = await this.redis.get(`trip-share-by-trip:${t.id}`);
+      } catch {}
+      const isOpenMeter =
+        !t.dest_address ||
+        t.dest_address.includes('ระบุปลายทางกับคนขับ') ||
+        (Number(t.dest_lat) === Number(t.pickup_lat) && Number(t.dest_lng) === Number(t.pickup_lng));
+
+      enrichedTrips.push({
         id: t.id,
         passengerId: t.passenger_id,
         driverId: t.driver_id,
+        serviceType: t.service_type || 'MOTO',
+        destinationMode: isOpenMeter ? 'OPEN_METER' : 'SPECIFIED',
+        shareToken,
         stationId: t.station_id,
         pickupAddress: t.pickup_address,
         destAddress: t.dest_address,
@@ -629,7 +777,13 @@ export class AdminService {
         status: t.status,
         requestedAt: t.requested_at,
         acceptedAt: t.accepted_at,
-      })),
+      });
+    }
+
+    return {
+      timestamp: new Date().toISOString(),
+      drivers: enrichedDrivers,
+      activeTrips: enrichedTrips,
       stations
     };
   }
@@ -790,6 +944,7 @@ export class AdminService {
       return {
         id: `LED-${t.id.slice(0, 8).toUpperCase()}`,
         tripId: t.id,
+        serviceType: t.service_type || 'MOTO',
         date: t.requested_at,
         passengerId: t.passenger_id,
         driverId: t.driver_id,
@@ -877,5 +1032,310 @@ export class AdminService {
       }
     } catch {}
     return this.getPricingConfig();
+  }
+
+  // ===================================================================
+  // World-Class Dual-Mobility Operations: Taxi, Vehicles, DLT & Heatmap
+  // ===================================================================
+
+  async getFleetHeatmap(centerLat = 13.7563, centerLng = 100.5018) {
+    if (!this.passengerService) {
+      return { cells: [], useLiveData: false, totalRecentRequests: 0 };
+    }
+    return this.passengerService.getDemandHeatmap(centerLat, centerLng);
+  }
+
+  async getTaxiConfig() {
+    if (!this.taxiMatchingService) {
+      return {
+        rounds: [
+          { round: 1, radiusKm: 1.5, timeoutSeconds: 15 },
+          { round: 2, radiusKm: 3.0, timeoutSeconds: 15 },
+          { round: 3, radiusKm: 5.0, timeoutSeconds: 15 },
+          { round: 4, radiusKm: 8.0, timeoutSeconds: 15 },
+        ],
+        maxLocationAgeMs: 300000,
+        averageSpeedKmh: 30,
+        matchingEnabled: false,
+        dispatchEnabled: false,
+        publicBookingEnabled: false,
+      };
+    }
+    return this.taxiMatchingService.getConfig();
+  }
+
+  async updateTaxiConfig(partial: Partial<TaxiMatchingConfig>) {
+    if (!this.taxiMatchingService) {
+      throw new BadRequestException('TaxiMatchingService is not initialized');
+    }
+
+    const sanitized: Partial<TaxiMatchingConfig> = {};
+
+    if (typeof partial.matchingEnabled === 'boolean') sanitized.matchingEnabled = partial.matchingEnabled;
+    if (typeof partial.dispatchEnabled === 'boolean') sanitized.dispatchEnabled = partial.dispatchEnabled;
+    if (typeof partial.publicBookingEnabled === 'boolean') sanitized.publicBookingEnabled = partial.publicBookingEnabled;
+
+    if (partial.maxLocationAgeMs !== undefined) {
+      const age = Number(partial.maxLocationAgeMs);
+      if (isNaN(age) || age < 30000 || age > 1800000) {
+        throw new BadRequestException('maxLocationAgeMs ต้องอยู่ระหว่าง 30,000 ถึง 1,800,000 ms');
+      }
+      sanitized.maxLocationAgeMs = age;
+    }
+
+    if (partial.averageSpeedKmh !== undefined) {
+      const spd = Number(partial.averageSpeedKmh);
+      if (isNaN(spd) || spd < 5 || spd > 100) {
+        throw new BadRequestException('averageSpeedKmh ต้องอยู่ระหว่าง 5 ถึง 100 กม./ชม.');
+      }
+      sanitized.averageSpeedKmh = spd;
+    }
+
+    if (Array.isArray(partial.rounds)) {
+      if (partial.rounds.length < 1 || partial.rounds.length > 6) {
+        throw new BadRequestException('จำนวนรอบการค้นหาต้องอยู่ระหว่าง 1 ถึง 6 รอบ');
+      }
+      sanitized.rounds = partial.rounds.map((r, idx) => {
+        const radiusKm = Number(r.radiusKm);
+        const timeoutSeconds = Number(r.timeoutSeconds);
+        if (isNaN(radiusKm) || radiusKm < 0.5 || radiusKm > 30) {
+          throw new BadRequestException(`รัศมีรอบที่ ${idx + 1} ต้องอยู่ระหว่าง 0.5 ถึง 30 กม.`);
+        }
+        if (isNaN(timeoutSeconds) || timeoutSeconds < 5 || timeoutSeconds > 60) {
+          throw new BadRequestException(`เวลาหมดอายุรอบที่ ${idx + 1} ต้องอยู่ระหว่าง 5 ถึง 60 วินาที`);
+        }
+        return { round: idx + 1, radiusKm, timeoutSeconds };
+      });
+    }
+
+    const updated = this.taxiMatchingService.updateConfig(sanitized);
+    try {
+      await this.redis.set('admin:taxi:config', JSON.stringify(updated));
+    } catch {}
+    return updated;
+  }
+
+  async getTaxiTelemetry() {
+    const logs = this.taxiMatchingService ? this.taxiMatchingService.getTelemetryLogs().slice().reverse() : [];
+    const totalDispatches = logs.length;
+    const offersSent = logs.filter((l) => l.offersSentCount > 0).length;
+    const noDriverFound = logs.filter((l) => l.finalState === 'NO_DRIVER_FOUND').length;
+    const flagBlocked = logs.filter((l) => l.finalState === 'FEATURE_FLAG_DISABLED').length;
+    const totalLockConflicts = logs.reduce((s, l) => s + (l.lockConflictsCount || 0), 0);
+    const avgDurationMs = totalDispatches > 0
+      ? Math.round(logs.reduce((s, l) => s + (l.durationMs || 0), 0) / totalDispatches)
+      : 0;
+    const avgCandidates = totalDispatches > 0
+      ? Number((logs.reduce((s, l) => s + (l.eligibleCandidatesCount || 0), 0) / totalDispatches).toFixed(1))
+      : 0;
+
+    return {
+      summary: {
+        totalDispatches,
+        offersSent,
+        noDriverFound,
+        flagBlocked,
+        totalLockConflicts,
+        avgDurationMs,
+        avgCandidates,
+        offerRatePct: totalDispatches > 0 ? Math.round((offersSent / totalDispatches) * 100) : 0,
+      },
+      logs: logs.slice(0, 100),
+    };
+  }
+
+  async getVehicles(query: { status?: string; category?: string; search?: string }) {
+    if (!this.vehicleRepo) return { vehicles: [], total: 0 };
+
+    const qb = this.vehicleRepo
+      .createQueryBuilder('v')
+      .leftJoinAndSelect('v.driver', 'driver')
+      .leftJoinAndSelect('v.documents', 'documents');
+
+    if (query.status && query.status !== 'ALL') {
+      qb.andWhere('v.verification_status = :status', { status: query.status });
+    }
+    if (query.category && query.category !== 'ALL') {
+      qb.andWhere('v.category = :category', { category: query.category });
+    }
+    if (query.search && query.search.trim()) {
+      const s = `%${query.search.trim()}%`;
+      qb.andWhere(
+        '(v.plate ILIKE :s OR v.brand ILIKE :s OR v.model ILIKE :s OR driver.name ILIKE :s OR driver.phone ILIKE :s)',
+        { s },
+      );
+    }
+
+    qb.orderBy('v.created_at', 'DESC').take(100);
+    const vehicles = await qb.getMany();
+    const nowMs = Date.now();
+
+    const mapped = vehicles.map((v) => {
+      const taxExpMs = v.tax_expiry_date ? new Date(v.tax_expiry_date).getTime() : null;
+      const insExpMs = v.insurance_expiry_date ? new Date(v.insurance_expiry_date).getTime() : null;
+      const daysUntilTaxExpiry = taxExpMs !== null ? Math.ceil((taxExpMs - nowMs) / 86400000) : null;
+      const daysUntilInsuranceExpiry = insExpMs !== null ? Math.ceil((insExpMs - nowMs) / 86400000) : null;
+
+      return {
+        id: v.id,
+        driverId: v.driver_id,
+        driverName: v.driver?.name || 'พาร์ทเนอร์คนขับ',
+        driverPhone: v.driver?.phone || '-',
+        category: v.category,
+        serviceType: v.category === 'MOTORCYCLE' ? 'MOTO' : 'TAXI',
+        plate: v.plate,
+        province: v.province,
+        brand: v.brand,
+        model: v.model,
+        color: v.color,
+        year: v.year,
+        passengerCapacity: v.passenger_capacity,
+        verificationStatus: v.verification_status,
+        rejectionReason: v.rejection_reason,
+        verifiedAt: v.verified_at,
+        taxExpiryDate: v.tax_expiry_date,
+        insuranceExpiryDate: v.insurance_expiry_date,
+        daysUntilTaxExpiry,
+        daysUntilInsuranceExpiry,
+        isTaxExpired: daysUntilTaxExpiry !== null && daysUntilTaxExpiry < 0,
+        isInsuranceExpired: daysUntilInsuranceExpiry !== null && daysUntilInsuranceExpiry < 0,
+        documents: (v.documents || []).map((doc) => ({
+          id: doc.id,
+          type: doc.document_type,
+          fileUrl: doc.file_url,
+          verificationStatus: doc.verification_status,
+          rejectionReason: doc.rejection_reason,
+          expiryDate: doc.expiry_date,
+        })),
+        createdAt: v.created_at,
+        updatedAt: v.updated_at,
+      };
+    });
+
+    return {
+      vehicles: mapped,
+      total: mapped.length,
+    };
+  }
+
+  async verifyVehicle(vehicleId: string, adminId?: string) {
+    if (!this.vehicleRepo) throw new BadRequestException('Vehicle repository unavailable');
+
+    const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
+    if (!vehicle) throw new NotFoundException('ไม่พบข้อมูลยานพาหนะนี้');
+
+    vehicle.verification_status = 'VERIFIED';
+    vehicle.verified_at = new Date();
+    vehicle.verified_by = adminId || null;
+    vehicle.rejection_reason = null;
+    await this.vehicleRepo.save(vehicle);
+
+    // Mark associated documents verified
+    if (this.vehicleDocRepo) {
+      await this.vehicleDocRepo.update(
+        { vehicle_id: vehicleId, verification_status: 'PENDING' },
+        { verification_status: 'VERIFIED', verified_at: new Date(), verified_by: adminId || null },
+      );
+    }
+
+    // Automatically activate/approve the corresponding DriverServiceProfile (MOTO or TAXI)
+    const serviceType = vehicle.category === 'MOTORCYCLE' ? 'MOTO' : 'TAXI';
+    if (this.serviceProfileRepo) {
+      let profile = await this.serviceProfileRepo.findOne({
+        where: { driver_id: vehicle.driver_id, service_type: serviceType },
+      });
+      if (!profile) {
+        profile = this.serviceProfileRepo.create({
+          driver_id: vehicle.driver_id,
+          service_type: serviceType,
+          active_vehicle_id: vehicle.id,
+          is_enabled: true,
+          is_online: false,
+          eligibility_status: 'ELIGIBLE',
+        });
+      } else {
+        profile.eligibility_status = 'ELIGIBLE';
+        profile.is_enabled = true;
+        if (!profile.active_vehicle_id) profile.active_vehicle_id = vehicle.id;
+      }
+      await this.serviceProfileRepo.save(profile);
+    }
+
+    return {
+      success: true,
+      vehicleId,
+      serviceType,
+      verificationStatus: 'VERIFIED',
+      message: `อนุมัติยานพาหนะ (${vehicle.plate}) และเปิดสิทธิ์บริการ ${serviceType} สำเร็จแล้ว`,
+    };
+  }
+
+  async rejectVehicle(vehicleId: string, reason: string, adminId?: string) {
+    if (!this.vehicleRepo) throw new BadRequestException('Vehicle repository unavailable');
+    if (!reason || !reason.trim()) throw new BadRequestException('กรุณาระบุเหตุผลการปฏิเสธ');
+
+    const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
+    if (!vehicle) throw new NotFoundException('ไม่พบข้อมูลยานพาหนะนี้');
+
+    vehicle.verification_status = 'REJECTED';
+    vehicle.rejection_reason = reason.trim();
+    vehicle.verified_by = adminId || null;
+    await this.vehicleRepo.save(vehicle);
+
+    const serviceType = vehicle.category === 'MOTORCYCLE' ? 'MOTO' : 'TAXI';
+    if (this.serviceProfileRepo) {
+      const otherVerified = await this.vehicleRepo.count({
+        where: {
+          driver_id: vehicle.driver_id,
+          category: serviceType === 'MOTO' ? 'MOTORCYCLE' : In(['PUBLIC_TAXI', 'PRIVATE_CAR_FOR_HIRE']),
+          verification_status: 'VERIFIED',
+        },
+      });
+      if (otherVerified === 0) {
+        await this.serviceProfileRepo.update(
+          { driver_id: vehicle.driver_id, service_type: serviceType },
+          { eligibility_status: 'INELIGIBLE', is_enabled: false, is_online: false },
+        );
+      }
+    }
+
+    return {
+      success: true,
+      vehicleId,
+      verificationStatus: 'REJECTED',
+      reason: reason.trim(),
+      message: `ปฏิเสธยานพาหนะ (${vehicle.plate}) เรียบร้อยแล้ว`,
+    };
+  }
+
+  async getDltMeterAudit(distanceKm = 10, durationMins = 25, isLargeVehicle = false) {
+    const safeDist = Math.max(0.1, Math.min(500, Number(distanceKm) || 10));
+    const safeDur = Math.max(1, Math.min(600, Number(durationMins) || 25));
+    const fareSvc = this.fareEstimationService || new FareEstimationService();
+    const simulation = fareSvc.calculateOfficialThaiTaxiMeter(safeDist, safeDur, !!isLargeVehicle);
+
+    return {
+      regulation: 'กฎกระทรวงคมนาคม พ.ศ. 2565 (กรมการขนส่งทางบก มีผลบังคับใช้ 13 มกราคม 2566)',
+      standardBaseFareThb: 35,
+      largeVehicleBaseFareThb: 40,
+      trafficDelayRateThbPerMin: 3.0,
+      trafficDelayCondition: 'ความเร็วต่ำกว่า 6 กม./ชม. คิดเพิ่มนาทีละ 3.00 บาท',
+      statutoryRoundingRule: 'เศษไม่เกิน 0.50 บาท ปัดลง / เกิน 0.50 บาท ปัดขึ้นเป็นจำนวนเต็ม (ตามกฎกระทรวง ขบ.)',
+      tiers: [
+        { range: '0 - 1 กม. แรก', ratePerKm: 35.0, largeRatePerKm: 40.0, note: 'อัตราเริ่มต้น (Base Fare)' },
+        { range: '1.1 - 10 กม.', ratePerKm: 6.5, note: 'ขั้นที่ 1' },
+        { range: '10.1 - 20 กม.', ratePerKm: 7.0, note: 'ขั้นที่ 2' },
+        { range: '20.1 - 40 กม.', ratePerKm: 8.0, note: 'ขั้นที่ 3' },
+        { range: '40.1 - 60 กม.', ratePerKm: 8.5, note: 'ขั้นที่ 4' },
+        { range: '60.1 - 80 กม.', ratePerKm: 9.0, note: 'ขั้นที่ 5' },
+        { range: 'เกิน 80 กม. ขึ้นไป', ratePerKm: 10.5, note: 'ขั้นที่ 6' },
+      ],
+      simulationInput: {
+        distanceKm: safeDist,
+        durationMins: safeDur,
+        isLargeVehicle: !!isLargeVehicle,
+      },
+      simulationResult: simulation,
+    };
   }
 }

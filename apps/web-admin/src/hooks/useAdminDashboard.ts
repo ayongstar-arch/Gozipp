@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { adminFetch } from '@/lib/adminApi';
 
 export type ActivityEventType =
   | 'TRIP_COMPLETED'
@@ -19,9 +20,27 @@ export interface ActivityEvent {
 
 export interface KpiData {
   activeDrivers: number;
+  pendingDrivers: number;
+  pendingVehicles: number;
+  totalDrivers: number;
+  totalPassengers: number;
   tripsToday: number;
+  completedTripsToday: number;
+  revenueToday: number;
   avgWaitTime: string;
   systemHealth: 'HEALTHY' | 'WARNING' | 'CRITICAL';
+  serviceBreakdown: {
+    motoTripsToday: number;
+    taxiTripsToday: number;
+    motoDriversOnline: number;
+    taxiDriversOnline: number;
+    totalTaxiVehicles: number;
+  };
+  taxiFlags: {
+    matchingEnabled: boolean;
+    dispatchEnabled: boolean;
+    publicBookingEnabled: boolean;
+  };
 }
 
 export interface HourlyTrip {
@@ -32,111 +51,130 @@ export interface HourlyTrip {
 export interface DailyRevenue {
   day: string;
   amount: number;
+  trips?: number;
 }
 
-const MOCK_EVENTS: Omit<ActivityEvent, 'id' | 'timestamp'>[] = [
-  { type: 'TRIP_COMPLETED', description: 'เที่ยวเสร็จสิ้น — วิน Central Plaza → ลาดพร้าว 71', actor: 'DRV-0042' },
-  { type: 'DRIVER_JOINED', description: 'คนขับเข้าคิว — วินหน้าเซ็นทรัล', actor: 'DRV-0118' },
-  { type: 'NEW_REGISTRATION', description: 'ผู้โดยสารใหม่ลงทะเบียนสำเร็จ', actor: 'USR-9912' },
-  { type: 'QUEUE_OVERRIDE', description: 'ลัดคิว — เหตุผล: ชดเชยเที่ยวก่อนหน้า', actor: 'ADMIN' },
-  { type: 'ALERT', description: 'CPU utilization สูง 87% — API Gateway', actor: 'SYSTEM' },
-  { type: 'TRIP_COMPLETED', description: 'เที่ยวเสร็จสิ้น — วิน MRT สุทธิสาร → จตุจักร', actor: 'DRV-0077' },
-  { type: 'DRIVER_JOINED', description: 'คนขับเข้าคิว — วินหน้า BTS อารีย์', actor: 'DRV-0201' },
-  { type: 'NEW_REGISTRATION', description: 'คนขับใหม่ส่งเอกสารรอตรวจสอบ', actor: 'DRV-0305' },
-  { type: 'TRIP_COMPLETED', description: 'เที่ยวเสร็จสิ้น — วิน BTS สีลม → สาทร', actor: 'DRV-0015' },
-  { type: 'ALERT', description: 'Payment gateway response time > 2s', actor: 'SYSTEM' },
-  { type: 'QUEUE_OVERRIDE', description: 'ปรับลำดับคิวพิเศษ — เหตุ: ลูกค้า VIP', actor: 'ADMIN' },
-  { type: 'DRIVER_JOINED', description: 'คนขับกลับเข้าคิว — วินหน้า MBK', actor: 'DRV-0063' },
-];
-
-function generateHourlyTrips(): HourlyTrip[] {
-  const hours = ['06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00',
-    '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
-  return hours.map((hour) => ({
-    hour,
-    count: Math.floor(Math.random() * 20) + 5,
-  }));
+export interface ActiveQueueSummary {
+  id: string;
+  name: string;
+  area: string;
+  queueCount: number;
 }
 
-function generateDailyRevenue(): DailyRevenue[] {
-  const days = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
-  return days.map((day) => ({
-    day,
-    amount: Math.floor(Math.random() * 15000) + 8000,
-  }));
-}
-
-function generateInitialEvents(): ActivityEvent[] {
-  const now = Date.now();
-  return MOCK_EVENTS.slice(0, 8).map((evt, i) => ({
-    ...evt,
-    id: `evt-${now}-${i}`,
-    timestamp: new Date(now - i * 120000), // 2 min apart
-  }));
+function mapAuditActionToType(action: string): ActivityEventType {
+  if (action?.includes('QUEUE')) return 'QUEUE_OVERRIDE';
+  if (action?.includes('DRIVER_APPROVED')) return 'DRIVER_JOINED';
+  if (action?.includes('REJECT') || action?.includes('SUSPEND')) return 'ALERT';
+  if (action?.includes('CONFIG')) return 'NEW_REGISTRATION';
+  return 'TRIP_COMPLETED';
 }
 
 export function useAdminDashboard() {
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [kpis, setKpis] = useState<KpiData>({
-    activeDrivers: 42,
-    tripsToday: 156,
-    avgWaitTime: '3.2 min',
+    activeDrivers: 0,
+    pendingDrivers: 0,
+    pendingVehicles: 0,
+    totalDrivers: 0,
+    totalPassengers: 0,
+    tripsToday: 0,
+    completedTripsToday: 0,
+    revenueToday: 0,
+    avgWaitTime: '0s',
     systemHealth: 'HEALTHY',
+    serviceBreakdown: {
+      motoTripsToday: 0,
+      taxiTripsToday: 0,
+      motoDriversOnline: 0,
+      taxiDriversOnline: 0,
+      totalTaxiVehicles: 0,
+    },
+    taxiFlags: {
+      matchingEnabled: false,
+      dispatchEnabled: false,
+      publicBookingEnabled: false,
+    },
   });
   const [hourlyTrips, setHourlyTrips] = useState<HourlyTrip[]>([]);
   const [dailyRevenue, setDailyRevenue] = useState<DailyRevenue[]>([]);
   const [recentActivity, setRecentActivity] = useState<ActivityEvent[]>([]);
+  const [activeQueues, setActiveQueues] = useState<ActiveQueueSummary[]>([]);
 
-  // Initial load
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setHourlyTrips(generateHourlyTrips());
-      setDailyRevenue(generateDailyRevenue());
-      setRecentActivity(generateInitialEvents());
+  const refresh = useCallback(async () => {
+    try {
+      setError(null);
+      const [stats, activityRes, queuesRes] = await Promise.all([
+        adminFetch<any>('/api/v1/admin/dashboard/stats'),
+        adminFetch<any>('/api/v1/admin/dashboard/activity').catch(() => ({ activities: [] })),
+        adminFetch<any>('/api/v1/admin/queues/active').catch(() => []),
+      ]);
+
+      const waitSec = Number(stats?.avgWaitTimeSeconds || 0);
+      const waitDisplay = waitSec >= 60 ? `${(waitSec / 60).toFixed(1)} นาที` : `${waitSec} วินาที`;
+      const dbOk = stats?.systemHealth?.database === 'OK';
+
+      setKpis({
+        activeDrivers: stats?.activeDrivers ?? 0,
+        pendingDrivers: stats?.pendingDrivers ?? 0,
+        pendingVehicles: stats?.pendingVehicles ?? 0,
+        totalDrivers: stats?.totalDrivers ?? 0,
+        totalPassengers: stats?.totalPassengers ?? 0,
+        tripsToday: stats?.tripsToday ?? 0,
+        completedTripsToday: stats?.completedTripsToday ?? 0,
+        revenueToday: stats?.financials?.revenueToday ?? 0,
+        avgWaitTime: waitDisplay,
+        systemHealth: dbOk ? 'HEALTHY' : 'WARNING',
+        serviceBreakdown: stats?.serviceBreakdown || {
+          motoTripsToday: 0,
+          taxiTripsToday: 0,
+          motoDriversOnline: 0,
+          taxiDriversOnline: 0,
+          totalTaxiVehicles: 0,
+        },
+        taxiFlags: stats?.taxiFlags || {
+          matchingEnabled: false,
+          dispatchEnabled: false,
+          publicBookingEnabled: false,
+        },
+      });
+
+      setHourlyTrips(Array.isArray(stats?.hourlyTrips) ? stats.hourlyTrips : []);
+      setDailyRevenue(Array.isArray(stats?.dailyRevenue) ? stats.dailyRevenue : []);
+
+      const acts = Array.isArray(activityRes?.activities) ? activityRes.activities : [];
+      setRecentActivity(
+        acts.map((a: any) => ({
+          id: a.id,
+          type: mapAuditActionToType(a.action),
+          description: `${a.action} — ${a.resourceType}${a.resourceId ? ` (${String(a.resourceId).slice(0, 12)})` : ''}`,
+          timestamp: new Date(a.timestamp || Date.now()),
+          actor: a.actorRole || a.actor || 'ADMIN',
+        })),
+      );
+
+      setActiveQueues(Array.isArray(queuesRes) ? queuesRes.slice(0, 5) : []);
+    } catch (e: any) {
+      setError(e?.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูล KPI สดได้');
+    } finally {
       setIsLoading(false);
-    }, 800);
-    return () => clearTimeout(timer);
+    }
   }, []);
 
-  // Simulate live KPI increments
   useEffect(() => {
-    if (isLoading) return;
-    const interval = setInterval(() => {
-      setKpis((prev) => {
-        const driverDelta = Math.random() > 0.5 ? 1 : -1;
-        const tripDelta = Math.floor(Math.random() * 3) + 1;
-        const newWait = (2.5 + Math.random() * 2).toFixed(1);
-        return {
-          activeDrivers: Math.max(20, prev.activeDrivers + driverDelta),
-          tripsToday: prev.tripsToday + tripDelta,
-          avgWaitTime: `${newWait} min`,
-          systemHealth: Math.random() > 0.95 ? 'WARNING' : 'HEALTHY',
-        };
-      });
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [isLoading]);
-
-  // Simulate new activity events
-  useEffect(() => {
-    if (isLoading) return;
-    const interval = setInterval(() => {
-      const template = MOCK_EVENTS[Math.floor(Math.random() * MOCK_EVENTS.length)];
-      const newEvent: ActivityEvent = {
-        ...template,
-        id: `evt-${Date.now()}`,
-        timestamp: new Date(),
-      };
-      setRecentActivity((prev) => [newEvent, ...prev].slice(0, 20));
-    }, 8000);
-    return () => clearInterval(interval);
-  }, [isLoading]);
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
+  }, [refresh]);
 
   return {
     kpis,
     hourlyTrips,
     dailyRevenue,
     recentActivity,
+    activeQueues,
     isLoading,
+    error,
+    refresh,
   };
 }

@@ -495,7 +495,7 @@ export class AdminController {
    * Paginated audit logs — restricted to SECURITY and SUPER roles.
    */
   @Get('audit-logs')
-  @Roles('SECURITY', 'SUPER', 'SUPERADMIN')
+  @Roles('SECURITY', 'SUPER', 'SUPERADMIN', 'SUPER_ADMIN', 'AUDITOR', 'ADMIN')
   async getAuditLogs(
     @Query('action') action?: string,
     @Query('actorId') actorId?: string,
@@ -536,6 +536,148 @@ export class AdminController {
       role,
       req.ip,
     );
+  }
+
+  // ===================================================================
+  // Phase 6: World-Class Dual-Mobility Operations (Taxi, DLT KYC, Heatmap)
+  // ===================================================================
+
+  @Get('fleet/heatmap')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async getFleetHeatmap(
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+  ) {
+    return this.adminService.getFleetHeatmap(
+      lat ? parseFloat(lat) : 13.7563,
+      lng ? parseFloat(lng) : 100.5018,
+    );
+  }
+
+  @Get('taxi/config')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async getTaxiConfig() {
+    return this.adminService.getTaxiConfig();
+  }
+
+  @Post('taxi/config')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async updateTaxiConfig(@Body() body: any, @Req() req: any) {
+    const updated = await this.adminService.updateTaxiConfig(body);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'TAXI_CONFIG',
+      resourceId: 'taxi_matching',
+      metadata: body,
+      ipAddress: req.ip,
+    });
+    return { success: true, config: updated };
+  }
+
+  @Get('taxi/telemetry')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async getTaxiTelemetry() {
+    return this.adminService.getTaxiTelemetry();
+  }
+
+  @Get('vehicles')
+  @Roles('ADMIN', 'OPERATIONS', 'SAFETY', 'SUPER_ADMIN')
+  async getVehicles(
+    @Query('status') status?: string,
+    @Query('category') category?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.adminService.getVehicles({ status, category, search });
+  }
+
+  @Post('vehicles/:vehicleId/verify')
+  @Roles('ADMIN', 'OPERATIONS', 'SAFETY', 'SUPER_ADMIN')
+  async verifyVehicle(@Param('vehicleId') vehicleId: string, @Req() req: any) {
+    const result = await this.adminService.verifyVehicle(vehicleId, req.user?.id);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.DRIVER_APPROVED,
+      resourceType: 'VEHICLE',
+      resourceId: vehicleId,
+      metadata: { serviceType: result.serviceType },
+      ipAddress: req.ip,
+    });
+    return result;
+  }
+
+  @Post('vehicles/:vehicleId/reject')
+  @Roles('ADMIN', 'OPERATIONS', 'SAFETY', 'SUPER_ADMIN')
+  async rejectVehicle(
+    @Param('vehicleId') vehicleId: string,
+    @Body() body: { reason: string },
+    @Req() req: any,
+  ) {
+    const result = await this.adminService.rejectVehicle(vehicleId, body?.reason || 'เอกสารไม่ครบถ้วน', req.user?.id);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.DRIVER_REJECTED,
+      resourceType: 'VEHICLE',
+      resourceId: vehicleId,
+      metadata: { reason: body?.reason },
+      ipAddress: req.ip,
+    });
+    return result;
+  }
+
+  @Get('pricing/dlt-meter')
+  @Roles('ADMIN', 'OPERATIONS', 'FINANCE', 'SUPER_ADMIN')
+  async getDltMeterAudit(
+    @Query('distanceKm') distanceKm?: string,
+    @Query('durationMins') durationMins?: string,
+    @Query('isLargeVehicle') isLargeVehicle?: string,
+  ) {
+    return this.adminService.getDltMeterAudit(
+      distanceKm ? parseFloat(distanceKm) : 10,
+      durationMins ? parseFloat(durationMins) : 25,
+      isLargeVehicle === 'true',
+    );
+  }
+
+  @Get('promotions')
+  @Roles('ADMIN', 'MARKETING', 'FINANCE', 'SUPER_ADMIN')
+  async getPromotions() {
+    return { promotions: this.promotionService.getAllPromotions() };
+  }
+
+  @Post('promotions')
+  @Roles('ADMIN', 'MARKETING', 'SUPER_ADMIN')
+  async createPromotion(@Body() body: any, @Req() req: any) {
+    const promo = this.promotionService.createPromotion(body);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'PROMOTION',
+      resourceId: promo.id,
+      metadata: { name: promo.name, type: promo.type },
+      ipAddress: req.ip,
+    });
+    return { success: true, promotion: promo };
+  }
+
+  @Post('promotions/:id/toggle')
+  @Roles('ADMIN', 'MARKETING', 'SUPER_ADMIN')
+  async togglePromotion(@Param('id') id: string, @Req() req: any) {
+    const promo = this.promotionService.togglePromotion(id);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'PROMOTION',
+      resourceId: id,
+      metadata: { active: promo?.active },
+      ipAddress: req.ip,
+    });
+    return { success: true, promotion: promo };
   }
 }
 

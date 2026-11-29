@@ -1,12 +1,20 @@
 'use client';
 
-import React from 'react';
-import AdminReviewDashboard from '@/components/AdminReviewDashboard';
+import React, { useEffect } from 'react';
+import AdminAuthGate from '@/components/admin/AdminAuthGate';
+import AdminShell from '@/components/admin/AdminShell';
+import { useAdminStore } from '@/stores/adminStore';
 
 export default function AdminOnboardingPage() {
+  const setActiveSection = useAdminStore((s) => s.setActiveSection);
+
+  useEffect(() => {
+    setActiveSection('kyc');
+  }, [setActiveSection]);
+
   return (
-    <div className="min-h-screen bg-slate-950">
-      <AdminReviewDashboard />
-    </div>
+    <AdminAuthGate>
+      <AdminShell />
+    </AdminAuthGate>
   );
 }

@@ -4,24 +4,27 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
-  Users,
+  Radio,
+  UserCheck,
+  Car,
+  Scale,
   ListOrdered,
-  Megaphone,
-  UserPlus,
+  Users,
+  ShieldAlert,
   Wallet,
-  Brain,
   Shield,
-  Settings,
   PanelLeftClose,
   PanelLeft,
-  Zap,
+  X,
 } from 'lucide-react';
 import { useAdminStore, type AdminSection } from '@/stores/adminStore';
 
 interface NavItem {
   id: AdminSection;
   label: string;
+  permission: string;
   icon: React.ElementType;
+  badge?: string;
 }
 
 interface NavGroup {
@@ -31,27 +34,33 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    title: 'การดำเนินงาน (OPERATIONS)',
+    title: 'ศูนย์ปฏิบัติการสด (OPERATIONS)',
     items: [
-      { id: 'dashboard', label: 'ภาพรวมระบบ', icon: LayoutDashboard },
-      { id: 'drivers', label: 'จัดการคนขับ', icon: Users },
-      { id: 'queue', label: 'ตรวจสอบคิววิน', icon: ListOrdered },
+      { id: 'dashboard', label: 'ภาพรวมระบบ', permission: 'view_dashboard', icon: LayoutDashboard },
+      { id: 'warroom', label: 'แผนที่ War Room & H3', permission: 'view_warroom', icon: Radio, badge: 'LIVE' },
+      { id: 'queue', label: 'คิววิน & จุดตั้งวิน', permission: 'manage_queue', icon: ListOrdered },
     ],
   },
   {
-    title: 'การเติบโต (GROWTH)',
+    title: 'คนขับ & มาตรฐาน ขบ. (FLEET & KYC)',
     items: [
-      { id: 'campaigns', label: 'แคมเปญ & โปรโมชัน', icon: Megaphone },
-      { id: 'referrals', label: 'ระบบแนะนำเพื่อน', icon: UserPlus },
+      { id: 'kyc', label: 'อนุมัติคนขับ & รถ DLT', permission: 'manage_kyc', icon: UserCheck, badge: 'PDPA' },
+      { id: 'directory', label: 'ทำเนียบผู้ใช้ & รหัสเชิญ', permission: 'manage_directory', icon: Users },
     ],
   },
   {
-    title: 'ระบบและการเงิน (SYSTEM)',
+    title: 'แท็กซี่ & โครงสร้างราคา (TAXI & DLT)',
     items: [
-      { id: 'finance', label: 'การเงินและบัญชี', icon: Wallet },
-      { id: 'ai', label: 'วิเคราะห์อัจฉริยะ AI', icon: Brain },
-      { id: 'audit', label: 'บันทึกการตรวจสอบ', icon: Shield },
-      { id: 'settings', label: 'ตั้งค่าระบบ', icon: Settings },
+      { id: 'taxi', label: 'ควบคุม GOZIPP TAXI', permission: 'manage_taxi', icon: Car, badge: 'NEW' },
+      { id: 'pricing', label: 'มิเตอร์ DLT & นโยบายราคา', permission: 'manage_pricing', icon: Scale },
+    ],
+  },
+  {
+    title: 'ความปลอดภัย & การเงิน (GOVERNANCE)',
+    items: [
+      { id: 'safety', label: 'ศูนย์ SOS, Fraud & PIN', permission: 'manage_safety', icon: ShieldAlert },
+      { id: 'finance', label: 'บัญชีแยกประเภท & โปรโมชัน', permission: 'manage_finance', icon: Wallet },
+      { id: 'audit', label: 'บันทึกตรวจสอบ Audit', permission: 'view_audit', icon: Shield },
     ],
   },
 ];
@@ -59,171 +68,156 @@ const NAV_GROUPS: NavGroup[] = [
 export default function Sidebar() {
   const {
     sidebarCollapsed,
+    mobileSidebarOpen,
     activeSection,
     currentRole,
     toggleSidebar,
+    setMobileSidebarOpen,
     setActiveSection,
+    hasPermission,
   } = useAdminStore();
 
-  return (
-    <motion.aside
-      initial={false}
-      animate={{ width: sidebarCollapsed ? 72 : 260 }}
-      transition={{ duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] }}
-      className="h-screen bg-slate-950 border-r border-white/5 flex flex-col flex-shrink-0 overflow-hidden relative z-30"
-    >
-      {/* Logo Area */}
-      <div className="p-4 flex items-center gap-3 border-b border-white/5 min-h-[65px]">
-        <div className="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-center flex-shrink-0
-          shadow-lg shadow-emerald-500/20 p-1 overflow-hidden">
-          <img
-            src="/logo-gozipp-symbol-transparent.png"
-            alt="GOZIPP"
-            className="w-full h-full object-contain filter drop-shadow-[0_0_6px_rgba(41,238,122,0.4)]"
-          />
-        </div>
-        <AnimatePresence mode="wait">
-          {!sidebarCollapsed && (
-            <motion.div
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -10 }}
-              transition={{ duration: 0.2 }}
-              className="flex items-center gap-2 overflow-hidden"
-            >
-              <span className="text-lg font-black text-white tracking-tighter whitespace-nowrap">
-                GOZIPP
-              </span>
-              <span className="text-[9px] font-black bg-gozipp-green/15 text-gozipp-green px-2 py-0.5
-                rounded-md uppercase tracking-wider whitespace-nowrap">
-                Admin
-              </span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+  const renderNavList = (isCollapsed: boolean) => (
+    <nav className="flex-1 overflow-y-auto py-4 admin-scrollbar">
+      {NAV_GROUPS.map((group) => {
+        const visibleItems = group.items.filter((item) => hasPermission(item.permission));
+        if (visibleItems.length === 0) return null;
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4 admin-scrollbar">
-        {NAV_GROUPS.map((group) => (
+        return (
           <div key={group.title} className="mb-4">
-            {/* Group Title */}
             <AnimatePresence mode="wait">
-              {!sidebarCollapsed && (
+              {!isCollapsed && (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="px-5 mb-2"
+                  className="px-5 mb-1.5"
                 >
-                  <span className="text-[9px] font-black text-slate-600 uppercase tracking-[0.2em]">
+                  <span className="text-[9px] font-black text-slate-600 uppercase tracking-[0.18em]">
                     {group.title}
                   </span>
                 </motion.div>
               )}
             </AnimatePresence>
 
-            {/* Nav Items */}
             <div className="space-y-0.5 px-2">
-              {group.items.map((navItem) => {
+              {visibleItems.map((navItem) => {
                 const isActive = activeSection === navItem.id;
                 const IconComp = navItem.icon;
-
                 return (
                   <button
                     key={navItem.id}
                     onClick={() => setActiveSection(navItem.id)}
-                    className={`
-                      w-full flex items-center gap-3 rounded-xl transition-all duration-200 relative
-                      ${sidebarCollapsed ? 'justify-center px-0 py-3' : 'px-3 py-2.5'}
-                      ${
-                        isActive
-                          ? 'bg-gozipp-green/10 text-gozipp-green'
-                          : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.03]'
-                      }
-                    `}
-                    title={sidebarCollapsed ? navItem.label : undefined}
+                    className={`w-full flex items-center gap-3 rounded-xl transition-all duration-200 relative ${
+                      isCollapsed ? 'justify-center px-0 py-3' : 'px-3 py-2.5'
+                    } ${
+                      isActive
+                        ? 'bg-emerald-500/15 text-emerald-400 font-black'
+                        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                    title={isCollapsed ? navItem.label : undefined}
                   >
-                    {/* Active accent bar */}
                     {isActive && (
-                      <motion.div
-                        layoutId="sidebar-active-accent"
-                        className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 bg-gozipp-green rounded-r-full"
-                        transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-                      />
+                      <div className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-emerald-400" />
                     )}
-
-                    <IconComp
-                      className={`w-[18px] h-[18px] flex-shrink-0 transition-colors ${
-                        isActive ? 'text-gozipp-green' : ''
-                      }`}
-                    />
-
-                    <AnimatePresence mode="wait">
-                      {!sidebarCollapsed && (
-                        <motion.span
-                          initial={{ opacity: 0, x: -8 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -8 }}
-                          transition={{ duration: 0.15 }}
-                          className={`text-sm font-semibold whitespace-nowrap ${
-                            isActive ? 'text-gozipp-green' : ''
-                          }`}
-                        >
-                          {navItem.label}
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    {!isCollapsed && (
+                      <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-xs truncate">{navItem.label}</span>
+                        {navItem.badge && (
+                          <span
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                              navItem.badge === 'LIVE'
+                                ? 'bg-red-500/20 text-red-300'
+                                : navItem.badge === 'NEW'
+                                ? 'bg-amber-400/20 text-amber-300'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            {navItem.badge}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
-        ))}
-      </nav>
+        );
+      })}
+    </nav>
+  );
 
-      {/* Bottom: Collapse Toggle + Admin Badge */}
-      <div className="border-t border-white/5 p-3 space-y-3">
-        {/* Admin Avatar */}
-        <div className={`flex items-center gap-3 ${sidebarCollapsed ? 'justify-center' : ''}`}>
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-gozipp-green to-emerald-600
-            flex items-center justify-center text-xs font-black text-slate-950 flex-shrink-0
-            ring-2 ring-gozipp-green/20">
-            SA
-          </div>
-          <AnimatePresence mode="wait">
+  return (
+    <>
+      {/* Mobile Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-40 lg:hidden"
+        />
+      )}
+
+      {/* Desktop + Mobile Drawer Sidebar */}
+      <motion.aside
+        initial={false}
+        animate={{ width: sidebarCollapsed ? 72 : 264 }}
+        transition={{ duration: 0.25 }}
+        className={`h-screen bg-slate-950 border-r border-white/5 flex flex-col flex-shrink-0 overflow-hidden z-50 fixed lg:relative inset-y-0 left-0 transition-transform duration-200 ${
+          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        {/* Brand Logo Header */}
+        <div className="p-4 flex items-center justify-between gap-2 border-b border-white/5 min-h-[65px]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/15 p-1">
+              <img
+                src="/logo-gozipp-symbol-transparent.png"
+                alt="GOZIPP"
+                className="w-full h-full object-contain"
+              />
+            </div>
             {!sidebarCollapsed && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex-1 min-w-0"
-              >
-                <div className="text-xs font-bold text-white truncate">Super Admin</div>
-                <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                  {currentRole.replace('_', ' ')}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-base font-black text-white tracking-tight">GOZIPP</span>
+                  <span className="text-[9px] font-black bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded uppercase">
+                    OPS
+                  </span>
                 </div>
-              </motion.div>
+                <div className="text-[10px] text-slate-500 font-bold truncate">Control Center v3.0</div>
+              </div>
             )}
-          </AnimatePresence>
+          </div>
+
+          <button
+            onClick={() => setMobileSidebarOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
+            aria-label="ปิดเมนู"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Collapse Button */}
-        <button
-          onClick={toggleSidebar}
-          className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl
-            text-slate-500 hover:text-white hover:bg-white/5 transition-all text-xs font-bold`}
-        >
-          {sidebarCollapsed ? (
-            <PanelLeft className="w-4 h-4" />
-          ) : (
-            <>
-              <PanelLeftClose className="w-4 h-4" />
-              <span>ย่อเมนู</span>
-            </>
+        {renderNavList(sidebarCollapsed)}
+
+        {/* Footer Role & Collapse Toggle */}
+        <div className="p-3 border-t border-white/5 flex items-center justify-between gap-2">
+          {!sidebarCollapsed && (
+            <span className="text-[10px] font-mono font-bold text-slate-500 px-2 py-1 rounded-lg bg-white/[0.03] truncate">
+              ROLE: {currentRole}
+            </span>
           )}
-        </button>
-      </div>
-    </motion.aside>
+          <button
+            onClick={toggleSidebar}
+            className="hidden lg:flex w-8 h-8 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] items-center justify-center text-slate-400 hover:text-white mx-auto"
+            title={sidebarCollapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'}
+          >
+            {sidebarCollapsed ? <PanelLeft className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        </div>
+      </motion.aside>
+    </>
   );
 }
