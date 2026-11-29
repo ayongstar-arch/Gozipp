@@ -740,3 +740,43 @@ test('ST4-11: Public Live Trip Sharing creates expiring token and serves safe re
     (err) => err.message.includes('ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว')
   );
 });
+
+// =========================================================================
+// TEST 10: OFFICIAL DLT 6-TIER TAXI METER CALCULATION & ROUNDING (ขบ. 2565)
+// =========================================================================
+test('ST4-12: Official DLT 6-Tier Taxi Meter calculation and statutory rounding compliance', () => {
+  const fareService = new FareEstimationService();
+
+  // Test 1: Short trip (<= 1.0 km) -> Base fare 35 THB
+  const shortTrip = fareService.calculateOfficialThaiTaxiMeter(1.0, 3, false);
+  assert.equal(shortTrip.breakdown.baseFare, 35.0);
+  assert.equal(shortTrip.breakdown.distanceFare, 0.0);
+  assert.ok(shortTrip.estimatedFare >= 35);
+
+  // Test 2: Standard 10 km trip
+  // 1 km @ 35 + 9 km @ 6.50 = 93.5 THB distance fare
+  const mediumTrip = fareService.calculateOfficialThaiTaxiMeter(10.0, 20, false);
+  assert.equal(mediumTrip.breakdown.baseFare, 35.0);
+  assert.equal(mediumTrip.breakdown.distanceFare, 58.5);
+  assert.equal(mediumTrip.breakdown.tierBreakdown.length, 1);
+  assert.equal(mediumTrip.breakdown.tierBreakdown[0].ratePerKm, 6.50);
+
+  // Test 3: Long trip (50 km) crossing Tiers 1, 2, 3, 4
+  const longTrip = fareService.calculateOfficialThaiTaxiMeter(50.0, 60, false);
+  assert.equal(longTrip.breakdown.baseFare, 35.0);
+  // 9*6.50 (58.5) + 10*7.00 (70) + 20*8.00 (160) + 10*8.50 (85) = 373.5
+  assert.equal(longTrip.breakdown.distanceFare, 373.5);
+  assert.equal(longTrip.breakdown.tierBreakdown.length, 4);
+  assert.equal(longTrip.breakdown.tierBreakdown[3].tier, '40.1 - 60 กม.');
+  assert.equal(longTrip.breakdown.tierBreakdown[3].ratePerKm, 8.50);
+
+  // Test 4: Large Taxi base fare (40 THB)
+  const largeTaxi = fareService.calculateOfficialThaiTaxiMeter(10.0, 20, true);
+  assert.equal(largeTaxi.breakdown.baseFare, 40.0);
+
+  // Test 5: DLT statutory rounding rule (<= 0.50 round down, > 0.50 round up)
+  assert.equal(fareService.dltRound(93.50), 93);
+  assert.equal(fareService.dltRound(93.51), 94);
+  assert.equal(fareService.dltRound(120.00), 120);
+  assert.equal(fareService.dltRound(120.75), 121);
+});

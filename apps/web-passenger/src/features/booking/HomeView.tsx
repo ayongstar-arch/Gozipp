@@ -112,27 +112,59 @@ export const computeTaxiMeterEstimate = (
   const roadKm = Math.max(1.0, Math.round(straightKm * 1.25 * 10) / 10);
   const durationMins = Math.max(6, Math.ceil((roadKm / 22) * 60));
 
-  // Base fare 35 THB for first 1 km
+  // Official DLT 6-Tier Distance Fare pursuant to Ministerial Regulation B.E. 2565
+  // Base 35 THB covers first 1 km
   let distFare = 0;
   let remaining = roadKm - 1.0;
+
+  // Tier 1: 1.1 - 10 km (max 9 km @ 6.50 THB/km)
   if (remaining > 0) {
     const t1 = Math.min(remaining, 9.0);
-    distFare += t1 * 6.5;
+    distFare += t1 * 6.50;
     remaining -= t1;
   }
+  // Tier 2: 10.1 - 20 km (max 10 km @ 7.00 THB/km)
   if (remaining > 0) {
     const t2 = Math.min(remaining, 10.0);
-    distFare += t2 * 7.0;
+    distFare += t2 * 7.00;
     remaining -= t2;
   }
+  // Tier 3: 20.1 - 40 km (max 20 km @ 8.00 THB/km)
   if (remaining > 0) {
-    distFare += remaining * 8.0;
+    const t3 = Math.min(remaining, 20.0);
+    distFare += t3 * 8.00;
+    remaining -= t3;
+  }
+  // Tier 4: 40.1 - 60 km (max 20 km @ 8.50 THB/km)
+  if (remaining > 0) {
+    const t4 = Math.min(remaining, 20.0);
+    distFare += t4 * 8.50;
+    remaining -= t4;
+  }
+  // Tier 5: 60.1 - 80 km (max 20 km @ 9.00 THB/km)
+  if (remaining > 0) {
+    const t5 = Math.min(remaining, 20.0);
+    distFare += t5 * 9.00;
+    remaining -= t5;
+  }
+  // Tier 6: 80.1+ km (all remaining @ 10.50 THB/km)
+  if (remaining > 0) {
+    distFare += remaining * 10.50;
   }
 
-  const congestionBuffer = Math.round(durationMins * 0.3 * 2.0); // ~2 THB/min delay buffer
-  const midFare = Math.round(35 + distFare + congestionBuffer);
-  const minFare = Math.max(35, Math.round(midFare * 0.92));
-  const maxFare = Math.round(midFare * 1.12);
+  // Traffic delay (speed <= 6 km/h) @ 3.00 THB/min pursuant to DLT regulation
+  const delayMidMins = Math.max(0, Math.round(durationMins * 0.28));
+  const delayMinMins = Math.max(0, Math.round(durationMins * 0.10));
+  const delayMaxMins = Math.max(0, Math.round(durationMins * 0.45));
+
+  const dltRound = (val: number) => {
+    const fl = Math.floor(val);
+    return val - fl > 0.5 ? Math.ceil(val) : fl;
+  };
+
+  const midFare = dltRound(35 + distFare + delayMidMins * 3.0);
+  const minFare = Math.max(35, dltRound(35 + distFare + delayMinMins * 3.0));
+  const maxFare = Math.max(midFare, dltRound(35 + distFare + delayMaxMins * 3.0));
 
   return {
     roadKm,
