@@ -57,6 +57,7 @@ import { DatabaseMigrationService } from './database/database-migration.service'
 import { TaxiMatchingService } from './taxi-matching.service';
 import { OutboxService } from './common/outbox.service';
 import { FareEstimationService } from './fare-estimation.service';
+import { ServiceZoneService } from './service-zone.service';
 
 @Global()
 @Module({
@@ -184,6 +185,7 @@ import { FareEstimationService } from './fare-estimation.service';
     TaxiMatchingService,
     OutboxService,
     FareEstimationService,
+    ServiceZoneService,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {

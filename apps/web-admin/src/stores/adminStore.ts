@@ -3,6 +3,7 @@ import { create } from 'zustand';
 export type AdminSection =
   | 'dashboard'
   | 'warroom'
+  | 'zones'
   | 'kyc'
   | 'taxi'
   | 'pricing'

@@ -225,6 +225,36 @@ export default function HomeView() {
     midFare: number;
   } | null>(null);
 
+  // Geo-Fenced Pilot Rollout Availability State
+  const [zoneAvailability, setZoneAvailability] = useState<{
+    available: boolean;
+    mode: 'ALL_THAILAND' | 'RESTRICTED_ZONES';
+    reason?: string;
+    message?: string;
+    matchedZone?: { id: string; name: string; province: string; isPilot?: boolean } | null;
+    activeZones?: Array<{ id: string; name: string; province: string }>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!myLocation?.lat || !myLocation?.lng) return;
+    let cancelled = false;
+    fetch(
+      `/api/v1/passenger/service-availability?lat=${encodeURIComponent(myLocation.lat)}&lng=${encodeURIComponent(
+        myLocation.lng,
+      )}&serviceType=${encodeURIComponent(selectedService)}`,
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.available === 'boolean') {
+          setZoneAvailability(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [myLocation?.lat, myLocation?.lng, selectedService]);
+
   // Recalculate taxi fare estimate whenever pickup location or selected destination changes
   useEffect(() => {
     if (selectedTaxiDest && myLocation) {
@@ -1425,11 +1455,46 @@ export default function HomeView() {
           </div>
         )}
 
+        {/* Geo-Fenced Pilot Rollout Status Banner */}
+        {zoneAvailability && zoneAvailability.mode === 'RESTRICTED_ZONES' && (
+          <div className="pointer-events-auto w-full max-w-full">
+            {zoneAvailability.available && zoneAvailability.matchedZone ? (
+              <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="truncate">
+                  เปิดให้บริการนำร่อง: {zoneAvailability.matchedZone.name}
+                </span>
+              </div>
+            ) : !zoneAvailability.available ? (
+              <div className="p-3 rounded-2xl bg-amber-950/80 border border-amber-400/35 text-xs text-amber-100 space-y-1 shadow-xl">
+                <div className="font-black text-amber-300 flex items-center gap-1.5">
+                  <span>📍 พื้นที่ของคุณอยู่นอกเขตทดลองให้บริการ</span>
+                </div>
+                <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                  {zoneAvailability.message}
+                </p>
+                {zoneAvailability.activeZones && zoneAvailability.activeZones.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {zoneAvailability.activeZones.map((z) => (
+                      <span
+                        key={z.id}
+                        className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-bold text-emerald-300"
+                      >
+                        🟢 {z.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+
         {/* Main CTA Button: เรียกวิน / ยืนยันนัดหมาย */}
         <div className="pointer-events-auto w-full max-w-full">
           <button
             onClick={handleCallWin}
-            disabled={isLoading || isSearching}
+            disabled={isLoading || isSearching || (zoneAvailability !== null && !zoneAvailability.available)}
             className={`w-full py-3 sm:py-3.5 px-4 rounded-full font-black text-sm sm:text-base flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition-all disabled:opacity-50 ${
               selectedService === 'TAXI'
                 ? 'text-slate-950 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 shadow-[0_10px_25px_rgba(245,158,11,0.35)]'

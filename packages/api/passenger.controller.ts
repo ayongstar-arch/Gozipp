@@ -151,6 +151,16 @@ export class PassengerController {
   async getDemandHeatmap(@Query('lat') lat: string, @Query('lng') lng: string) {
     return this.passengerService.getDemandHeatmap(parseFloat(lat), parseFloat(lng));
   }
+
+  /** GET /api/v1/passenger/service-availability?lat=...&lng=...&serviceType=MOTO|TAXI */
+  @Get('service-availability')
+  async getServiceAvailability(
+    @Query('lat') lat: string,
+    @Query('lng') lng: string,
+    @Query('serviceType') serviceType?: string,
+  ) {
+    return this.passengerService.checkServiceAvailability(parseFloat(lat), parseFloat(lng), serviceType);
+  }
 }
 
 // ===== RIDE OPERATIONS =====

@@ -5,6 +5,7 @@ import Sidebar from './Sidebar';
 import AdminHeader from './AdminHeader';
 import OperationsDashboard from './OperationsDashboard';
 import LiveWarRoom from './LiveWarRoom';
+import ServiceZonesManager from './ServiceZonesManager';
 import DualMobilityKycVault from './DualMobilityKycVault';
 import TaxiCommandCenter from './TaxiCommandCenter';
 import DltPricingEngine from './DltPricingEngine';
@@ -24,6 +25,8 @@ export default function AdminShell() {
         return <OperationsDashboard />;
       case 'warroom':
         return <LiveWarRoom />;
+      case 'zones':
+        return <ServiceZonesManager />;
       case 'kyc':
         return <DualMobilityKycVault />;
       case 'taxi':

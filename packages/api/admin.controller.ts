@@ -1,9 +1,10 @@
-import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards, Optional } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { PromotionService } from './promotion.service';
 import { DriverService } from './driver.service';
 import { AuthService } from './auth/auth.service';
 import { SosService } from './sos.service';
+import { ServiceZoneService, GeoRolloutMode } from './service-zone.service';
 import { OverrideQueueDto, DateRangeDto, DailyCloseDto, CreateInviteCodeDto } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
@@ -19,6 +20,8 @@ export class AdminController {
     private readonly auditLogService: AuditLogService,
     private readonly authService: AuthService,
     private readonly sosService: SosService,
+    @Optional()
+    private readonly serviceZoneService?: ServiceZoneService,
   ) { }
 
   @Get('queue')
@@ -678,6 +681,90 @@ export class AdminController {
       ipAddress: req.ip,
     });
     return { success: true, promotion: promo };
+  }
+
+  // ===================================================================
+  // Phase 7: Geo-Fenced Pilot Rollout & Service Zones Control
+  // ===================================================================
+
+  @Get('zones')
+  @Roles('ADMIN', 'OPERATIONS', 'REGIONAL_ADMIN', 'SUPER_ADMIN')
+  async getServiceZones() {
+    return this.serviceZoneService?.getConfig() || { mode: 'ALL_THAILAND', zones: [], presets: [], outOfZoneSummary: { totalAttempts: 0, hotspots: [], recent: [] } };
+  }
+
+  @Post('zones/mode')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async setGeoRolloutMode(@Body() body: { mode: GeoRolloutMode }, @Req() req: any) {
+    const result = await this.serviceZoneService.setRolloutMode(body.mode);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'SERVICE_ZONE',
+      resourceId: 'geo_rollout_mode',
+      metadata: { mode: body.mode },
+      ipAddress: req.ip,
+    });
+    return { success: true, ...result };
+  }
+
+  @Post('zones')
+  @Roles('ADMIN', 'OPERATIONS', 'REGIONAL_ADMIN', 'SUPER_ADMIN')
+  async upsertServiceZone(@Body() body: any, @Req() req: any) {
+    const zone = await this.serviceZoneService.upsertZone(body);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'SERVICE_ZONE',
+      resourceId: zone.id,
+      metadata: { name: zone.name, province: zone.province, radiusKm: zone.radiusKm, isActive: zone.isActive },
+      ipAddress: req.ip,
+    });
+    return { success: true, zone };
+  }
+
+  @Post('zones/:id/toggle')
+  @Roles('ADMIN', 'OPERATIONS', 'REGIONAL_ADMIN', 'SUPER_ADMIN')
+  async toggleServiceZone(
+    @Param('id') id: string,
+    @Body() body: { isActive?: boolean; allowMoto?: boolean; allowTaxi?: boolean; isPilot?: boolean },
+    @Req() req: any,
+  ) {
+    const zone = await this.serviceZoneService.toggleZone(id, body || {});
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'SERVICE_ZONE',
+      resourceId: id,
+      metadata: body,
+      ipAddress: req.ip,
+    });
+    return { success: true, zone };
+  }
+
+  @Delete('zones/:id')
+  @Roles('ADMIN', 'OPERATIONS', 'SUPER_ADMIN')
+  async deleteServiceZone(@Param('id') id: string, @Req() req: any) {
+    const result = await this.serviceZoneService.deleteZone(id);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: req.user?.roles?.[0] || 'ADMIN',
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'SERVICE_ZONE',
+      resourceId: id,
+      metadata: { action: 'DELETE' },
+      ipAddress: req.ip,
+    });
+    return result;
+  }
+
+  @Get('zones/out-of-zone-demand')
+  @Roles('ADMIN', 'OPERATIONS', 'MARKETING', 'REGIONAL_ADMIN', 'SUPER_ADMIN')
+  async getOutOfZoneDemand() {
+    return this.serviceZoneService?.getOutOfZoneDemand() || { totalAttempts: 0, hotspots: [], recent: [] };
   }
 }
 

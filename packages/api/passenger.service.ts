@@ -13,6 +13,7 @@ import { DriverEntity } from './entities/driver.entity';
 import { AuthService, DeviceMetadata } from './auth/auth.service';
 import { OutboxService } from './common/outbox.service';
 import { FareEstimationService } from './fare-estimation.service';
+import { ServiceZoneService } from './service-zone.service';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
 import { randomInt, randomBytes } from 'crypto';
@@ -42,6 +43,8 @@ export class PassengerService implements OnModuleInit {
     private outboxService?: OutboxService,
     @Optional()
     private fareService?: FareEstimationService,
+    @Optional()
+    private serviceZoneService?: ServiceZoneService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
   }
@@ -490,6 +493,20 @@ export class PassengerService implements OnModuleInit {
 
       const tripId = crypto.randomUUID();
       const serviceType = (dto.serviceType || 'MOTO').toUpperCase();
+
+      // Geo-Fenced Rollout Check (Server-Authoritative Pilot Zone Gating)
+      if (this.serviceZoneService) {
+        const geoCheck = this.serviceZoneService.checkAvailability(dto.pickupLat, dto.pickupLng, serviceType);
+        if (!geoCheck.available) {
+          await this.serviceZoneService.recordOutOfZoneDemand(
+            dto.pickupLat,
+            dto.pickupLng,
+            serviceType,
+            dto.pickupAddress,
+          );
+          throw new BadRequestException(geoCheck.message);
+        }
+      }
 
       // Feature Flag Check: Staging isolation — public TAXI booking blocked if disabled
       if (serviceType === 'TAXI') {
@@ -1165,5 +1182,19 @@ export class PassengerService implements OnModuleInit {
       updatedAt: new Date().toISOString(),
       cells,
     };
+  }
+
+  checkServiceAvailability(lat: number, lng: number, serviceType?: string) {
+    if (!this.serviceZoneService) {
+      return {
+        available: true,
+        mode: 'ALL_THAILAND',
+        reason: 'OK',
+        message: 'เปิดให้บริการทั่วประเทศไทย',
+        matchedZone: null,
+        activeZones: [],
+      };
+    }
+    return this.serviceZoneService.checkAvailability(lat, lng, serviceType);
   }
 }

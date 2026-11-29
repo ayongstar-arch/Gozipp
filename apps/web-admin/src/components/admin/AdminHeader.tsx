@@ -8,6 +8,7 @@ import { useAdminAuth } from '@/hooks/useAdminAuth';
 const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string[] }> = {
   dashboard: { title: 'ภาพรวมปฏิบัติการระบบ (Operations Dashboard)', breadcrumb: ['GOZIPP Control', 'Operations'] },
   warroom: { title: 'ศูนย์บัญชาการแผนที่สด & H3 Heatmap (Live War Room)', breadcrumb: ['GOZIPP Control', 'Operations', 'War Room'] },
+  zones: { title: 'พื้นที่ให้บริการ & โซนนำร่อง (Geo-Fenced Pilot Rollout)', breadcrumb: ['GOZIPP Control', 'Operations', 'Service Zones'] },
   queue: { title: 'ตรวจสอบคิววิน & จุดตั้งวิน Geofence', breadcrumb: ['GOZIPP Control', 'Operations', 'Queues & Stations'] },
   kyc: { title: 'อนุมัติคนขับ & รถแท็กซี่ DLT (PDPA Private Vault)', breadcrumb: ['GOZIPP Control', 'Fleet & KYC'] },
   directory: { title: 'ทำเนียบคนขับ ผู้โดยสาร & รหัสเชิญ', breadcrumb: ['GOZIPP Control', 'Fleet & KYC', 'Directory'] },
