@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, UseInterceptors, UploadedFile, BadRequestException, Body, UseGuards, Res, NotFoundException } from '@nestjs/common';
+import { Controller, Post, Get, Param, Query, UseInterceptors, UploadedFile, BadRequestException, Body, UseGuards, Res, NotFoundException } from '@nestjs/common';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -61,6 +61,21 @@ export class UploadController {
             url,
             type,
             driverId,
+        };
+    }
+
+    /**
+     * PDPA-Compliant Secure Document Access:
+     * Generates a time-limited (15-min) Presigned URL for admins to inspect driver documents
+     */
+    @Get('presigned')
+    @UseGuards(AuthGuard)
+    async getPresignedDocUrl(@Query('key') key: string) {
+        if (!key) throw new BadRequestException('File key or URI is required');
+        const presignedUrl = await this.s3Service.getPresignedUrl(key, 900);
+        return {
+            url: presignedUrl,
+            expiresInSeconds: 900,
         };
     }
 

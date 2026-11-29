@@ -1,0 +1,45 @@
+# ==============================================================================
+# Gozipp Passenger Web & Landing Page Container (Next.js)
+# ==============================================================================
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY package*.json ./
+COPY apps/mobile-driver/package.json ./apps/mobile-driver/
+COPY apps/web-admin/package.json ./apps/web-admin/
+COPY apps/web-passenger/package.json ./apps/web-passenger/
+COPY packages/api/package.json ./packages/api/
+COPY .npmrc ./
+
+RUN npm install --legacy-peer-deps
+
+COPY . .
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production
+
+RUN npm run build -w @gozipp/passenger
+
+# --- Runner Stage ---
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+RUN apk add --no-cache curl
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/apps/web-passenger/package.json ./apps/web-passenger/
+COPY --from=builder /app/apps/web-passenger/.next ./apps/web-passenger/.next
+COPY --from=builder /app/apps/web-passenger/public ./apps/web-passenger/public
+
+USER node
+EXPOSE 3000
+
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
+  CMD curl -f http://localhost:3000/ || exit 1
+
+CMD ["npm", "run", "start", "-w", "@gozipp/passenger"]

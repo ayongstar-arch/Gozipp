@@ -1,6 +1,7 @@
 import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { safeStorageName } from './file-validation';
@@ -9,11 +10,13 @@ import { safeStorageName } from './file-validation';
 export class S3Service {
   private s3Client: S3Client | null = null;
   private bucketName: string;
+  private privateBucketName: string;
   private isProduction: boolean;
   private readonly logger = new Logger(S3Service.name);
 
   constructor(private configService: ConfigService) {
     this.bucketName = this.configService.get<string>('AWS_S3_BUCKET');
+    this.privateBucketName = this.configService.get<string>('AWS_S3_PRIVATE_BUCKET') || this.bucketName;
     this.isProduction = this.configService.get<string>('NODE_ENV') === 'production';
 
     const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
@@ -41,27 +44,42 @@ export class S3Service {
 
   /**
    * Stores a PRE-VALIDATED file (see file-validation.sniffFile).
-   * `contentType`/`ext` must come from magic bytes, never from the client.
+   * Sensitive onboarding documents (ID, license, vehicle) are routed to private storage under PDPA.
    * Storage names are server-generated UUIDs — the client filename never
    * touches disk (blocks path traversal via `originalname`).
    */
-  async uploadFile(file: Express.Multer.File, folder: string = 'uploads', contentType = 'application/octet-stream', ext = 'bin'): Promise<string> {
+  async uploadFile(
+    file: Express.Multer.File,
+    folder: string = 'uploads',
+    contentType = 'application/octet-stream',
+    ext = 'bin',
+    isPrivate: boolean = false
+  ): Promise<string> {
     const fileName = safeStorageName(ext);
     // Defense in depth: folder is code-controlled, but strip separators anyway.
     const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, '');
-    const key = `${safeFolder}/${fileName}`;
+    
+    // Categorize sensitive KYC/onboarding documents as private under PDPA
+    const requiresPrivateStorage = isPrivate || safeFolder === 'onboarding' || safeFolder === 'documents' || safeFolder === 'kyc';
+    const key = requiresPrivateStorage ? `private/${safeFolder}/${fileName}` : `${safeFolder}/${fileName}`;
+    const targetBucket = requiresPrivateStorage ? (this.privateBucketName || this.bucketName) : this.bucketName;
 
-    if (this.s3Client && this.bucketName) {
+    if (this.s3Client && targetBucket) {
       try {
         const command = new PutObjectCommand({
-          Bucket: this.bucketName,
+          Bucket: targetBucket,
           Key: key,
           Body: file.buffer,
           ContentType: contentType,
-          // ACL: 'public-read', // Depends on bucket policy
         });
 
         await this.s3Client.send(command);
+
+        if (requiresPrivateStorage) {
+          // Sensitive personal data (PDPA): Do NOT return public URL.
+          // Return the secure canonical URI that must be converted to an expiring Presigned URL.
+          return `s3://${targetBucket}/${key}`;
+        }
 
         const customPublicUrl = this.configService.get<string>('S3_PUBLIC_URL');
         if (customPublicUrl) {
@@ -88,6 +106,57 @@ export class S3Service {
 
       this.logger.log(`File saved locally: /uploads/${safeFolder}/${fileName}`);
       return `/uploads/${safeFolder}/${fileName}`;
+    }
+  }
+
+  /**
+   * Generates a temporary, secure pre-signed GET URL for sensitive PDPA files
+   * (e.g. driver national ID cards, driving licenses, vehicle registrations).
+   * @param keyOrUrl S3 key (e.g., 'private/onboarding/uuid.jpg') or s3:// URI
+   * @param expiresInSeconds Duration before URL expires (default: 900s / 15 mins)
+   */
+  async getPresignedUrl(keyOrUrl: string, expiresInSeconds: number = 900): Promise<string> {
+    if (!keyOrUrl) return '';
+
+    // If it's a local upload path, return the authenticated API endpoint path
+    if (keyOrUrl.startsWith('/uploads/')) {
+      return `/upload/file${keyOrUrl.replace('/uploads', '')}`;
+    }
+
+    if (!this.s3Client) {
+      return keyOrUrl;
+    }
+
+    let targetBucket = this.privateBucketName || this.bucketName;
+    let key = keyOrUrl;
+
+    if (keyOrUrl.startsWith('s3://')) {
+      const parts = keyOrUrl.replace('s3://', '').split('/');
+      targetBucket = parts[0];
+      key = parts.slice(1).join('/');
+    } else if (keyOrUrl.startsWith('http://') || keyOrUrl.startsWith('https://')) {
+      try {
+        const parsed = new URL(keyOrUrl);
+        key = parsed.pathname.replace(/^\//, '');
+      } catch {
+        key = keyOrUrl;
+      }
+    }
+
+    try {
+      const command = new GetObjectCommand({
+        Bucket: targetBucket,
+        Key: key,
+      });
+
+      const presignedUrl = await getSignedUrl(this.s3Client as any, command, {
+        expiresIn: expiresInSeconds,
+      });
+
+      return presignedUrl;
+    } catch (error) {
+      this.logger.error(`Failed to generate presigned URL for ${key}: ${error.message}`);
+      throw new InternalServerErrorException('Could not generate secure file access URL');
     }
   }
 

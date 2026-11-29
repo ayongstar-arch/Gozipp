@@ -7,6 +7,9 @@ const nextConfig = {
     remotePatterns: [
       { protocol: 'http', hostname: 'localhost' },
       { protocol: 'https', hostname: 'gozipp.app' },
+      { protocol: 'https', hostname: '*.s3.amazonaws.com' },
+      { protocol: 'https', hostname: '*.s3.ap-southeast-1.amazonaws.com' },
+      { protocol: 'https', hostname: '*.cloudfront.net' },
     ],
   },
   turbopack: {
