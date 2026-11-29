@@ -211,6 +211,15 @@ export class RideController {
     return this.passengerService.cancelRide(tripId, req.user.sub);
   }
 
+  /** POST /api/v1/passenger/ride/:tripId/share — create public live-tracking link */
+  @Post(':tripId/share')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('PASSENGER')
+  @HttpCode(HttpStatus.OK)
+  async shareRide(@Param('tripId') tripId: string, @Req() req: any) {
+    return this.passengerService.createTripShareLink(tripId, req.user.sub);
+  }
+
   /** POST /api/v1/passenger/ride/:tripId/rate */
   @Post(':tripId/rate')
   @UseGuards(AuthGuard, RolesGuard)
@@ -222,5 +231,18 @@ export class RideController {
     @Req() req: any,
   ) {
     return this.passengerService.rateRide(tripId, req.user.sub, body.rating, body.note);
+  }
+}
+
+// ===== PUBLIC LIVE TRIP TRACKING (no login, share-token based) =====
+@Controller('public/track')
+export class PublicTrackController {
+  constructor(private readonly passengerService: PassengerService) { }
+
+  /** GET /api/v1/public/track/:token — read-only live trip view for family/friends */
+  @Get(':token')
+  @Throttle({ default: { limit: 60, ttl: 60000 } }) // polling every ~5s is well within this
+  async getSharedTrip(@Param('token') token: string) {
+    return this.passengerService.getSharedTrip(token);
   }
 }

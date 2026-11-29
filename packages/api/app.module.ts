@@ -33,7 +33,7 @@ import { AppGateway } from './app.gateway';
 import { DriverController, TripController } from './driver.controller';
 import { DriverService } from './driver.service';
 
-import { PassengerController, RideController } from './passenger.controller';
+import { PassengerController, RideController, PublicTrackController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
 
@@ -159,6 +159,7 @@ import { FareEstimationService } from './fare-estimation.service';
     PassengerController,
     OtpController,
     RideController,
+    PublicTrackController,
     AdminController,
     HealthController,
     CreditController,

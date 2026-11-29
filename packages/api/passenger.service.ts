@@ -15,7 +15,10 @@ import { OutboxService } from './common/outbox.service';
 import { FareEstimationService } from './fare-estimation.service';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
-import { randomInt } from 'crypto';
+import { randomInt, randomBytes } from 'crypto';
+
+const TRIP_SHARE_TTL_SECONDS = 6 * 60 * 60; // share links live at most 6 hours
+const TRIP_SHARE_ACTIVE_STATUSES = ['SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
 
 type OtpPurpose = 'REGISTER' | 'RESET_PIN';
 
@@ -681,6 +684,96 @@ export class PassengerService implements OnModuleInit {
   async canAccessTrip(tripId: string, userId: string): Promise<boolean> {
     const trip = await this.tripRepo.findOne({ where: { id: tripId } });
     return !!trip && (trip.passenger_id === userId || trip.driver_id === userId);
+  }
+
+  // --- PUBLIC LIVE TRIP SHARING (family / friends, no login) ---
+
+  /** Creates an unguessable, expiring share token for a passenger's active trip. */
+  async createTripShareLink(tripId: string, passengerId: string) {
+    const trip = await this.tripRepo.findOne({ where: { id: tripId, passenger_id: passengerId } });
+    if (!trip) throw new NotFoundException('ไม่พบการเดินทางของคุณ');
+
+    const liveStatus = (await this.redis.hget(`trip:${tripId}`, 'status')) || trip.status;
+    if (!TRIP_SHARE_ACTIVE_STATUSES.includes(liveStatus)) {
+      throw new BadRequestException('แชร์ได้เฉพาะการเดินทางที่กำลังดำเนินอยู่');
+    }
+
+    // Reuse an existing token for this trip so repeated taps don't mint many links
+    const existing = await this.redis.get(`trip-share-by-trip:${tripId}`);
+    if (existing && (await this.redis.get(`trip-share:${existing}`)) === tripId) {
+      const ttl = await this.redis.ttl(`trip-share:${existing}`);
+      return { token: existing, expiresAt: new Date(Date.now() + Math.max(0, ttl) * 1000).toISOString() };
+    }
+
+    const token = randomBytes(18).toString('base64url');
+    await this.redis.set(`trip-share:${token}`, tripId, 'EX', TRIP_SHARE_TTL_SECONDS);
+    await this.redis.set(`trip-share-by-trip:${tripId}`, token, 'EX', TRIP_SHARE_TTL_SECONDS);
+    return {
+      token,
+      expiresAt: new Date(Date.now() + TRIP_SHARE_TTL_SECONDS * 1000).toISOString(),
+    };
+  }
+
+  /**
+   * Public read-only view of a shared trip. Exposes only what a family member needs:
+   * status, driver first name, plate, rating, pickup/destination labels and live driver position.
+   * Never exposes phone numbers, passenger identity, or fares.
+   */
+  async getSharedTrip(token: string) {
+    if (!token || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
+      throw new NotFoundException('ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว');
+    }
+    const tripId = await this.redis.get(`trip-share:${token}`);
+    if (!tripId) throw new NotFoundException('ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว');
+
+    const trip = await this.tripRepo.findOne({ where: { id: tripId } });
+    if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
+
+    const status = (await this.redis.hget(`trip:${tripId}`, 'status')) || trip.status;
+    const isActive = TRIP_SHARE_ACTIVE_STATUSES.includes(status);
+    const driverId = (await this.redis.hget(`trip:${tripId}`, 'driverId')) || trip.driver_id;
+
+    let driver: any = null;
+    let driverLocation: { lat: number; lng: number; updatedAt: string | null } | null = null;
+    if (driverId) {
+      const d = await this.driverRepo.findOne({ where: { id: driverId } });
+      if (d) {
+        driver = {
+          firstName: (d.name || 'คนขับ').trim().split(/\s+/)[0],
+          plate: d.plate || null,
+          rating: Number(d.rating) || 5.0,
+        };
+      }
+      if (isActive) {
+        const geo = await this.redis.hgetall(`driver:${driverId}:location`);
+        const lat = parseFloat(geo?.lat);
+        const lng = parseFloat(geo?.lng);
+        if (!isNaN(lat) && !isNaN(lng)) {
+          const ts = geo?.timestamp ? parseInt(geo.timestamp, 10) : NaN;
+          driverLocation = { lat, lng, updatedAt: isNaN(ts) ? null : new Date(ts).toISOString() };
+        }
+      }
+    }
+
+    const destAddress: string = trip.dest_address || '';
+    const destinationHidden = !destAddress || destAddress.includes('แจ้งคนขับเมื่อขึ้นรถ');
+
+    return {
+      status,
+      isActive,
+      serviceType: trip.service_type || 'MOTO',
+      driver,
+      driverLocation,
+      pickup: {
+        lat: Number(trip.pickup_lat),
+        lng: Number(trip.pickup_lng),
+        address: trip.pickup_address || null,
+      },
+      destination: destinationHidden
+        ? null
+        : { lat: Number(trip.dest_lat), lng: Number(trip.dest_lng), address: destAddress },
+      serverTime: new Date().toISOString(),
+    };
   }
 
   async getTripForDispatch(tripId: string) {

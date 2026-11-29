@@ -33,12 +33,31 @@ const TrackingView: React.FC = () => {
   // Chat State
   const [showChatModal, setShowChatModal] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   const handleShareLiveTrip = async () => {
-    if (!activeDriver) return;
-    const shareUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/#track?tripId=${currentTripId || ''}`
-      : `https://www.gozipp.app/#track?tripId=${currentTripId || ''}`;
+    if (!activeDriver || !currentTripId) return;
+
+    setIsSharing(true);
+    let shareUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/track/${currentTripId}`
+      : `https://www.gozipp.app/track/${currentTripId}`;
+
+    try {
+      const shareData = await apiFetch<{ token: string; expiresAt: string }>(
+        `/api/v1/passenger/ride/${currentTripId}/share`,
+        { method: 'POST' }
+      );
+      if (shareData?.token) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.gozipp.app';
+        shareUrl = `${origin}/track/${shareData.token}`;
+      }
+    } catch (e) {
+      // Fallback silently to direct trip URL
+    } finally {
+      setIsSharing(false);
+    }
+
     const vehicleText = [activeDriver.brand, activeDriver.model, activeDriver.color ? `สี${activeDriver.color}` : ''].filter(Boolean).join(' ');
     const shareText = `🛡️ ติดตามการเดินทางของฉันบน GOZIPP (${isTaxiRide ? 'แท็กซี่' : 'วินมอเตอร์ไซค์'})\nคนขับ: ${activeDriver.name}\nทะเบียน: ${activeDriver.plate || '-'}${vehicleText ? ` (${vehicleText})` : ''}\nลิงก์ติดตามรถแบบสด: ${shareUrl}`;
 

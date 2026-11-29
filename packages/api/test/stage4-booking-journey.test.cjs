@@ -637,3 +637,106 @@ test('ST4-10: Driver with active MOTO trip cannot accept a TAXI dispatch offer (
   assert.equal(activeAssignmentStore.has(driverId), true);
   assert.equal(activeAssignmentStore.get(driverId).serviceType, 'TAXI');
 });
+
+// =========================================================================
+// TEST 9: PUBLIC LIVE TRIP SHARING (FAMILY & FRIENDS, NO LOGIN)
+// =========================================================================
+test('ST4-11: Public Live Trip Sharing creates expiring token and serves safe read-only payload', async () => {
+  const tripRepo = createMockRepository();
+  const passengerRepo = createMockRepository();
+  const driverRepo = createMockRepository();
+
+  // In-memory mock Redis for sharing tokens
+  const redisStore = new Map();
+  const mockRedis = {
+    get: async (k) => redisStore.get(k) || null,
+    set: async (k, v, mode, ttl) => {
+      redisStore.set(k, v);
+      return 'OK';
+    },
+    hget: async (k, field) => {
+      const h = redisStore.get(k);
+      return (h && h[field]) || null;
+    },
+    hgetall: async (k) => {
+      return redisStore.get(k) || {};
+    },
+    ttl: async (k) => 21600,
+  };
+
+  const passengerService = new PassengerService(
+    passengerRepo,
+    tripRepo,
+    driverRepo,
+    { getBalance: async () => 100 },
+    { getRoutingInfo: async () => ({ distanceKm: 5, durationMins: 12 }) },
+    { sendOtp: async () => true },
+    createMockRepository(),
+    {},
+    { publish: async () => {} },
+    new FareEstimationService()
+  );
+  passengerService.redis = mockRedis;
+
+  const passengerId = crypto.randomUUID();
+  const driverId = crypto.randomUUID();
+  const tripId = crypto.randomUUID();
+
+  await driverRepo.save({
+    id: driverId,
+    name: 'สมชาย มั่นคง',
+    plate: '1กข-9999',
+    phone: '0819998888',
+    rating: 4.9,
+  });
+
+  await tripRepo.save({
+    id: tripId,
+    passenger_id: passengerId,
+    driver_id: driverId,
+    service_type: 'TAXI',
+    status: 'IN_PROGRESS',
+    pickup_lat: 13.7563,
+    pickup_lng: 100.5018,
+    pickup_address: 'สยามพารากอน',
+    dest_lat: 13.7466,
+    dest_lng: 100.5348,
+    dest_address: 'สนามบินสุวรรณภูมิ',
+    fare: 150,
+  });
+
+  // Mock live driver GPS in redis
+  redisStore.set(`driver:${driverId}:location`, {
+    lat: '13.7500',
+    lng: '100.5200',
+    timestamp: String(Date.now()),
+  });
+
+  // 1. Passenger mints a secure share token
+  const share = await passengerService.createTripShareLink(tripId, passengerId);
+  assert.ok(share.token && share.token.length >= 16);
+  assert.ok(share.expiresAt);
+
+  // Idempotency: minting again returns the exact same token
+  const shareAgain = await passengerService.createTripShareLink(tripId, passengerId);
+  assert.equal(shareAgain.token, share.token);
+
+  // 2. Public view access without login
+  const publicView = await passengerService.getSharedTrip(share.token);
+  assert.equal(publicView.status, 'IN_PROGRESS');
+  assert.equal(publicView.isActive, true);
+  assert.equal(publicView.serviceType, 'TAXI');
+  assert.equal(publicView.driver.firstName, 'สมชาย'); // Only first name exposed
+  assert.equal(publicView.driver.plate, '1กข-9999');
+  assert.equal(publicView.driver.phone, undefined); // Sensitive phone NEVER leaked
+  assert.equal(publicView.fare, undefined); // Fare NEVER leaked to public
+  assert.equal(publicView.pickup.address, 'สยามพารากอน');
+  assert.equal(publicView.destination.address, 'สนามบินสุวรรณภูมิ');
+  assert.ok(publicView.driverLocation && publicView.driverLocation.lat === 13.75);
+
+  // 3. Invalid or tampered token rejects
+  await assert.rejects(
+    async () => await passengerService.getSharedTrip('invalid-token-tampered'),
+    (err) => err.message.includes('ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว')
+  );
+});
