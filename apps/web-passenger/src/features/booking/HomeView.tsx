@@ -74,6 +74,75 @@ export interface FavoriteDriver {
   totalTrips?: number;
 }
 
+export interface TaxiLandmark {
+  name: string;
+  lat: number;
+  lng: number;
+  category?: string;
+  address?: string;
+}
+
+export const POPULAR_BANGKOK_DESTINATIONS: TaxiLandmark[] = [
+  { name: 'สยามพารากอน (Siam Paragon)', lat: 13.7466, lng: 100.5348, category: '🛍️ ห้าง', address: 'ถนนพระราม 1 ปทุมวัน' },
+  { name: 'เซ็นทรัลเวิลด์ (CentralWorld)', lat: 13.7468, lng: 100.5398, category: '🛍️ ห้าง', address: 'แยกราชประสงค์' },
+  { name: 'ไอคอนสยาม (ICONSIAM)', lat: 13.7267, lng: 100.5109, category: '🛍️ ห้าง', address: 'ถนนเจริญนคร คลองสาน' },
+  { name: 'สนามบินสุวรรณภูมิ (BKK)', lat: 13.6900, lng: 100.7501, category: '✈️ สนามบิน', address: 'สมุทรปราการ' },
+  { name: 'สนามบินดอนเมือง (DMK)', lat: 13.9126, lng: 100.6067, category: '✈️ สนามบิน', address: 'ถนนวิภาวดีรังสิต' },
+  { name: 'สถานีกลางกรุงเทพอภิวัฒน์ (บางซื่อ)', lat: 13.8033, lng: 100.5396, category: '🚆 รถไฟ', address: 'จตุจักร กรุงเทพฯ' },
+  { name: 'หมอชิต 2 (ขนส่งสายเหนือ)', lat: 13.8130, lng: 100.5487, category: '🚌 ขนส่ง', address: 'ถนนกำแพงเพชร 2' },
+  { name: 'BTS อโศก / MRT สุขุมวิท', lat: 13.7371, lng: 100.5604, category: '🚇 รถไฟฟ้า', address: 'แยกอโศกมนตรี' },
+  { name: 'โรงพยาบาลศิริราช', lat: 13.7578, lng: 100.4852, category: '🏥 รพ.', address: 'ถนนพรานนก บางกอกน้อย' },
+  { name: 'เซ็นทรัลลาดพร้าว', lat: 13.8166, lng: 100.5613, category: '🛍️ ห้าง', address: 'ถนนพหลโยธิน จตุจักร' },
+];
+
+export const computeTaxiMeterEstimate = (
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+) => {
+  const dLat = (toLat - fromLat) * (Math.PI / 180);
+  const dLng = (toLng - fromLng) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(fromLat * (Math.PI / 180)) *
+      Math.cos(toLat * (Math.PI / 180)) *
+      Math.sin(dLng / 2) ** 2;
+  const straightKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const roadKm = Math.max(1.0, Math.round(straightKm * 1.25 * 10) / 10);
+  const durationMins = Math.max(6, Math.ceil((roadKm / 22) * 60));
+
+  // Base fare 35 THB for first 1 km
+  let distFare = 0;
+  let remaining = roadKm - 1.0;
+  if (remaining > 0) {
+    const t1 = Math.min(remaining, 9.0);
+    distFare += t1 * 6.5;
+    remaining -= t1;
+  }
+  if (remaining > 0) {
+    const t2 = Math.min(remaining, 10.0);
+    distFare += t2 * 7.0;
+    remaining -= t2;
+  }
+  if (remaining > 0) {
+    distFare += remaining * 8.0;
+  }
+
+  const congestionBuffer = Math.round(durationMins * 0.3 * 2.0); // ~2 THB/min delay buffer
+  const midFare = Math.round(35 + distFare + congestionBuffer);
+  const minFare = Math.max(35, Math.round(midFare * 0.92));
+  const maxFare = Math.round(midFare * 1.12);
+
+  return {
+    roadKm,
+    durationMins,
+    minFare,
+    maxFare,
+    midFare,
+  };
+};
+
 export default function HomeView() {
   const { myLocation, setMyLocation, isSearching, activeDriver, stationId, setStationId, rideStatus } =
     useRideStore();
@@ -109,6 +178,93 @@ export default function HomeView() {
   const [selectedService, setSelectedService] = useState<'MOTO' | 'TAXI'>('MOTO');
   const [taxiCategory, setTaxiCategory] = useState<'PUBLIC_TAXI' | 'PRIVATE_CAR_FOR_HIRE'>('PUBLIC_TAXI');
   const [isSavingQrImage, setIsSavingQrImage] = useState(false);
+
+  // Stage 4 Flexible Dual-Mode Destination State for TAXI
+  const [taxiDestMode, setTaxiDestMode] = useState<'SPECIFY' | 'SKIP'>('SPECIFY');
+  const [selectedTaxiDest, setSelectedTaxiDest] = useState<TaxiLandmark | null>(null);
+  const [taxiDestQuery, setTaxiDestQuery] = useState('');
+  const [taxiDestSuggestions, setTaxiDestSuggestions] = useState<TaxiLandmark[]>([]);
+  const [isSearchingTaxiDest, setIsSearchingTaxiDest] = useState(false);
+  const [taxiFareEstimate, setTaxiFareEstimate] = useState<{
+    roadKm: number;
+    durationMins: number;
+    minFare: number;
+    maxFare: number;
+    midFare: number;
+  } | null>(null);
+
+  // Recalculate taxi fare estimate whenever pickup location or selected destination changes
+  useEffect(() => {
+    if (selectedTaxiDest && myLocation) {
+      const estimate = computeTaxiMeterEstimate(
+        myLocation.lat,
+        myLocation.lng,
+        selectedTaxiDest.lat,
+        selectedTaxiDest.lng
+      );
+      setTaxiFareEstimate(estimate);
+    } else {
+      setTaxiFareEstimate(null);
+    }
+  }, [selectedTaxiDest, myLocation]);
+
+  // Handle Taxi Destination Search (Instant local filter + OpenStreetMap geocoding fallback)
+  const handleTaxiDestSearch = useCallback(async (query: string) => {
+    setTaxiDestQuery(query);
+    if (!query.trim()) {
+      setTaxiDestSuggestions([]);
+      return;
+    }
+    const q = query.trim().toLowerCase();
+    const localMatches = POPULAR_BANGKOK_DESTINATIONS.filter(
+      d => d.name.toLowerCase().includes(q) || (d.address && d.address.toLowerCase().includes(q))
+    );
+    setTaxiDestSuggestions(localMatches);
+
+    if (query.trim().length >= 3) {
+      try {
+        setIsSearchingTaxiDest(true);
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=th&limit=5&accept-language=th`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const osmResults: TaxiLandmark[] = data.map((item: any) => ({
+              name: item.display_name.split(',')[0],
+              lat: parseFloat(item.lat),
+              lng: parseFloat(item.lon),
+              address: item.display_name,
+              category: '📍 สถานที่',
+            }));
+            setTaxiDestSuggestions(prev => {
+              const names = new Set(prev.map(p => p.name));
+              const additions = osmResults.filter(o => !names.has(o.name));
+              return [...prev, ...additions];
+            });
+          }
+        }
+      } catch {
+        // Fallback to local
+      } finally {
+        setIsSearchingTaxiDest(false);
+      }
+    }
+  }, []);
+
+  const selectTaxiDestination = useCallback((dest: TaxiLandmark) => {
+    setSelectedTaxiDest(dest);
+    setTaxiDestQuery(dest.name);
+    setTaxiDestSuggestions([]);
+    if (myLocation) {
+      const estimate = computeTaxiMeterEstimate(myLocation.lat, myLocation.lng, dest.lat, dest.lng);
+      setTaxiFareEstimate(estimate);
+      setToastMessage(`🎯 ปลายทาง: ${dest.name} (~${estimate.roadKm} กม. · มิเตอร์ประมาณ ฿${estimate.minFare}-฿${estimate.maxFare})`);
+    } else {
+      setToastMessage(`🎯 ปลายทาง: ${dest.name}`);
+    }
+  }, [myLocation, setToastMessage]);
 
   // Advance Ride Appointment (นัดหมายเวลาวินล่วงหน้า)
   const [bookingMode, setBookingMode] = useState<'NOW' | 'SCHEDULE'>('NOW');
@@ -502,12 +658,27 @@ export default function HomeView() {
       }
 
       // 2. Built-in Deterministic Thai NLP Rule Engine + OpenStreetMap Nominatim Geocoding
+      const destMatch = cleaned.match(/(?:ไปที่|ไปส่งที่|ไป)\s*([^\s]+.*)/i);
+      if (destMatch && selectedService === 'TAXI') {
+        const destName = destMatch[1].trim();
+        setTaxiDestMode('SPECIFY');
+        setTaxiDestQuery(destName);
+        const match = POPULAR_BANGKOK_DESTINATIONS.find(d => d.name.toLowerCase().includes(destName.toLowerCase()));
+        if (match) {
+          selectTaxiDestination(match);
+        } else {
+          void handleTaxiDestSearch(destName);
+          setToastMessage(`🎙️ ค้นหาปลายทางจากเสียง: "${destName}"`);
+        }
+        return;
+      }
+
       const pickupMatch = cleaned.match(/(?:รับที่|รับหน้า|รอที่|รอหน้า|อยู่หน้า|จุดรับ)\s*([^\s]+.*)/i);
       const extractedNote = pickupMatch ? pickupMatch[1].trim() : cleaned;
       setPickupNote(extractedNote);
       setToastMessage(`🎙️ สั่งงานด้วยเสียงสำเร็จ: "${extractedNote}"`);
     },
-    [setToastMessage]
+    [setToastMessage, selectedService, selectTaxiDestination, handleTaxiDestSearch]
   );
 
   // Voice note simulation / Web Speech API (th-TH)
@@ -518,7 +689,7 @@ export default function HomeView() {
           (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         const recognition = new SpeechRecognition();
         recognition.lang = 'th-TH';
-        recognition.onstart = () => setToastMessage('🎙️ กำลังฟังคำสั่งเสียงภาษาไทย (บอกจุดรับ/จุดสังเกต)...');
+        recognition.onstart = () => setToastMessage('🎙️ กำลังฟังคำสั่งเสียงภาษาไทย (บอกจุดรับ/จุดสังเกต หรือปลายทาง)...');
         recognition.onresult = (event: any) => {
           const text = event.results[0][0].transcript;
           if (text) {
@@ -552,9 +723,19 @@ export default function HomeView() {
     const lng = myLocation?.lng || DEFAULT_COORDS.lng;
     const fullPickup = pickupNote ? `${currentAddress} (${pickupNote})` : currentAddress;
 
-    const destLat = lat + 0.006;
-    const destLng = lng + 0.004;
-    const destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+    let destLat = lat + 0.006;
+    let destLng = lng + 0.004;
+    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+
+    if (selectedService === 'TAXI') {
+      if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
+        destLat = selectedTaxiDest.lat;
+        destLng = selectedTaxiDest.lng;
+        destAddress = selectedTaxiDest.name;
+      } else {
+        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
+      }
+    }
 
     const rideOptions = {
       scheduledAt: bookingMode === 'SCHEDULE' && scheduledAt ? scheduledAt : undefined,
@@ -572,7 +753,8 @@ export default function HomeView() {
       } else if (preferredDriver) {
         setToastMessage(`⭐ เรียกพี่วินขาประจำ "${preferredDriver.nickname || preferredDriver.name}" สำเร็จ! หัก ${tripPoints} แต้ม (คงเหลือ ${remaining} แต้ม)`);
       } else if (selectedService === 'TAXI') {
-        setToastMessage(`🚗 ส่งคำขอเรียกรถ TAXI สำเร็จ! ระบบกำลังค้นหาคนขับรถยนต์ใกล้คุณ`);
+        const destText = taxiDestMode === 'SPECIFY' && selectedTaxiDest ? `ไป "${selectedTaxiDest.name}"` : '(คิดตามมิเตอร์)';
+        setToastMessage(`🚕 ส่งคำขอเรียกรถ TAXI ${destText} สำเร็จ! กำลังค้นหาคนขับรถยนต์ใกล้คุณ`);
       } else {
         setToastMessage(`🛵 เรียกวินสำเร็จ! หัก ${tripPoints} แต้ม (คงเหลือ ${remaining} แต้ม)`);
       }
@@ -595,9 +777,19 @@ export default function HomeView() {
     const lng = myLocation?.lng || DEFAULT_COORDS.lng;
     const fullPickup = pickupNote ? `${currentAddress} (${pickupNote})` : currentAddress;
 
-    const destLat = lat + 0.006;
-    const destLng = lng + 0.004;
-    const destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+    let destLat = lat + 0.006;
+    let destLng = lng + 0.004;
+    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+
+    if (selectedService === 'TAXI') {
+      if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
+        destLat = selectedTaxiDest.lat;
+        destLng = selectedTaxiDest.lng;
+        destAddress = selectedTaxiDest.name;
+      } else {
+        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
+      }
+    }
 
     const rideOptions = {
       scheduledAt: bookingMode === 'SCHEDULE' && scheduledAt ? scheduledAt : undefined,
@@ -1035,6 +1227,172 @@ export default function HomeView() {
           </div>
         )}
 
+        {/* Flexible Dual-Mode Destination Selector for TAXI */}
+        {selectedService === 'TAXI' && (
+          <div className="pointer-events-auto w-full mb-2 bg-[#091b27]/95 border border-amber-500/30 rounded-2xl p-3 shadow-xl backdrop-blur-md">
+            {/* Mode Header Tabs: ระบุจุดหมาย VS แจ้งเมื่อขึ้นรถ */}
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <Navigation className="w-3.5 h-3.5 text-amber-400" />
+                <span>จุดหมายปลายทาง (ยืดหยุ่น 2 แบบ)</span>
+              </div>
+              <div className="flex bg-slate-900/90 rounded-xl p-0.5 border border-slate-800 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setTaxiDestMode('SPECIFY')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    taxiDestMode === 'SPECIFY'
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ระบุจุดหมาย
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTaxiDestMode('SKIP');
+                    setSelectedTaxiDest(null);
+                    setTaxiDestQuery('');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    taxiDestMode === 'SKIP'
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ⚡ แจ้งเมื่อขึ้นรถ
+                </button>
+              </div>
+            </div>
+
+            {taxiDestMode === 'SPECIFY' ? (
+              <div className="space-y-2">
+                {/* Selected Destination Pill OR Search Input */}
+                {selectedTaxiDest ? (
+                  <div className="flex items-center justify-between bg-amber-950/40 border border-amber-500/40 rounded-xl p-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 text-sm">
+                        🎯
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">{selectedTaxiDest.name}</div>
+                        {taxiFareEstimate && (
+                          <div className="text-[10px] text-amber-300 font-bold flex items-center gap-1.5 mt-0.5">
+                            <span>{taxiFareEstimate.roadKm} กม.</span>
+                            <span>•</span>
+                            <span>~{taxiFareEstimate.durationMins} นาที</span>
+                            <span>•</span>
+                            <span className="text-emerald-400 font-black">
+                              มิเตอร์ประมาณ ฿{taxiFareEstimate.minFare} - ฿{taxiFareEstimate.maxFare}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTaxiDest(null);
+                        setTaxiDestQuery('');
+                      }}
+                      className="text-slate-400 hover:text-red-400 p-1 text-xs shrink-0"
+                      title="เปลี่ยนจุดหมาย"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={taxiDestQuery}
+                        onChange={(e) => handleTaxiDestSearch(e.target.value)}
+                        placeholder="พิมพ์ค้นหาปลายทาง (เช่น สยามพารากอน, หมอชิต, สุวรรณภูมิ...)"
+                        className="w-full bg-slate-950/90 border border-slate-700 focus:border-amber-400 rounded-xl py-2 pl-8 pr-16 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                      />
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      {taxiDestQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTaxiDestQuery('');
+                            setTaxiDestSuggestions([]);
+                          }}
+                          className="absolute right-8 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1"
+                        >
+                          ✕
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleVoiceInput}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-amber-400 hover:text-amber-300 p-1"
+                        title="สั่งปลายทางด้วยเสียง"
+                      >
+                        <Mic className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Suggestions Dropdown */}
+                    {taxiDestSuggestions.length > 0 && (
+                      <div className="mt-1 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-xl max-h-48 overflow-y-auto">
+                        {taxiDestSuggestions.map((item, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => selectTaxiDestination(item)}
+                            className="w-full text-left px-3 py-2 text-xs hover:bg-slate-800 border-b border-slate-800/60 last:border-b-0 flex items-center justify-between text-slate-200"
+                          >
+                            <div className="truncate min-w-0 pr-2">
+                              <div className="font-bold text-white truncate">{item.name}</div>
+                              {item.address && <div className="text-[10px] text-slate-400 truncate">{item.address}</div>}
+                            </div>
+                            <span className="text-[10px] text-amber-400 shrink-0 font-mono">เลือก ➔</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Quick Landmark Chips */}
+                    <div className="mt-2">
+                      <div className="text-[10px] text-slate-400 mb-1 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-amber-400" />
+                        <span>แตะเพื่อเลือกจุดหมายยอดนิยม:</span>
+                      </div>
+                      <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                        {POPULAR_BANGKOK_DESTINATIONS.slice(0, 6).map((item, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => selectTaxiDestination(item)}
+                            className="shrink-0 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-400/50 rounded-lg px-2 py-1 text-[10px] text-slate-300 font-medium flex items-center gap-1 transition-all"
+                          >
+                            <span>{item.category?.split(' ')[0]}</span>
+                            <span>{item.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Skip Mode Notice */
+              <div className="bg-amber-950/30 border border-amber-500/20 rounded-xl p-2.5 text-[11px] text-amber-200/90 flex items-center gap-2">
+                <div className="text-xl shrink-0">⚡</div>
+                <div>
+                  <div className="font-bold text-white text-xs">โหมดด่วน: แจ้งปลายทางเมื่อขึ้นรถ</div>
+                  <div className="text-[10px] text-amber-300/80 mt-0.5">
+                    บอกจุดหมายกับคนขับโดยตรงเมื่อขึ้นรถ และคิดค่าโดยสารตามมิเตอร์มาตรฐานกรมการขนส่งฯ
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Main CTA Button: เรียกวิน / ยืนยันนัดหมาย */}
         <div className="pointer-events-auto w-full max-w-full">
           <button
@@ -1063,7 +1421,9 @@ export default function HomeView() {
               {isLoading
                 ? 'กำลังส่งคำขอ...'
                 : selectedService === 'TAXI'
-                ? 'เรียกรถแท็กซี่ (Staging)'
+                ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest
+                    ? `เรียกรถแท็กซี่ไป ${selectedTaxiDest.name} (Staging)`
+                    : 'เรียกรถแท็กซี่ (คิดตามมิเตอร์) (Staging)')
                 : bookingMode === 'SCHEDULE' && scheduledAt
                 ? (preferredDriver ? `นัดหมายวินประจำ (${scheduledDisplay})` : `ยืนยันนัดหมายเวลา (${scheduledDisplay})`)
                 : preferredDriver
@@ -1077,7 +1437,11 @@ export default function HomeView() {
           <div className="flex items-center justify-center gap-1 mt-1 text-[10px] text-slate-400 font-normal">
             <Info className="w-3 h-3 text-slate-400 shrink-0" />
             <span>
-              {bookingMode === 'SCHEDULE' && scheduledAt
+              {selectedService === 'TAXI'
+                ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest && taxiFareEstimate
+                    ? `ระยะทาง ~${taxiFareEstimate.roadKm} กม. · ประมาณการมิเตอร์ ฿${taxiFareEstimate.minFare} - ฿${taxiFareEstimate.maxFare}`
+                    : 'โหมดด่วน: บอกจุดหมายเมื่อขึ้นรถ · ชำระตามมิเตอร์มาตรฐาน')
+                : bookingMode === 'SCHEDULE' && scheduledAt
                 ? 'คนขับจะจัดเตรียมมารับตามเวลานัดหมาย · ยกเลิกได้ตลอด'
                 : 'ไม่ต้องระบุจุดหมายปลายทาง · ชำระตามอัตรามาตรฐาน'}
             </span>
@@ -1089,17 +1453,40 @@ export default function HomeView() {
       {isSearching && !activeDriver && (
         <div className="absolute inset-0 z-50 bg-[#07131d]/90 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center text-white">
           <div className="relative mb-4">
-            <div className="w-20 h-20 border-4 border-[#00e58b]/20 border-t-[#00e58b] rounded-full animate-spin" />
+            <div className={`w-20 h-20 border-4 ${
+              selectedService === 'TAXI'
+                ? 'border-amber-400/20 border-t-amber-400'
+                : 'border-[#00e58b]/20 border-t-[#00e58b]'
+            } rounded-full animate-spin`} />
             <div className="absolute inset-0 flex items-center justify-center text-2xl">
-              🛵
+              {selectedService === 'TAXI' ? '🚕' : '🛵'}
             </div>
           </div>
-          <h3 className="text-xl font-black mb-1 tracking-tight">กำลังหาพี่วิน...</h3>
+          <h3 className="text-xl font-black mb-1 tracking-tight">
+            {selectedService === 'TAXI' ? 'กำลังค้นหารถแท็กซี่ใกล้คุณ...' : 'กำลังหาพี่วิน...'}
+          </h3>
           <p className="text-slate-300 text-xs max-w-xs">
-            กำลังแจ้งเตือนคนขับในพื้นที่ <strong className="text-[#00e58b]">{currentAddress}</strong>
+            {selectedService === 'TAXI'
+              ? 'กำลังส่งสัญญาณค้นหาแท็กซี่ที่ว่างในรัศมีรอบตัวคุณ'
+              : <>กำลังแจ้งเตือนคนขับในพื้นที่ <strong className="text-[#00e58b]">{currentAddress}</strong></>}
           </p>
-          <div className="mt-3 bg-white/5 border border-white/10 rounded-2xl px-4 py-2 text-[11px] text-slate-300">
-            ไม่ต้องระบุจุดหมาย · ชำระตามมิเตอร์มาตรฐาน
+          <div className="mt-3 bg-white/5 border border-white/10 rounded-2xl px-4 py-2 text-[11px] text-slate-300 max-w-xs">
+            {selectedService === 'TAXI' ? (
+              taxiDestMode === 'SPECIFY' && selectedTaxiDest ? (
+                <div className="space-y-0.5">
+                  <div className="text-amber-300 font-bold">🎯 ปลายทาง: {selectedTaxiDest.name}</div>
+                  {taxiFareEstimate && (
+                    <div className="text-[10px] text-emerald-400 font-medium">
+                      ระยะทาง ~{taxiFareEstimate.roadKm} กม. · มิเตอร์ประมาณ ฿{taxiFareEstimate.minFare} - ฿{taxiFareEstimate.maxFare}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-amber-200">⚡ โหมดด่วน: ไม่ระบุจุดหมาย · คิดตามมิเตอร์มาตรฐาน</div>
+              )
+            ) : (
+              'ไม่ต้องระบุจุดหมาย · ชำระตามมิเตอร์มาตรฐาน'
+            )}
           </div>
           <button
             onClick={cancelRide}

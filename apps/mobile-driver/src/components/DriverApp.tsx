@@ -2140,6 +2140,27 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
                             {/* Job Details Card (real dispatch data) */}
                             <div className="w-full bg-slate-800 rounded-3xl p-6 border border-slate-700 shadow-2xl mb-8">
+                                {/* Fare & Distance Overview Pill */}
+                                {(activeJob?.fare || activeJob?.distanceKm) && (
+                                    <div className="bg-slate-900/90 border border-slate-700 rounded-2xl p-3 mb-5 flex items-center justify-between text-left">
+                                        <div>
+                                            <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                                                {activeJob?.serviceType === 'TAXI' ? 'ประมาณการมิเตอร์' : 'ค่าบริการ'}
+                                            </div>
+                                            <div className="text-xl font-black text-amber-400">
+                                                ฿{activeJob?.fare || 0}
+                                                {activeJob?.serviceType === 'TAXI' && <span className="text-xs font-normal text-slate-400 ml-1">(ตามมิเตอร์จริง)</span>}
+                                            </div>
+                                        </div>
+                                        {activeJob?.distanceKm ? (
+                                            <div className="text-right">
+                                                <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">ระยะทาง</div>
+                                                <div className="text-sm font-bold text-white">~{formatDist(activeJob.distanceKm)}</div>
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                )}
+
                                 <div className="flex items-start gap-4 mb-6 text-left">
                                     <div className="w-12 h-12 rounded-full bg-blue-900/30 flex items-center justify-center text-blue-400 text-2xl shrink-0">📍</div>
                                     <div>
@@ -2152,7 +2173,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     <div className="w-12 h-12 rounded-full bg-violet-900/30 flex items-center justify-center text-violet-400 text-2xl shrink-0">🏁</div>
                                     <div>
                                         <div className="text-xs text-slate-500 uppercase font-bold tracking-wider mb-1">ส่งที่ (Destination)</div>
-                                        <div className="font-bold text-lg text-white leading-tight">{activeJob?.destination.address || 'ดูหมุดบนแผนที่'}</div>
+                                        <div className="font-bold text-lg text-white leading-tight">
+                                            {activeJob?.destination.address?.includes('แจ้งคนขับเมื่อขึ้นรถ')
+                                                ? '⚡ ผู้โดยสารแจ้งปลายทางเมื่อขึ้นรถ (คิดตามมิเตอร์)'
+                                                : activeJob?.destination.address || 'ดูหมุดบนแผนที่'}
+                                        </div>
                                     </div>
                                 </div>
                                 <div className="flex items-start gap-4 text-left">
@@ -2197,7 +2222,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     <div className="flex flex-col h-full">
                         {/* Top Status Bar (phase-aware) */}
                         <div className="bg-emerald-600 p-6 rounded-b-[2rem] shadow-lg z-10 relative overflow-hidden">
-                            <div className="absolute top-0 right-0 p-4 opacity-20 text-8xl rotate-12 -mr-4 -mt-4">🛵</div>
+                            <div className="absolute top-0 right-0 p-4 opacity-20 text-8xl rotate-12 -mr-4 -mt-4">
+                                {activeJob?.serviceType === 'TAXI' ? '🚕' : '🛵'}
+                            </div>
                             <div className="relative z-10">
                                 <h2 className="text-2xl font-bold mb-1">
                                     {tripPhase === 'TO_PICKUP' ? 'กำลังไปรับผู้โดยสาร' : 'กำลังไปส่งผู้โดยสาร'}

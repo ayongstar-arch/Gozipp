@@ -12,7 +12,7 @@ import { useRide } from '../../hooks/useRide';
 import { apiFetch } from '../../services/api';
 import SOSButton from '@/components/SOSButton';
 import ChatModal from '@/components/ChatModal';
-import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart } from 'lucide-react';
+import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check } from 'lucide-react';
 
 const LiveMapView = dynamic(() => import('@/components/LiveMapView'), { ssr: false });
 
@@ -32,6 +32,41 @@ const TrackingView: React.FC = () => {
 
   // Chat State
   const [showChatModal, setShowChatModal] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const handleShareLiveTrip = async () => {
+    if (!activeDriver) return;
+    const shareUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/#track?tripId=${currentTripId || ''}`
+      : `https://www.gozipp.app/#track?tripId=${currentTripId || ''}`;
+    const vehicleText = [activeDriver.brand, activeDriver.model, activeDriver.color ? `สี${activeDriver.color}` : ''].filter(Boolean).join(' ');
+    const shareText = `🛡️ ติดตามการเดินทางของฉันบน GOZIPP (${isTaxiRide ? 'แท็กซี่' : 'วินมอเตอร์ไซค์'})\nคนขับ: ${activeDriver.name}\nทะเบียน: ${activeDriver.plate || '-'}${vehicleText ? ` (${vehicleText})` : ''}\nลิงก์ติดตามรถแบบสด: ${shareUrl}`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: 'GOZIPP – ลิงก์ติดตามการเดินทางแบบสด',
+          text: shareText,
+          url: shareUrl,
+        });
+        setToastMessage('✅ เปิดการแชร์การเดินทางแล้ว');
+        return;
+      } catch {
+        // User cancelled or unsupported
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+        setShareCopied(true);
+        setToastMessage('📋 คัดลอกลิงก์การเดินทางแล้ว ส่งเข้า LINE หรือ SMS ได้ทันที');
+        setTimeout(() => setShareCopied(false), 3000);
+      } catch {
+        setToastMessage('ลิงก์: ' + shareUrl);
+      }
+    }
+  };
 
   // Rating Modal State
   const [ratingScore, setRatingScore] = useState<number>(5);
@@ -230,6 +265,24 @@ const TrackingView: React.FC = () => {
               แชทกับคนขับ
             </button>
           </div>
+
+          {/* Share Live Trip Button (Safety & Family Assurance) */}
+          <button
+            onClick={handleShareLiveTrip}
+            className="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold rounded-2xl flex items-center justify-center gap-2 text-xs mb-3 transition-all active:scale-98 border border-slate-200"
+          >
+            {shareCopied ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-600" />
+                <span className="text-emerald-700">คัดลอกลิงก์ติดตามสดแล้ว (ส่งเข้า LINE ได้ทันที)</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-4 h-4 text-blue-600" />
+                <span>แชร์การเดินทางให้เพื่อน / ครอบครัว (Live Tracking Link)</span>
+              </>
+            )}
+          </button>
 
           {/* SOS Emergency Button */}
           <div>
