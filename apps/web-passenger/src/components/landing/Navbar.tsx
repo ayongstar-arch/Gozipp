@@ -48,8 +48,8 @@ export default function Navbar() {
                   alt="GOZIPP - RIDE FAST. MOVE SMART." 
                   className={`w-auto object-contain transition-all duration-300 group-hover:scale-[1.03] drop-shadow-[0_0_18px_rgba(163,255,63,0.35)] ${
                     scrolled 
-                      ? 'h-11 sm:h-12 md:h-13' 
-                      : 'h-13 sm:h-15 md:h-17'
+                      ? 'h-8 sm:h-9 md:h-10' 
+                      : 'h-9 sm:h-10 md:h-11'
                   }`} 
                 />
               </div>
