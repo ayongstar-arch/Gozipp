@@ -16,6 +16,7 @@ import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
+const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
 
 interface DriverAppProps {
     driverData: Driver | undefined;
@@ -110,6 +111,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // Score Info Modal
     const [showScoreInfo, setShowScoreInfo] = useState(false);
+    const [showDemandHeatmap, setShowDemandHeatmap] = useState(false);
 
     // Real Queue Status State
     const [queueData, setQueueData] = useState<{
@@ -2482,6 +2484,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         ระบบกำลังจับคู่ผู้โดยสารในระยะใกล้เคียง<br />กรุณาเปิดหน้านี้ค้างไว้
                     </p>
 
+                    {/* Live Demand Heatmap entry (roaming drivers) */}
+                    <button
+                        onClick={() => setShowDemandHeatmap(true)}
+                        className="mt-6 relative z-10 bg-gradient-to-r from-orange-500 to-red-500 hover:brightness-110 text-white font-black px-6 py-3 rounded-2xl shadow-lg shadow-red-900/40 flex items-center gap-2 active:scale-95 transition-transform"
+                    >
+                        🔥 ดูโซนผู้โดยสารหนาแน่น
+                    </button>
+
                     <div className="mt-12 bg-slate-900 p-5 rounded-2xl border border-slate-800 w-full max-w-xs shadow-xl relative overflow-hidden group">
                         <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500"></div>
                         <div className="flex justify-between items-center mb-3 border-b border-slate-800 pb-3">
@@ -2516,6 +2526,15 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         </div>
                     </div>
                 </div>
+
+                {/* Live Demand Heatmap overlay */}
+                {showDemandHeatmap && (
+                    <DemandHeatmapView
+                        myLocation={driverData?.location || null}
+                        serviceType={(regForm.serviceTypes || []).includes('TAXI') ? 'TAXI' : 'MOTO'}
+                        onClose={() => setShowDemandHeatmap(false)}
+                    />
+                )}
 
                 {/* Sound & Notification Settings Modal */}
                 <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />

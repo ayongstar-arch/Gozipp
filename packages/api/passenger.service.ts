@@ -996,9 +996,53 @@ export class PassengerService implements OnModuleInit {
       { q: 1, r: -1, demand: 'HIGH', score: 85, label: 'โซนความต้องการสูง' },
     ];
 
+    // Real demand signal: passenger ride requests within the last 60 minutes inside the grid's bounding box.
+    // Falls back to the static baseline profile when the database is unavailable or has no recent requests.
+    let recentPickups: { lat: number; lng: number; searching: boolean }[] = [];
+    try {
+      const since = new Date(Date.now() - 60 * 60 * 1000);
+      const span = hexRadiusDeg * 4;
+      const rows = await this.tripRepo
+        .createQueryBuilder('t')
+        .select(['t.pickup_lat', 't.pickup_lng', 't.status'])
+        .where('t.requested_at >= :since', { since })
+        .andWhere('t.pickup_lat BETWEEN :minLat AND :maxLat', { minLat: lat - span, maxLat: lat + span })
+        .andWhere('t.pickup_lng BETWEEN :minLng AND :maxLng', { minLng: lng - span, maxLng: lng + span })
+        .limit(2000)
+        .getMany();
+      recentPickups = rows.map((r: any) => ({
+        lat: Number(r.pickup_lat),
+        lng: Number(r.pickup_lng),
+        searching: r.status === 'SEARCHING',
+      }));
+    } catch (e: any) {
+      this.logger.debug(`Demand heatmap live query unavailable, using baseline: ${e?.message || e}`);
+    }
+    const useLiveData = recentPickups.length > 0;
+
     const cells = axialOffsets.map((cell) => {
       const cLat = lat + (cell.r * 1.5) * hexRadiusDeg;
       const cLng = lng + (cell.q * Math.sqrt(3) + (cell.r * Math.sqrt(3)) / 2) * hexRadiusDeg;
+
+      if (useLiveData) {
+        const inCell = recentPickups.filter(
+          (p) => this.calculateDistanceKm(p.lat, p.lng, cLat, cLng) <= 0.45,
+        );
+        const waiting = inCell.filter((p) => p.searching).length;
+        // Waiting passengers weigh 3x a completed/historical request
+        const raw = inCell.length + waiting * 2;
+        const score = Math.min(100, Math.round(raw * 12));
+        cell.score = score;
+        cell.demand = score >= 70 ? 'HIGH' : score >= 35 ? 'MEDIUM' : 'LOW';
+        cell.label =
+          waiting > 0
+            ? `มีผู้โดยสารรอรถ ${waiting} ราย`
+            : inCell.length > 0
+            ? `มีการเรียกรถ ${inCell.length} ครั้งใน 1 ชม.`
+            : 'โซนรถคล่องตัว';
+        (cell as any).waiting = waiting;
+        (cell as any).requests = inCell.length;
+      }
 
       const vertices: [number, number][] = [];
       for (let i = 0; i < 6; i++) {
@@ -1016,11 +1060,14 @@ export class PassengerService implements OnModuleInit {
         demandLevel: cell.demand,
         demandScore: cell.score,
         label: cell.label,
+        waitingPassengers: (cell as any).waiting ?? 0,
+        recentRequests: (cell as any).requests ?? 0,
       };
     });
 
     return {
       algorithm: 'GOZIPP-H3-HEX-GRID-V1',
+      source: useLiveData ? 'LIVE_TRIPS_60MIN' : 'BASELINE_PROFILE',
       resolution: 8,
       updatedAt: new Date().toISOString(),
       cells,
