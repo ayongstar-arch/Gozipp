@@ -5,10 +5,12 @@ import { issueTokens } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/lib/auth';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('verify-otp', req);
   try {
     const body = await req.json();
     const { phoneNumber, otp, purpose = 'REGISTER', name = 'ผู้ใช้งานใหม่', referralCode, newPin, role = 'PASSENGER' } = body;

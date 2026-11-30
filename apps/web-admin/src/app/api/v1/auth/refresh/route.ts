@@ -4,10 +4,12 @@ import { hashRefreshToken } from '@/lib/auth';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/lib/auth';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('refresh', req);
   try {
     const body = await req.json();
     const { refreshToken: oldRefreshToken } = body;

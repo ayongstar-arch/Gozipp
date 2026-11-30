@@ -4,10 +4,12 @@ import { normalizeThaiMobileNumber } from '@/lib/sms';
 import { issueTokens } from '@/lib/auth';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/lib/auth';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('driver-register', req);
   try {
     const body = await req.json();
     const { phoneNumber, fullName, licensePlate, inviteCode, profilePicUrl, registrationToken } = body;

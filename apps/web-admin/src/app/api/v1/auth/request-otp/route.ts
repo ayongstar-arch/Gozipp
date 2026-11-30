@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sendOtp, normalizeThaiMobileNumber } from '@/lib/sms';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('request-otp', req);
   try {
     const body = await req.json();
     const { phoneNumber, purpose = 'REGISTER' } = body;

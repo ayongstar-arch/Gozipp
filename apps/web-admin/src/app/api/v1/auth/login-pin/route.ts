@@ -3,8 +3,10 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { normalizeThaiMobileNumber } from '@/lib/sms';
 import { issueTokens } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('login-pin', req);
   try {
     const body = await req.json();
     const { phoneNumber, pin, role = 'PASSENGER' } = body;

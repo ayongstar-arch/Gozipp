@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { verifyAccessToken } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
 
 export async function POST(req: NextRequest) {
+  logLegacyAuthHit('set-pin', req);
   try {
     // 1. Authenticate Request
     const authHeader = req.headers.get('Authorization');
