@@ -52,10 +52,30 @@ def call(model: str, system: str, prompt: str, num_ctx: int) -> str:
     with urllib.request.urlopen(req, timeout=1800) as r:
         return json.loads(r.read().decode("utf-8")).get("response", "")
 
+def list_models() -> list[str]:
+    with urllib.request.urlopen(f"{HOST}/api/tags", timeout=5) as r:
+        return [m["name"] for m in json.loads(r.read().decode("utf-8")).get("models", [])]
+
+
+def model_available(want: str, names: list[str]) -> bool:
+    return any(n == want or n.startswith(want + ":") for n in names)
+
+
+def suggest_model(want: str, names: list[str]) -> str | None:
+    # Never suggest embedding-only models for chat/code work.
+    embed_hints = ("embed", "minilm", "bge", "nomic", "e5-")
+    pool = [n for n in names if not any(h in n.lower() for h in embed_hints)] or names
+    base = want.split(":")[0].lower()
+    family = [n for n in pool if base in n.lower() or n.lower() in base]
+    if family:
+        return sorted(family, key=len)[-1]
+    chat = [n for n in pool if any(k in n.lower() for k in ("qwen", "llama", "mistral", "gemma", "phi"))]
+    return sorted(chat)[0] if chat else (sorted(pool)[0] if pool else None)
+
+
 def ping() -> int:
     try:
-        with urllib.request.urlopen(f"{HOST}/api/tags", timeout=5) as r:
-            names = [m["name"] for m in json.loads(r.read().decode("utf-8")).get("models", [])]
+        names = list_models()
     except Exception as e:
         print("FAIL ollama not reachable:", e)
         return 1
@@ -65,27 +85,13 @@ def ping() -> int:
         print("  FAIL no models installed. Run: ollama pull", CODER)
         return 1
 
-    def matches(want: str) -> bool:
-        return any(n == want or n.startswith(want + ":") for n in names)
-
-    def suggest(want: str) -> str | None:
-        # Never suggest embedding-only models for chat/code work.
-        embed_hints = ("embed", "minilm", "bge", "nomic", "e5-")
-        pool = [n for n in names if not any(h in n.lower() for h in embed_hints)] or names
-        base = want.split(":")[0].lower()
-        family = [n for n in pool if base in n.lower() or n.lower() in base]
-        if family:
-            return sorted(family, key=len)[-1]
-        chat = [n for n in pool if any(k in n.lower() for k in ("qwen", "llama", "mistral", "gemma", "phi"))]
-        return sorted(chat)[0] if chat else (sorted(pool)[0] if pool else None)
-
     ready = True
     for role, want in (("coder", CODER), ("thai", THAI)):
-        if matches(want):
+        if model_available(want, names):
             print(f"  OK {role}: {want}")
             continue
         ready = False
-        alt = suggest(want)
+        alt = suggest_model(want, names)
         print(f"  MISSING {role}: {want}  (run: ollama pull {want})")
         if alt:
             env = f"LOCAL_{role.upper()}_MODEL"
@@ -113,6 +119,20 @@ def main() -> int:
         ap.error("--role and --task are required")
 
     model, system = ROLES[a.role]
+    # Auto-fall back to an installed chat/code model so delegation still works
+    # when the configured model is not pulled yet. The warning keeps quality
+    # expectations honest.
+    try:
+        names = list_models()
+        if names and not model_available(model, names):
+            alt = suggest_model(model, names)
+            if alt:
+                print(f"WARN {model} is not installed; using {alt}. "
+                      f"Run 'ollama pull {model}' or set the model env var for best quality.",
+                      file=sys.stderr)
+                model = alt
+    except Exception:
+        pass  # call() surfaces connection failures with a clear message
     parts = [f"TASK:\n{a.task}\n"]
     for f in a.files:
         text = Path(f).read_text(encoding="utf-8", errors="replace")
