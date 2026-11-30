@@ -97,9 +97,14 @@
 ## 3. การจัดเตรียม Starter Kit: Web Hosting (M-Growth)
 
 ### 3.1 การเลือกขนาด Instance (Compute Sizing)
-- **สเปกแนะนำ:** Amazon EC2 Instance ขนาด `t3.medium` หรือ `t4g.medium` (2 vCPU, 4GB RAM) หรือ Amazon Lightsail Bundle 4GB RAM
+- **แพ็กเกจที่เลือก:** Web Hosting M-Growth (2 vCPU / 2 GB RAM / 60 GB SSD / transfer 3 TB)
+- **ข้อบังคับสำหรับเครื่อง 2 GB:**
+  - เปิด swap 2 GB ด้วย `setup-vps.sh` ก่อน deploy
+  - ห้าม build image บนเซิร์ฟเวอร์ ให้ GitHub Actions (`.github/workflows/build-images.yml`) build แล้ว push ไป `ghcr.io`
+  - memory limit ใน `docker-compose.aws.yml` รวม ~1.5 GB ตรวจด้วย `docker stats` หลัง deploy ทุกครั้ง
+  - ต้องตั้ง `DB_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `WALLET_SECRET` ใน `.env` (ไม่มีค่า default)
 - **OS:** Ubuntu 22.04 LTS หรือ Ubuntu 24.04 LTS
-- **Storage:** EBS GP3 Volume ขนาด 30GB - 50GB
+- **ถ้าใช้ RAM เกิน 85% ต่อเนื่อง:** ย้ายไป Simple App Hosting M-Growth (4 GB + managed DB)
 
 ### 3.2 การตั้งค่า Security Group (Firewall)
 เปิดพอร์ตดังนี้:
@@ -167,8 +172,11 @@ PIN_PEPPER=your_32_character_pin_pepper_secret
 
 รันคำสั่งสร้างและเปิดระบบทุกส่วนด้วย Docker Compose:
 ```bash
-# 1. บิลด์คอนเทนเนอร์และสตาร์ตเซอร์วิสทั้งหมดในพื้นหลัง
-docker compose -f docker-compose.aws.yml up -d --build
+# 0. ครั้งแรกเท่านั้น: login registry (token ที่มีสิทธิ์ read:packages)
+docker login ghcr.io -u <github-user>
+
+# 1. ดึง image จาก CI แล้วสตาร์ตทุกเซอร์วิส (ระบุ git SHA เพื่อ pin หรือ rollback ได้)
+scripts/aws/deploy.sh            # หรือ scripts/aws/deploy.sh <git-sha>
 
 # 2. ตรวจสอบสถานะคอนเทนเนอร์ทุกตัว
 docker compose -f docker-compose.aws.yml ps

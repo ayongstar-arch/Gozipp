@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Deploy GOZIPP on the 2 GB AWS Web Hosting (M-Growth) server using images built in CI.
+# Usage: scripts/aws/deploy.sh [image-tag]   (default: latest; use a git SHA to pin or roll back)
+# One-time: docker login ghcr.io -u <github-user>   (token with read:packages)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+COMPOSE="docker compose -f docker-compose.aws.yml"
+export GOZIPP_IMAGE_TAG="${1:-latest}"
+
+[ -f .env ] || { echo "Missing .env"; exit 1; }
+for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET WALLET_SECRET; do
+  grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env"; exit 1; }
+done
+swapon --show | grep -q . || echo "WARNING: no swap active; run setup-vps.sh first (2 GB swap recommended)"
+
+$COMPOSE pull gozipp-api gozipp-passenger gozipp-admin gozipp-driver
+$COMPOSE up -d --no-build --remove-orphans
+docker image prune -f >/dev/null
+
+echo "Deployed tag: ${GOZIPP_IMAGE_TAG}"
+$COMPOSE ps --format 'table {{.Name}}\t{{.Status}}'
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
