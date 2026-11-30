@@ -13,7 +13,9 @@ export function signTransaction(payload: object, secret: string): string {
  */
 export function verifyTransaction(payload: object, signature: string, secret: string): boolean {
   const expected = signTransaction(payload, secret);
-  if (!signature || signature.length !== expected.length) return false;
+  // Reject non-hex input up front so Buffer decoding can't produce mismatched lengths
+  // (which would make timingSafeEqual throw and surface as a 500).
+  if (!signature || !/^[0-9a-f]+$/i.test(signature) || signature.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
 }
 

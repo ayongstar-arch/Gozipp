@@ -52,8 +52,10 @@ export class RolesGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!requiredRoles) {
-      return true;
+    // Deny by default: a route protected by RolesGuard must declare @Roles(...).
+    // A missing declaration is treated as a configuration error, not as "allow everyone".
+    if (!requiredRoles || requiredRoles.length === 0) {
+      return false;
     }
     const { user } = context.switchToHttp().getRequest();
     
