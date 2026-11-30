@@ -8,6 +8,8 @@
     "build:tsc": "tsc -p tsconfig.json",
     "test:registration": "tsc -p tsconfig.json && node --test test/passenger-registration.test.cjs",
     "test:trip-lifecycle": "tsc -p tsconfig.json && node --test test/trip-lifecycle.test.cjs",
+    "test:service-zones": "tsc -p tsconfig.json && node --test test/service-zone.test.cjs",
+    "test:admin-ops": "tsc -p tsconfig.json && node --test test/world-class-admin.test.cjs",
     "start": "node dist/main.js"
   },
   "dependencies": {
