@@ -10,6 +10,7 @@
     "test:trip-lifecycle": "tsc -p tsconfig.json && node --test test/trip-lifecycle.test.cjs",
     "test:service-zones": "tsc -p tsconfig.json && node --test test/service-zone.test.cjs",
     "test:admin-ops": "tsc -p tsconfig.json && node --test test/world-class-admin.test.cjs",
+    "test:driver-rating": "tsc -p tsconfig.json && node --test test/driver-rating.test.cjs",
     "start": "node dist/main.js"
   },
   "dependencies": {
