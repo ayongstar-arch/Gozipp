@@ -14,8 +14,9 @@ Use this as the single source of truth when moving GOZIPP from local dev to stag
 | `DB_PASSWORD` | local password | staging password | prod password |  |
 | `DB_NAME` | local DB | staging DB | prod DB |  |
 | `REDIS_URL` | local Redis | staging Redis | prod Redis | Used for OTP/session state |
-| `JWT_SECRET` | dev secret | long random secret | long random secret | Never use placeholder |
-| `WALLET_SECRET` | dev secret | long random secret | long random secret | Keep separate from JWT |
+| `JWT_SECRET` | dev secret | long random secret | long random secret | Never use placeholder; min 64 chars (boot check) |
+| `WALLET_SECRET` | dev secret | long random secret | long random secret | Keep separate from JWT; missing = boot fails in production |
+| `PIN_PEPPER` | dev pepper | long random secret | long random secret | Min 32 chars; missing = boot fails in production |
 | `ALLOWED_ORIGINS` | localhost origins | staging frontend origins | prod frontend origins | Comma-separated |
 | `COOKIE_DOMAIN` | empty | staging domain | prod domain | Empty is fine for localhost |
 | `FRONTEND_URL` | localhost frontend | staging frontend | prod frontend | Used in redirects and links |
@@ -66,6 +67,8 @@ Use this as the single source of truth when moving GOZIPP from local dev to stag
 |---|---:|---:|---:|---|
 | `NEXT_PUBLIC_API_URL` | localhost API | Render API URL | prod API URL |  |
 | `NEXT_PUBLIC_SOCKET_URL` | localhost API | Render API URL | prod API URL |  |
+| `NEST_API_URL` | localhost Nest API | Render API URL | prod API URL | Server-side base URL for admin API routes; missing = localhost fallback |
+| `JWT_SECRET` | dev secret | same as backend | same as backend | Admin Next.js routes verify the same JWT signature |
 | `NEXT_PUBLIC_ALLOW_REGISTRATION_WITHOUT_OTP` | `false` | `false` | `false` | Keep off |
 | `ALLOW_TEST_OTP` | `true` only in dev | `false` | `false` | Keep off outside dev |
 
@@ -74,5 +77,7 @@ Use this as the single source of truth when moving GOZIPP from local dev to stag
 - Any variable named `ALLOW_*` should default to `false` outside local development.
 - Any credential placeholder must be replaced before staging.
 - If a variable is required by production boot checks, do not deploy without it.
+- Backend boot fails in production when `DB_*`, `REDIS_URL`, `JWT_SECRET`, `WALLET_SECRET`, `PIN_PEPPER` or `ALLOWED_ORIGINS` is missing; `JWT_SECRET` must be >= 64 chars and `PIN_PEPPER` >= 32 chars.
+- `NEST_API_URL` does not block API boot; if it is missing the web apps fall back to localhost and server-side calls will fail.
 - Phase 1 should never depend on mock OTP or registration bypass in staging or production.
 

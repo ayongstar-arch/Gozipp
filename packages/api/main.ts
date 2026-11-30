@@ -16,7 +16,7 @@ function validateProductionEnvironment() {
 
   const required = [
     'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME',
-    'REDIS_URL', 'JWT_SECRET', 'ALLOWED_ORIGINS',
+    'REDIS_URL', 'JWT_SECRET', 'WALLET_SECRET', 'PIN_PEPPER', 'ALLOWED_ORIGINS',
   ];
   // ThaiBulkSMS keys are only required when the deprecated ThaiBulkSMS OTP
   // fallback is enabled. Firebase Phone Auth is the MASTER provider.
