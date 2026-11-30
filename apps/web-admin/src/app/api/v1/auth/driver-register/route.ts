@@ -3,8 +3,9 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { normalizeThaiMobileNumber } from '@/lib/sms';
 import { issueTokens } from '@/lib/auth';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/auth';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev-only-change-this';
+
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const claims = jwt.verify(registrationToken, JWT_SECRET) as { phone?: string; role?: string; purpose?: string };
+      const claims = jwt.verify(registrationToken, getJwtSecret()) as { phone?: string; role?: string; purpose?: string };
       if (claims.phone !== normalized || claims.role !== 'DRIVER' || claims.purpose !== 'DRIVER_REGISTER') {
         return NextResponse.json(
           { success: false, error: 'โทเค็นยืนยันไม่ถูกต้อง' },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin, ADMIN_ROLES_READ } from '@/lib/adminGuard';
 import { supabaseAdmin } from '@/lib/supabase';
 
 export interface TopupTransaction {
@@ -149,6 +150,8 @@ let topupFeed: TopupTransaction[] = [
 ];
 
 export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req, ADMIN_ROLES_READ);
+  if (denied) return denied;
   try {
     const searchParams = req.nextUrl.searchParams;
     const query = searchParams.get('q')?.toLowerCase() || '';

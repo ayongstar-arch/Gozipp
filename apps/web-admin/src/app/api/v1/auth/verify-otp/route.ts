@@ -4,8 +4,9 @@ import { normalizeThaiMobileNumber } from '@/lib/sms';
 import { issueTokens } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/auth';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev-only-change-this';
+
 
 export async function POST(req: NextRequest) {
   try {
@@ -169,7 +170,7 @@ export async function POST(req: NextRequest) {
           isRegistered: false,
           registrationToken: jwt.sign(
             { phone: normalized, role: 'DRIVER', purpose: 'DRIVER_REGISTER' },
-            JWT_SECRET,
+            getJwtSecret(),
             { expiresIn: '10m' }
           )
         });

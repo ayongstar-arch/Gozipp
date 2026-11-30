@@ -634,10 +634,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         setIsLoading(true);
         try {
             const driverId = useAuthStore.getState().user?.id;
-            // Call the aggregate submit endpoint
+            const submitToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
+            // Call the aggregate submit endpoint (authenticated; server derives driverId from the token)
             await fetch(`${API_BASE_URL}/driver/onboarding/submit`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...(submitToken ? { Authorization: `Bearer ${submitToken}` } : {}) },
                 body: JSON.stringify({ driverId })
             });
             setRegStep(6);
@@ -774,7 +775,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         if (res.ok) profile = await res.json();
                     }
                     if (!profile && driverId) {
-                        const res = await fetch(`${API_BASE_URL}/api/v1/driver/onboarding/status?driverId=${driverId}`);
+                        const statusToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
+                        const res = await fetch(`${API_BASE_URL}/api/v1/driver/onboarding/status`, {
+                            headers: statusToken ? { Authorization: `Bearer ${statusToken}` } : {}
+                        });
                         if (res.ok) profile = await res.json();
                     }
                 } catch (apiErr) {

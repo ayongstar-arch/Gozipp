@@ -3,8 +3,9 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { hashRefreshToken } from '@/lib/auth';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/auth';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev-only-change-this';
+
 
 export async function POST(req: NextRequest) {
   try {
@@ -131,7 +132,7 @@ export async function POST(req: NextRequest) {
     // 6. Generate new Access Token
     const accessToken = jwt.sign(
       { sub: tokenRecord.user_id, role: tokenRecord.user_type },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '1h' }
     );
 

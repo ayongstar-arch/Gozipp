@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin, ADMIN_ROLES_READ, ADMIN_ROLES_WRITE } from '@/lib/adminGuard';
 import fs from 'fs';
 import path from 'path';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -123,6 +124,8 @@ function writeSharedConfig(promotions: PromotionRule[]) {
 }
 
 export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req, ADMIN_ROLES_READ);
+  if (denied) return denied;
   try {
     if (supabaseAdmin) {
       const { data, error } = await supabaseAdmin
@@ -168,6 +171,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req, ADMIN_ROLES_WRITE);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { promotions } = body || {};

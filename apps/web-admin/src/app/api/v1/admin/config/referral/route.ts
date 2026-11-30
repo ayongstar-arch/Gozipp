@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin, ADMIN_ROLES_READ, ADMIN_ROLES_WRITE } from '@/lib/adminGuard';
 import { supabaseAdmin } from '@/lib/supabase';
 
 // In-memory fallback if database table is not yet initialized
@@ -11,6 +12,8 @@ let cachedReferralConfig = {
 };
 
 export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req, ADMIN_ROLES_READ);
+  if (denied) return denied;
   try {
     if (supabaseAdmin) {
       const { data, error } = await supabaseAdmin
@@ -41,6 +44,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req, ADMIN_ROLES_WRITE);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { points, freeRides = 3, refereeBonus = 20, active = true } = body || {};

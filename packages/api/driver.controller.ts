@@ -73,41 +73,55 @@ export class DriverController {
   @Get('queue-status')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles('DRIVER')
-  async getQueueStatus(@Req() req: any, @Query('driverId') driverId?: string) {
-    const targetId = driverId || req.user?.sub;
-    return this.driverService.getQueueStatus(targetId);
+  async getQueueStatus(@Req() req: any) {
+    // Ignore any client-supplied driverId: a driver may only read their own queue status.
+    return this.driverService.getQueueStatus(req.user?.sub);
   }
 
   // --- ONBOARDING ENDPOINTS ---
+  // Authenticated drivers only. driverId is always taken from the verified token,
+  // never from the request body or query string (prevents IDOR).
 
   @Post('onboarding/profile')
-  async updateProfile(@Body() body: UpdateDriverProfileDto) {
-    return this.driverService.updateOnboardingProfile(body);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async updateProfile(@Req() req: any, @Body() body: UpdateDriverProfileDto) {
+    return this.driverService.updateOnboardingProfile({ ...body, driverId: req.user.sub });
   }
 
   @Post('onboarding/document')
-  async uploadDocument(@Body() body: UploadDriverDocumentDto) {
-    return this.driverService.uploadOnboardingDocument(body);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async uploadDocument(@Req() req: any, @Body() body: UploadDriverDocumentDto) {
+    return this.driverService.uploadOnboardingDocument({ ...body, driverId: req.user.sub });
   }
 
   @Post('onboarding/preferences')
-  async savePreferences(@Body() body: SaveDriverPreferencesDto) {
-    return this.driverService.saveOnboardingPreferences(body);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async savePreferences(@Req() req: any, @Body() body: SaveDriverPreferencesDto) {
+    return this.driverService.saveOnboardingPreferences({ ...body, driverId: req.user.sub });
   }
 
   @Post('onboarding/training')
-  async submitTraining(@Body() body: SubmitTrainingDto) {
-    return this.driverService.submitTraining(body);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async submitTraining(@Req() req: any, @Body() body: SubmitTrainingDto) {
+    return this.driverService.submitTraining({ ...body, driverId: req.user.sub });
   }
 
   @Post('onboarding/submit')
-  async submitOnboarding(@Body() body: { driverId: string }) {
-    return this.driverService.submitOnboarding(body.driverId);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async submitOnboarding(@Req() req: any) {
+    return this.driverService.submitOnboarding(req.user.sub);
   }
 
   @Get('onboarding/status')
-  async getStatus(@Query('driverId') driverId: string) {
-    return this.driverService.getOnboardingStatus(driverId);
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async getStatus(@Req() req: any) {
+    return this.driverService.getOnboardingStatus(req.user.sub);
   }
 
   // --- Dual Mobility Vehicle Management Endpoints (Gate 2.6) ---

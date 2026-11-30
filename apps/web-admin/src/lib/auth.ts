@@ -19,6 +19,14 @@ export interface DeviceMetadata {
   location?: string;
 }
 
+/** Returns the JWT secret or throws. Never fall back to a hard-coded value. */
+export function getJwtSecret(): string {
+  if (!JWT_SECRET) {
+    throw new Error('JWT_SECRET is not configured');
+  }
+  return JWT_SECRET;
+}
+
 export function hashRefreshToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
@@ -29,7 +37,7 @@ export async function issueTokens(
   deviceMeta: DeviceMetadata = {}
 ): Promise<{ accessToken: string; refreshToken: string }> {
   // 1. Generate Access Token
-  const accessToken = jwt.sign({ sub: userId, role }, JWT_SECRET || 'fallback-secret-for-dev-only-change-this', {
+  const accessToken = jwt.sign({ sub: userId, role }, getJwtSecret(), {
     expiresIn: '1h',
   });
 
