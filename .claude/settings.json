@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./node_modules/**)",
+      "Read(./**/node_modules/**)",
+      "Read(./**/.next/**)",
+      "Read(./**/.next_build/**)",
+      "Read(./**/.next_tmp/**)",
+      "Read(./**/.nxt/**)",
+      "Read(./**/dist/**)",
+      "Read(./backend_original_bak/**)",
+      "Read(./src_original_bak/**)",
+      "Read(./client_build/**)",
+      "Read(./.gemini/**)",
+      "Read(./**/*.tsbuildinfo)",
+      "Read(./package-lock.json)",
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./firebase-service-account.json)",
+      "Read(./**/firebase-service-account.json)"
+    ]
+  }
+}

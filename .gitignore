@@ -38,3 +38,21 @@ out
 # Firebase Service Account (NEVER commit to repo)
 firebase-service-account.json
 *-firebase-adminsdk-*.json
+
+# Local AI delegate outputs
+.ai-out/
+.ai-specs/
+
+# Next/Turbo build caches and TypeScript incremental state
+.nxt/
+.next_build/
+.next_tmp/
+*.tsbuildinfo
+
+# Local junk, backups and binaries (never committed)
+temp.*
+*_bak/
+*.zip
+*.exe
+__pycache__/
+.claude/settings.local.json
