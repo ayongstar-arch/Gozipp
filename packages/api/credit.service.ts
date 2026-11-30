@@ -25,7 +25,15 @@ export class CreditService {
     private configService: ConfigService
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
-    this.txSecret = this.configService.get<string>('WALLET_SECRET') || 'WINNO_TX_SECURE_2026';
+    const walletSecret = this.configService.get<string>('WALLET_SECRET');
+    if (!walletSecret) {
+      // Never sign wallet transactions with a value that is visible in the source code in production.
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('WALLET_SECRET is missing in environment variables!');
+      }
+      this.logger.warn('WALLET_SECRET is not set; using a development-only signing key. Do not use in production.');
+    }
+    this.txSecret = walletSecret || 'dev-only-wallet-secret-not-for-production';
     this.paymentWebhookSecret = this.configService.get<string>('PAYMENT_WEBHOOK_SECRET') || '';
     this.paymentProvider = (this.configService.get<string>('PAYMENT_PROVIDER') || 'PROMPTPAY').trim().toUpperCase();
   }
