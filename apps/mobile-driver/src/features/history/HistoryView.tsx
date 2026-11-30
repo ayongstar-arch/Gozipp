@@ -38,6 +38,12 @@ const STATUS_MAP: Record<string, { label: string; color: string }> = {
 
 type FilterTab = 'ALL' | 'COMPLETED' | 'CANCELLED';
 
+// Quick tags shown above the free-text note so rating takes one tap.
+const RATING_TAGS: Record<'DRIVER' | 'PASSENGER', string[]> = {
+  DRIVER: ['สุภาพ', 'มาตรงเวลา', 'จ่ายครบ', 'ดูแลดี'],
+  PASSENGER: ['ขับปลอดภัย', 'สุภาพ', 'ตรงเวลา', 'รถสะอาด'],
+};
+
 const HistoryView: React.FC = () => {
   const { token, user } = useAuthStore();
   const { setToastMessage } = useUIStore();
@@ -49,6 +55,7 @@ const HistoryView: React.FC = () => {
 
   // Rating state: { [tripId]: selectedStar }
   const [ratingMap, setRatingMap] = useState<Record<string, number>>({});
+  const [noteMap, setNoteMap] = useState<Record<string, string>>({});
   const [submittingRating, setSubmittingRating] = useState<Record<string, boolean>>({});
 
   // Determine if this is the Driver app context
@@ -88,30 +95,44 @@ const HistoryView: React.FC = () => {
     fetchTrips(next, filterTab);
   };
 
-  // Handle rating submission
+  // Handle rating submission. Drivers rate the passenger on a dedicated
+  // endpoint; passengers rate the driver on the passenger ride endpoint.
   const handleSubmitRating = async (tripId: string) => {
     const rating = ratingMap[tripId];
     if (!rating || !token) return;
 
+    const ratePath = isDriver
+      ? `/api/v1/driver/trips/${tripId}/rate`
+      : `/api/v1/passenger/ride/${tripId}/rate`;
+    const note = (noteMap[tripId] || '').trim();
+    const ratedField = isDriver ? 'driver_rating' : 'passenger_rating';
+
     setSubmittingRating((prev) => ({ ...prev, [tripId]: true }));
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/trips/${tripId}/rate`, {
+      const res = await fetch(`${API_BASE_URL}${ratePath}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ rating }),
+        body: JSON.stringify({ rating, ...(note ? { note } : {}) }),
       });
-      if (!res.ok) throw new Error('ส่งคะแนนไม่สำเร็จ');
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null);
+        throw new Error(payload?.message || 'ส่งคะแนนไม่สำเร็จ');
+      }
 
       // Update local trip data to show rating as submitted
       setTrips((prev) =>
         prev.map((t) =>
-          t.id === tripId ? { ...t, passenger_rating: rating } : t
+          t.id === tripId ? { ...t, [ratedField]: rating } : t
         )
       );
-      setToastMessage(`⭐ ให้คะแนน ${rating} ดาวสำเร็จแล้วครับ!`);
+      setToastMessage(
+        isDriver
+          ? `⭐ ให้คะแนนผู้โดยสาร ${rating} ดาวสำเร็จแล้วครับ!`
+          : `⭐ ให้คะแนนคนขับ ${rating} ดาวสำเร็จแล้วครับ!`
+      );
     } catch (err: any) {
       setToastMessage('❌ ' + (err.message || 'เกิดข้อผิดพลาด'));
     } finally {
@@ -192,7 +213,9 @@ const HistoryView: React.FC = () => {
             };
             const date = new Date(trip.requested_at);
             const selectedStar = ratingMap[trip.id] || 0;
-            const alreadyRated = Boolean(trip.passenger_rating);
+            const existingRating = (isDriver ? trip.driver_rating : trip.passenger_rating) || 0;
+            const alreadyRated = existingRating > 0;
+            const ratingTags = RATING_TAGS[isDriver ? 'DRIVER' : 'PASSENGER'];
             const isSubmitting = submittingRating[trip.id] || false;
 
             return (
@@ -253,32 +276,43 @@ const HistoryView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* ⭐ Rating Section — Only for completed trips that haven't been rated yet */}
-                {trip.status === 'COMPLETED' && !isDriver && (
+                {/* ⭐ Rating Section — both sides rate after a completed trip */}
+                {trip.status === 'COMPLETED' && (
                   <div className="mt-4 pt-4 border-t border-slate-50">
                     {alreadyRated ? (
                       <div className="flex items-center justify-center gap-1">
                         {[1, 2, 3, 4, 5].map((star) => (
                           <span
                             key={star}
-                            className={`text-xl ${star <= (trip.passenger_rating || 0) ? 'text-amber-400' : 'text-slate-200'}`}
+                            aria-hidden="true"
+                            className={`text-xl ${star <= existingRating ? 'text-amber-400' : 'text-slate-200'}`}
                           >
                             ★
                           </span>
                         ))}
-                        <span className="text-[10px] text-slate-400 ml-2">ให้คะแนนแล้ว</span>
+                        <span className="text-[10px] text-slate-400 ml-2">
+                          {isDriver ? 'ให้คะแนนผู้โดยสารแล้ว' : 'ให้คะแนนคนขับแล้ว'}
+                        </span>
                       </div>
                     ) : (
                       <div>
                         <p className="text-[10px] text-slate-400 text-center mb-2 font-bold uppercase tracking-wider">
-                          ให้คะแนนการเดินทางครั้งนี้
+                          {isDriver ? 'ให้คะแนนผู้โดยสารครั้งนี้' : 'ให้คะแนนการเดินทางครั้งนี้'}
                         </p>
-                        <div className="flex items-center justify-center gap-2 mb-3">
+                        <div
+                          role="radiogroup"
+                          aria-label={isDriver ? 'ให้คะแนนผู้โดยสาร 1 ถึง 5 ดาว' : 'ให้คะแนนคนขับ 1 ถึง 5 ดาว'}
+                          className="flex items-center justify-center gap-2 mb-3"
+                        >
                           {[1, 2, 3, 4, 5].map((star) => (
                             <button
                               key={star}
+                              type="button"
+                              role="radio"
+                              aria-checked={selectedStar === star}
+                              aria-label={`${star} ดาว`}
                               onClick={() => setRatingMap((prev) => ({ ...prev, [trip.id]: star }))}
-                              className={`text-3xl transition-all hover:scale-125 active:scale-95 ${
+                              className={`text-3xl leading-none transition-all hover:scale-125 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-full ${
                                 star <= selectedStar ? 'text-amber-400' : 'text-slate-200'
                               }`}
                             >
@@ -286,14 +320,61 @@ const HistoryView: React.FC = () => {
                             </button>
                           ))}
                         </div>
+
                         {selectedStar > 0 && (
-                          <button
-                            onClick={() => handleSubmitRating(trip.id)}
-                            disabled={isSubmitting}
-                            className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 text-white rounded-2xl text-xs font-black transition-all disabled:opacity-50 shadow-lg shadow-emerald-100"
-                          >
-                            {isSubmitting ? 'กำลังส่ง...' : `ยืนยัน ${selectedStar} ดาว ⭐`}
-                          </button>
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap justify-center gap-1.5">
+                              {ratingTags.map((tag) => {
+                                const active = (noteMap[trip.id] || '').includes(tag);
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      setNoteMap((prev) => {
+                                        const current = prev[trip.id] || '';
+                                        const next = active
+                                          ? current.replace(tag, '').replace(/\s+/g, ' ').trim()
+                                          : `${current} ${tag}`.trim();
+                                        return { ...prev, [trip.id]: next.slice(0, 120) };
+                                      })
+                                    }
+                                    className={`px-3 py-1.5 rounded-full text-[10px] font-bold border transition-colors ${
+                                      active
+                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                                        : 'bg-white border-slate-200 text-slate-500 hover:border-emerald-300'
+                                    }`}
+                                  >
+                                    {tag}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <input
+                              type="text"
+                              value={noteMap[trip.id] || ''}
+                              onChange={(e) =>
+                                setNoteMap((prev) => ({ ...prev, [trip.id]: e.target.value.slice(0, 120) }))
+                              }
+                              maxLength={120}
+                              aria-label="หมายเหตุเพิ่มเติม (ไม่บังคับ)"
+                              placeholder={isDriver ? 'หมายเหตุถึงผู้โดยสาร (ไม่บังคับ)' : 'หมายเหตุถึงคนขับ (ไม่บังคับ)'}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSubmitRating(trip.id)}
+                              disabled={isSubmitting}
+                              className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 text-white rounded-2xl text-xs font-black transition-all disabled:opacity-50 shadow-lg shadow-emerald-100"
+                            >
+                              {isSubmitting
+                                ? 'กำลังส่ง...'
+                                : isDriver
+                                  ? `ยืนยัน ${selectedStar} ดาว ให้ผู้โดยสาร ⭐`
+                                  : `ยืนยัน ${selectedStar} ดาว ⭐`}
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}

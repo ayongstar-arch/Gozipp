@@ -35,6 +35,29 @@ const HistoryView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [ratingMap, setRatingMap] = useState<Record<string, number>>({});
+  const [submitting, setSubmitting] = useState<Record<string, boolean>>({});
+
+  const handleRate = async (tripId: string, rating: number) => {
+    setRatingMap(prev => ({ ...prev, [tripId]: rating }));
+    setSubmitting(prev => ({ ...prev, [tripId]: true }));
+    try {
+      await apiFetch(`/api/v1/passenger/ride/${tripId}/rate`, {
+        method: 'POST',
+        body: JSON.stringify({ rating }),
+      });
+      setTrips(prev => prev.map(t => t.id === tripId ? { ...t, passenger_rating: rating } : t));
+    } catch {
+      // Roll back the optimistic selection so the user can retry.
+      setRatingMap(prev => {
+        const next = { ...prev };
+        delete next[tripId];
+        return next;
+      });
+    } finally {
+      setSubmitting(prev => ({ ...prev, [tripId]: false }));
+    }
+  };
 
   const fetchTrips = async (pageNum: number) => {
     setIsLoading(true);
@@ -130,12 +153,28 @@ const HistoryView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Rating prompt */}
+                {/* Rating prompt — submits to the passenger ride rating endpoint */}
                 {trip.status === 'COMPLETED' && !trip.passenger_rating && (
-                  <div className="mt-3 flex gap-1 justify-center">
-                    {[1, 2, 3, 4, 5].map(star => (
-                      <button key={star} className="text-2xl opacity-30 hover:opacity-100 transition-opacity">⭐</button>
-                    ))}
+                  <div className="mt-3" role="radiogroup" aria-label="ให้คะแนนคนขับ 1 ถึง 5 ดาว">
+                    <p className="text-[10px] text-slate-400 text-center mb-1 font-bold">ให้คะแนนคนขับ</p>
+                    <div className="flex gap-1 justify-center">
+                      {[1, 2, 3, 4, 5].map(star => (
+                        <button
+                          key={star}
+                          type="button"
+                          role="radio"
+                          aria-checked={(ratingMap[trip.id] || 0) === star}
+                          aria-label={`${star} ดาว`}
+                          disabled={Boolean(submitting[trip.id])}
+                          onClick={() => handleRate(trip.id, star)}
+                          className={`text-2xl transition-all hover:scale-110 disabled:opacity-40 ${
+                            star <= (ratingMap[trip.id] || 0) ? 'opacity-100' : 'opacity-30'
+                          }`}
+                        >
+                          ⭐
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

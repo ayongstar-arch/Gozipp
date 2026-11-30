@@ -591,3 +591,20 @@ export class TaxiOfferActionDto {
   @IsOptional()
   reason?: string;
 }
+
+/**
+ * Driver -> passenger rating submitted after a completed trip.
+ * Stored on the trip as `driver_rating` (distinct from `passenger_rating`,
+ * which is the passenger's rating of the driver).
+ */
+export class RatePassengerDto {
+  @IsNumber()
+  @Min(1)
+  @Max(5)
+  rating: number;
+
+  @IsString()
+  @IsOptional()
+  @Length(0, 500)
+  note?: string;
+}

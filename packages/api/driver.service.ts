@@ -643,6 +643,42 @@ export class DriverService implements OnModuleInit {
     return { success: true };
   }
 
+  /**
+   * Driver -> passenger rating for a completed trip.
+   * Kept separate from the passenger's rating of the driver so both sides of
+   * the marketplace build independent reputation scores.
+   */
+  async ratePassenger(tripId: string, driverId: string, rating: number, note?: string) {
+    const stars = Number(rating);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      throw new BadRequestException('คะแนนต้องเป็นจำนวนเต็ม 1-5 ดาว');
+    }
+
+    const trip = await this.tripRepo.findOne({ where: { id: tripId, driver_id: driverId } });
+    if (!trip) {
+      throw new NotFoundException('ไม่พบเที่ยวนี้สำหรับคนขับคนนี้');
+    }
+    if (trip.status !== 'COMPLETED') {
+      throw new BadRequestException('ให้คะแนนผู้โดยสารได้หลังจบเที่ยวแล้วเท่านั้น');
+    }
+    if (trip.driver_rating) {
+      throw new ConflictException('ให้คะแนนผู้โดยสารเที่ยวนี้แล้ว');
+    }
+
+    const trimmedNote = typeof note === 'string' ? note.trim().slice(0, 500) : '';
+    await this.tripRepo.update(tripId, {
+      driver_rating: stars,
+      driver_note: trimmedNote || null,
+    });
+
+    return {
+      success: true,
+      tripId,
+      rating: stars,
+      message: 'ขอบคุณสำหรับคะแนนผู้โดยสาร',
+    };
+  }
+
   async getProfile(driverId: string) {
     const driver = await this.driverRepo.findOne({ where: { id: driverId } });
     if (!driver) throw new NotFoundException('Driver not found');

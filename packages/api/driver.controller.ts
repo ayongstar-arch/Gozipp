@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Patch, Body, Param, Query, Req, UseGuards, GoneException, Optional } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Param, Query, Req, UseGuards, GoneException, Optional, HttpCode, HttpStatus } from '@nestjs/common';
 import { DriverService } from './driver.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import {
@@ -15,6 +15,7 @@ import {
   ToggleServiceDto,
   SelectActiveVehicleDto,
   DriverArrivalDto,
+  RatePassengerDto,
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
@@ -68,6 +69,19 @@ export class DriverController {
   @Roles('DRIVER')
   async goOnline(@Body() body: DriverOnlineDto) {
     return this.driverService.goOnline(body);
+  }
+
+  /** POST /api/v1/driver/trips/:tripId/rate — driver rates the passenger after completion. */
+  @Post('trips/:tripId/rate')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  @HttpCode(HttpStatus.OK)
+  async ratePassenger(
+    @Param('tripId') tripId: string,
+    @Body() body: RatePassengerDto,
+    @Req() req: any,
+  ) {
+    return this.driverService.ratePassenger(tripId, req.user.sub, body.rating, body.note);
   }
 
   @Get('queue-status')

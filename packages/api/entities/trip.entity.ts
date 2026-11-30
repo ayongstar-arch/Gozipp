@@ -140,4 +140,7 @@ export class TripEntity {
 
   @Column({ nullable: true })
   driver_rating: number;
+
+  @Column({ nullable: true, type: 'text' })
+  driver_note: string;
 }
