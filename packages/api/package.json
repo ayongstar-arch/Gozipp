@@ -13,7 +13,7 @@
     "test:driver-rating": "tsc -p tsconfig.json && node --test test/driver-rating.test.cjs",
     "test:off-route": "tsc -p tsconfig.json && node --test test/off-route.test.cjs",
     "start": "node dist/main.js",
-    "test:otp": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/firebase-verify.test.cjs test/otp-guard.test.cjs test/consent-driver-gating.test.cjs test/otp-delivery.test.cjs test/account-recovery.test.cjs test/p0-fixes.test.cjs"
+    "test:otp": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/firebase-verify.test.cjs test/otp-guard.test.cjs test/consent-driver-gating.test.cjs test/otp-delivery.test.cjs test/account-recovery.test.cjs test/p0-fixes.test.cjs test/scheduled-ride.test.cjs"
   },
   "dependencies": {
     "@aws-sdk/s3-request-presigner": "^3.1179.0",

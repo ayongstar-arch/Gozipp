@@ -569,9 +569,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             formData.append('type', type);
             formData.append('driverId', useAuthStore.getState().user?.id || 'temp');
 
+            const uploadToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
             const res = await fetch(`${API_BASE_URL}/api/v1/upload/onboarding`, {
                 method: 'POST',
                 credentials: 'include',
+                headers: uploadToken ? { Authorization: `Bearer ${uploadToken}` } : undefined,
                 body: formData
             });
 

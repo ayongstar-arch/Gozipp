@@ -44,6 +44,7 @@ export class UploadController {
     }
 
     @Post('onboarding')
+    @UseGuards(AuthGuard) // KYC/vehicle documents: only a signed-in user may upload (was open to anyone)
     @Throttle({ default: { limit: 10, ttl: 60000 } })
     @UseInterceptors(FileInterceptor('file', {
         storage: memoryStorage(),

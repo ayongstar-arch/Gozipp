@@ -64,6 +64,7 @@ import { SupportGovernanceService } from './support-governance.service';
 import { RouteDeviationService } from './route-deviation.service';
 import { ConsentAdminController } from './common/consent.controller';
 import { OtpMetricsController } from './common/otp-metrics';
+import { ScheduledRideWorker } from './scheduled-ride.worker';
 
 @Global()
 @Module({
@@ -175,6 +176,7 @@ import { OtpMetricsController } from './common/otp-metrics';
     UploadController // NEW
   ],
   providers: [
+    ScheduledRideWorker,
     AppGateway,
     FairQueueService,
     SmsService,
