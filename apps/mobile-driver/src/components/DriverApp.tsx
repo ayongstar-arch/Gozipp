@@ -18,6 +18,7 @@ import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSm
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import VehicleManager from './VehicleManager';
 import TripSummaryModal, { CompletedTrip } from './TripSummaryModal';
+import { useDriverWellbeing } from '../hooks/useDriverWellbeing';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -164,6 +165,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [currentTripId, setCurrentTripId] = useState<string>('');
 
     const isOnline = driverData?.status !== undefined;
+    // Keeps the screen awake while online and reminds the driver to rest after long shifts.
+    const wellbeing = useDriverWellbeing(isOnline);
     const isBusy = driverData?.status === 'MATCHED' || driverData?.status === 'EN_ROUTE';
 
     // Poll real queue status periodically when online
@@ -2615,6 +2618,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
 <VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
 <TripSummaryModal trip={completedTrip} onClose={() => setCompletedTrip(null)} />
+{wellbeing.restReminder && (
+    <div role="alert" className="fixed left-1/2 top-4 z-50 w-[92%] max-w-md -translate-x-1/2 rounded-2xl border border-amber-400/40 bg-slate-900/95 p-4 text-white shadow-xl">
+        <div className="text-sm font-bold text-amber-300">☕ ถึงเวลาพัก</div>
+        <div className="mt-1 text-sm">{wellbeing.restReminder}</div>
+        <button onClick={wellbeing.dismiss} className="mt-3 w-full rounded-xl bg-slate-800 py-2 text-sm font-semibold">รับทราบ</button>
+    </div>
+)}
             </div>
         );
     }
@@ -2838,6 +2848,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
 <VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
 <TripSummaryModal trip={completedTrip} onClose={() => setCompletedTrip(null)} />
+{wellbeing.restReminder && (
+    <div role="alert" className="fixed left-1/2 top-4 z-50 w-[92%] max-w-md -translate-x-1/2 rounded-2xl border border-amber-400/40 bg-slate-900/95 p-4 text-white shadow-xl">
+        <div className="text-sm font-bold text-amber-300">☕ ถึงเวลาพัก</div>
+        <div className="mt-1 text-sm">{wellbeing.restReminder}</div>
+        <button onClick={wellbeing.dismiss} className="mt-3 w-full rounded-xl bg-slate-800 py-2 text-sm font-semibold">รับทราบ</button>
+    </div>
+)}
         </div>
     );
 };
