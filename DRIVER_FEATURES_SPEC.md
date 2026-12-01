@@ -10,7 +10,7 @@ MyWin (Gozipp) Driver 2.0 ไม่ใช่แอป Ride-Hailing ทั่ว�
 
 1. **Gozipp ไม่เคยรับเงินค่าโดยสารของผู้โดยสาร** (Gozipp NEVER receives passenger fare)
 2. **ผู้โดยสารจ่ายเงินให้คนขับโดยตรง** (เงินสด, PromptPay ส่วนตัว หรือช่องทางอื่นตามตกลง)
-3. **Gozipp ไม่เคยคำนวณค่าโดยสาร** (No Fare Calculation in Driver App)
+3. **Gozipp ไม่เก็บและไม่หักค่าโดยสาร** (ราคาบนการ์ดงานเป็นราคาประเมินเพื่อช่วยตัดสินใจรับงานเท่านั้น)
 4. **ไม่มี Wallet / ไม่มีระบบถอนเงินฝั่งคนขับ** (No Driver Wallet / No Driver Settlement)
 5. **ไม่มีค่าคอมมิชชัน / ไม่มีส่วนแบ่งรายได้** (No Commission / No Revenue Sharing)
 6. **ไม่มี Payment Gateway ฝั่งคนขับ**
@@ -61,7 +61,7 @@ Splash Screen ──> Login (PIN / OTP) ──> Approval Verification ──> Da
 
 ---
 
-## 📊 Driver Dashboard 2.0 (No Fare / Earnings)
+## 📊 Driver Dashboard 2.0 (No Earnings)
 
 แสดงผลข้อมูลสำคัญสำหรับการกดใช้งานกลางแจ้งและปุ่มกดขนาดใหญ่สำหรับมือเดียว (Outdoor One-hand UX):
 - **สถานะการทำงาน:** Large Online / Offline Toggle Button
@@ -69,7 +69,8 @@ Splash Screen ──> Login (PIN / OTP) ──> Approval Verification ──> Da
 - **สถิติมนุษย์:** Today's Trip Count, Online Duration, Driver Rating, Acceptance Rate, Cancellation Rate
 - **เมนูด่วน:** Quick Referral QR Button (แตะเดียวเปิด QR เต็มจอ), SOS Emergency Button, Notifications
 - **Community Points:** ยอดแต้มชุมชนสะสม (ไม่ใช่ตัวเงิน ใช้แลกเสื้อวิน หมวกกันน็อก ฯลฯ)
-- 🚫 **ไม่มีข้อมูลรายได้ (Earnings) หรือตัวเลขเงินปรากฏอยู่บน Dashboard**
+- 🚫 **ไม่แสดงยอดรายได้ (Earnings) ทั้งบน Dashboard ประวัติงาน และหน้าจบงาน**
+- ✅ **การ์ดงานแสดงราคาประเมิน** เพื่อช่วยคนขับตัดสินใจรับงาน
 
 ---
 

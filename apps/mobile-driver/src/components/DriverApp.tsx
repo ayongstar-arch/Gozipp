@@ -2761,8 +2761,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 className="mt-8 grid grid-cols-2 gap-4 w-full text-center cursor-pointer group"
             >
                 <div className="bg-slate-900/50 hover:bg-slate-900 p-4 rounded-2xl border border-slate-800 transition-colors">
-                    <div className="font-bold text-2xl text-emerald-400">฿{Number(driverData?.earnings || 0).toLocaleString()}</div>
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-1">รายได้สะสม (100%)</div>
+                    {/* No earnings on the driver screen (product rule); show trips instead. */}
+                    <div className="font-bold text-2xl text-emerald-400">{Number(driverData?.totalTrips ?? 0).toLocaleString()}</div>
+                    <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-1">เที่ยวงานสะสม</div>
                 </div>
                 <div className="bg-slate-900/50 hover:bg-slate-900 p-4 rounded-2xl border border-slate-800 transition-colors">
                     <div className="font-bold text-2xl text-slate-300 flex items-center justify-center gap-1">
@@ -2784,12 +2785,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     <div className="flex-1 overflow-y-auto p-6 space-y-6">
                         {/* Real Earnings Card */}
                         <div className="bg-slate-900 p-6 rounded-3xl border border-slate-800">
-                            <div className="text-xs text-slate-400 uppercase font-bold tracking-wider mb-2">รายได้รวมสะสม (ไม่มีหักค่า GP)</div>
+                            <div className="text-xs text-slate-400 uppercase font-bold tracking-wider mb-2">เที่ยวงานสะสมทั้งหมด</div>
                             <div className="text-4xl font-black text-emerald-400 mb-2">
-                                ฿{Number(driverData?.earnings || 0).toLocaleString()}
-                            </div>
-                            <div className="text-xs text-slate-400">
-                                วิ่งสะสมทั้งหมด <span className="text-white font-bold">{driverData?.totalTrips ?? 0}</span> เที่ยวงาน
+                                {Number(driverData?.totalTrips ?? 0).toLocaleString()} เที่ยว
                             </div>
                         </div>
 
@@ -2833,7 +2831,6 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                             </div>
                                         </div>
                                         <div className="text-right">
-                                            <div className="text-emerald-400 font-bold">+{job.fare} ฿</div>
                                             <div className="text-[9px] text-emerald-500/80 font-bold uppercase">{job.status}</div>
                                         </div>
                                     </div>
