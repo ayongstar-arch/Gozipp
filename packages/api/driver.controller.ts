@@ -1,7 +1,5 @@
 import { Controller, Post, Get, Patch, Body, Param, Query, Req, UseGuards, GoneException, Optional, HttpCode, HttpStatus, ForbiddenException } from '@nestjs/common';
 import { DriverService } from './driver.service';
-import { DataSource } from 'typeorm';
-import { SupportGovernanceService } from './support-governance.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import {
   DriverLoginDto,
@@ -41,10 +39,6 @@ export class DriverController {
     private readonly driverService: DriverService,
     @Optional()
     private readonly taxiMatchingService?: TaxiMatchingService,
-    @Optional()
-    private readonly dataSource?: DataSource,
-    @Optional()
-    private readonly supportService?: SupportGovernanceService,
   ) {}
 
   @Post('login')
@@ -103,37 +97,6 @@ export class DriverController {
     @Req() req: any,
   ) {
     return this.driverService.ratePassenger(tripId, req.user.sub, body.rating, body.note);
-  }
-
-  /**
-   * Driver reports that the passenger did not pay the cash fare. Opens a HIGH priority
-   * UNPAID_FARE ticket for the CS team. Only for the driver's own completed trip, once per trip.
-   */
-  @Post('trips/:tripId/report-unpaid')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles('DRIVER')
-  @HttpCode(HttpStatus.OK)
-  async reportUnpaidFare(@Param('tripId') tripId: string, @Body() body: { note?: string }, @Req() req: any) {
-    if (!this.dataSource || !this.supportService) throw new ForbiddenException('Support service unavailable');
-    const rows = await this.dataSource.query(
-      `SELECT id, driver_id, passenger_id, fare, status FROM trips WHERE id = $1 LIMIT 1`, [tripId]);
-    const trip = rows?.[0];
-    if (!trip || trip.driver_id !== req.user.sub) throw new ForbiddenException('ไม่พบทริปนี้ในงานของคุณ');
-    if (trip.status !== 'COMPLETED') throw new ForbiddenException('แจ้งได้เฉพาะทริปที่จบงานแล้ว');
-    const dup = await this.dataSource.query(
-      `SELECT ticket_no FROM support_tickets WHERE trip_id = $1 AND category = 'UNPAID_FARE' LIMIT 1`, [tripId]).catch(() => []);
-    if (dup?.length) return { success: true, alreadyReported: true, ticketNo: dup[0].ticket_no };
-    const note = String(body?.note || '').trim().slice(0, 500);
-    const ticket: any = await this.supportService.createTicket({
-      reporterId: req.user.sub,
-      reporterRole: 'DRIVER',
-      tripId,
-      category: 'UNPAID_FARE',
-      priority: 'HIGH',
-      subject: 'ผู้โดยสารไม่ชำระค่าโดยสารเงินสด',
-      description: `ค่าโดยสารที่ต้องเก็บ ${Number(trip.fare) || 0} บาท · ผู้โดยสาร ${trip.passenger_id}${note ? ` · หมายเหตุคนขับ: ${note}` : ''}`,
-    });
-    return { success: true, ticketNo: ticket?.ticketNo || ticket?.ticket_no };
   }
 
   @Get('queue-status')

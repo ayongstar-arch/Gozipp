@@ -1183,10 +1183,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     const handleCompleteJob = () => {
         if (activeTripId) socket.emit('TRIP_COMPLETE', { tripId: activeTripId });
-        // Show the cash-collection / unpaid report / rating screen for this trip.
+        // Show the passenger rating screen for this trip (no money on the driver screen, GP 0%).
         const doneId = activeJob?.tripId || activeTripId;
         if (doneId) {
-            setCompletedTrip({ tripId: doneId, fare: Number(activeJob?.fare || 0), passengerName: activeJob?.passengerName, serviceType: activeJob?.serviceType });
+            setCompletedTrip({ tripId: doneId, passengerName: activeJob?.passengerName });
         }
         setMatchedRider(undefined);
         setActiveJob(null);
