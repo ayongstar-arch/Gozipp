@@ -12,7 +12,8 @@
     "test:admin-ops": "tsc -p tsconfig.json && node --test test/world-class-admin.test.cjs",
     "test:driver-rating": "tsc -p tsconfig.json && node --test test/driver-rating.test.cjs",
     "test:off-route": "tsc -p tsconfig.json && node --test test/off-route.test.cjs",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "test:otp": "tsc -p tsconfig.json && node --test test/firebase-verify.test.cjs"
   },
   "dependencies": {
     "@aws-sdk/s3-request-presigner": "^3.1179.0",

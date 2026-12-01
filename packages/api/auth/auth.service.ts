@@ -481,6 +481,11 @@ export class AuthService {
         referralCode?: string,
     ) {
         const decoded = await this.firebaseService.verifyIdToken(idToken);
+        // The verified phone number from Firebase is the only proof of phone ownership.
+        // Never fall back to the number the client sent (dev TEST_ID_TOKEN excepted).
+        if (!decoded.phone_number && idToken !== 'TEST_ID_TOKEN') {
+            throw new UnauthorizedException('การยืนยันตัวตนล้มเหลว: ไม่พบเบอร์โทรศัพท์ที่ยืนยันแล้ว');
+        }
         const localPhone = this.firebaseService.toLocalPhone(phoneNumber, decoded.phone_number);
         const normalized = normalizeThaiMobileNumber(localPhone);
         if (!normalized) throw new BadRequestException('กรุณากรอกเบอร์โทรศัพท์มือถือไทยให้ถูกต้อง');

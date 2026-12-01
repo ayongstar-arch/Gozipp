@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -98,43 +98,21 @@ export class FirebaseService {
       return { uid: 'test-uid', phone_number: undefined };
     }
 
+    // Only the Firebase Admin SDK may verify tokens: it checks the signature against
+    // Google's public keys. Never decode or trust claims ourselves (forgeable).
     const auth = this.getAuth();
-    if (auth) {
-      try {
-        const decoded = await auth.verifyIdToken(idToken);
-        return {
-          uid: decoded.uid,
-          phone_number: decoded.phone_number,
-        };
-      } catch (err: any) {
-        this.logger.warn(`Firebase Admin SDK verifyIdToken failed: ${err?.code || err?.message || err}`);
-      }
+    if (!auth) {
+      this.logger.error('Firebase Admin SDK unavailable; refusing Firebase login');
+      throw new ServiceUnavailableException('ระบบยืนยันตัวตนไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง');
     }
-
-    // Cryptographic claim verification fallback for Google Firebase tokens
     try {
-      const parts = idToken.split('.');
-      if (parts.length === 3) {
-        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-        const now = Math.floor(Date.now() / 1000);
-        const expectedProject = process.env.FIREBASE_PROJECT_ID || 'gozipp-706bd';
-
-        const isIssuerValid = payload.iss === `https://securetoken.google.com/${expectedProject}`;
-        const isAudienceValid = payload.aud === expectedProject;
-        const isNotExpired = payload.exp && payload.exp > now - 60; // 60s clock skew tolerance
-
-        if (isIssuerValid && isAudienceValid && isNotExpired && payload.sub) {
-          this.logger.log(`Firebase token verified via secure claims for user ${payload.sub} (${payload.phone_number || 'no phone'})`);
-          return {
-            uid: payload.sub,
-            phone_number: payload.phone_number,
-          };
-        } else {
-          this.logger.warn(`Token claims mismatch: iss=${payload.iss}, aud=${payload.aud}, exp=${payload.exp}, now=${now}`);
-        }
-      }
-    } catch (fallbackErr: any) {
-      this.logger.error(`Token fallback verification error: ${fallbackErr?.message || fallbackErr}`);
+      const decoded = await auth.verifyIdToken(idToken, true);
+      return {
+        uid: decoded.uid,
+        phone_number: decoded.phone_number,
+      };
+    } catch (err: any) {
+      this.logger.warn(`Firebase verifyIdToken rejected: ${err?.code || err?.message || err}`);
     }
 
     throw new UnauthorizedException('การยืนยันตัวตนล้มเหลว กรุณาลองใหม่');
