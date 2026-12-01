@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, InternalServerErrorException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, InternalServerErrorException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { CreateTopupIntentDto } from './dtos';
 import { PromotionService } from './promotion.service';
 import { signTransaction, verifyTransaction } from './common/utils/crypto';
+import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
 
 const TABLE_WALLET = 'wallet';
 const TABLE_WALLET_TXN = 'wallet_transactions';
@@ -197,6 +198,22 @@ export class CreditService {
       ]
     );
 
+    // Omise PromptPay: create a real charge; points are credited only by the webhook / status check.
+    let omise: { chargeId: string; qrImageUrl: string | null; expiresAt: string | null } | null = null;
+    if (omiseEnabled() && paymentMethod === 'PROMPTPAY') {
+      try {
+        omise = await createPromptPayCharge({ amountBaht: amount, paymentRef, passengerId });
+        await this.dataSource.query(
+          `UPDATE ${TABLE_PAYMENT_TXN} SET provider_name = 'OMISE', provider_payload = $2, updated_at = NOW() WHERE payment_ref = $1`,
+          [paymentRef, JSON.stringify({ chargeId: omise.chargeId })],
+        );
+      } catch (err: any) {
+        this.logger.error(`Omise charge creation failed for ${paymentRef}: ${err?.message || err}`);
+        await this.markPaymentFailed(paymentRef, 'omise_create_failed');
+        throw new ServiceUnavailableException('ระบบชำระเงินขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง');
+      }
+    }
+
     return {
       success: true,
       status: 'PENDING',
@@ -204,6 +221,7 @@ export class CreditService {
       paymentMethod,
       amount,
       bonusPoints: bonus,
+      omise,
       balance: await this.getBalance(passengerId),
       providerReady: this.isPaymentProviderReady(),
       providerConfiguredName: this.paymentProvider,
@@ -318,72 +336,129 @@ export class CreditService {
     }
   }
 
+  /**
+   * Passenger "I have paid" / status refresh. It NEVER credits points on the passenger's word.
+   * With Omise it asks Omise for the charge status and settles only a successful charge;
+   * otherwise the top-up stays PENDING until finance approves it in the admin console.
+   */
   async confirmTopup(passengerId: string, paymentRef: string) {
+    if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงการชำระเงิน');
+    const rows = await this.dataSource.query(
+      `SELECT payment_ref, status, provider_name, provider_payload FROM ${TABLE_PAYMENT_TXN}
+        WHERE payment_ref = $1 AND passenger_id = $2 LIMIT 1`,
+      [paymentRef, passengerId],
+    );
+    if (!rows.length) throw new BadRequestException('ไม่พบรหัสอ้างอิงการชำระเงินนี้');
+    const row = rows[0];
+
+    if (row.status === 'PENDING' && row.provider_name === 'OMISE' && omiseEnabled()) {
+      const chargeId = this.omiseChargeIdOf(row);
+      if (chargeId) {
+        try {
+          const charge = await retrieveCharge(chargeId);
+          if (charge.status === 'successful' && charge.paid) {
+            await this.settleOmiseCharge(charge);
+          } else if (charge.status === 'failed' || charge.status === 'expired') {
+            await this.markPaymentFailed(paymentRef, charge.status);
+          }
+        } catch (err: any) {
+          this.logger.warn(`Omise status check failed for ${paymentRef}: ${err?.message || err}`);
+        }
+      }
+    }
+
+    const fresh = await this.getTopupStatus(passengerId, paymentRef);
+    if (fresh?.status !== 'CONFIRMED' && fresh?.status !== 'FAILED') {
+      return { ...fresh, message: 'ยังไม่ได้รับการยืนยันการชำระเงิน ระบบจะเติมแต้มให้อัตโนมัติเมื่อธนาคารยืนยัน' };
+    }
+    return fresh;
+  }
+
+  private omiseChargeIdOf(row: any): string | null {
+    try {
+      const p = typeof row.provider_payload === 'string' ? JSON.parse(row.provider_payload) : row.provider_payload;
+      return p?.chargeId || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async markPaymentFailed(paymentRef: string, reason: string) {
+    await this.dataSource.query(
+      `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'FAILED', updated_at = NOW() WHERE payment_ref = $1 AND status = 'PENDING'`,
+      [paymentRef],
+    );
+    this.logger.warn(`Top-up ${paymentRef} marked FAILED (${reason})`);
+  }
+
+  /** Credits the wallet for a successful Omise charge. Idempotent and amount-checked. */
+  async settleOmiseCharge(charge: OmiseCharge) {
+    const paymentRef = charge.metadata?.payment_ref;
+    if (!paymentRef) throw new BadRequestException('Omise charge has no payment_ref');
+    if (!(charge.status === 'successful' && charge.paid) || (charge.currency || '').toLowerCase() !== 'thb') {
+      throw new BadRequestException('Omise charge is not a successful THB payment');
+    }
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
-
     try {
-      const paymentRows = await queryRunner.query(
-        `SELECT * FROM ${TABLE_PAYMENT_TXN} WHERE payment_ref = $1 AND passenger_id = $2 FOR UPDATE`,
-        [paymentRef, passengerId]
-      );
-      if (!paymentRows.length) {
-        throw new BadRequestException('ไม่พบรหัสอ้างอิงการชำระเงินนี้');
-      }
-
-      const payment = paymentRows[0];
+      const rows = await queryRunner.query(`SELECT * FROM ${TABLE_PAYMENT_TXN} WHERE payment_ref = $1 FOR UPDATE`, [paymentRef]);
+      if (!rows.length) throw new BadRequestException(`Unknown payment_ref ${paymentRef}`);
+      const payment = rows[0];
       if (payment.status === 'CONFIRMED') {
         await queryRunner.commitTransaction();
-        const currentBalance = await this.getBalance(passengerId);
-        return {
-          success: true,
-          status: 'CONFIRMED',
-          paymentRef,
-          balance: currentBalance,
-        };
+        return { success: true, alreadyConfirmed: true, paymentRef };
       }
-
-      const expectedAmount = Number(payment.amount_baht);
-      const bonusPoints = Number(payment.bonus_points || 0);
-
+      if (this.omiseChargeIdOf(payment) !== charge.id) {
+        throw new BadRequestException(`Charge ${charge.id} does not belong to ${paymentRef}`);
+      }
+      const amount = Number(payment.amount_baht);
+      if (Math.round(amount * 100) !== charge.amount) {
+        this.logger.error(`OMISE_AMOUNT_MISMATCH ${paymentRef} expected=${amount} got=${charge.amount / 100}`);
+        throw new BadRequestException('Paid amount does not match the top-up');
+      }
+      const bonus = Number(payment.bonus_points || 0);
       const totalPoints = await this.creditWalletFromPayment(
-        queryRunner,
-        passengerId,
-        expectedAmount,
-        bonusPoints,
-        paymentRef,
-        payment.payment_method || 'PROMPTPAY',
-        { confirmedBy: 'PASSENGER_TRANSFER', confirmedAt: new Date().toISOString() },
-        null
+        queryRunner, payment.passenger_id, amount, bonus, paymentRef, 'PROMPTPAY',
+        { provider: 'OMISE', chargeId: charge.id, settledAt: new Date().toISOString() }, null,
       );
-
       await queryRunner.query(
-        `UPDATE ${TABLE_PAYMENT_TXN}
-         SET status = 'CONFIRMED', confirmed_at = NOW(), updated_at = NOW()
-         WHERE payment_ref = $1`,
-        [paymentRef]
+        `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'CONFIRMED', confirmed_at = NOW(), updated_at = NOW() WHERE payment_ref = $1`,
+        [paymentRef],
       );
-
       await queryRunner.commitTransaction();
-      const newBalance = await this.getBalance(passengerId);
-
-      this.logger.log(`Confirmed top-up for passenger ${passengerId}, ref: ${paymentRef}, points added: ${totalPoints}, new balance: ${newBalance}`);
-
-      return {
-        success: true,
-        status: 'CONFIRMED',
-        paymentRef,
-        pointsAdded: totalPoints,
-        amount: expectedAmount,
-        balance: newBalance,
-      };
+      this.logger.log(`Top-up ${paymentRef} settled via Omise ${charge.id} (+${totalPoints} pts)`);
+      return { success: true, paymentRef, totalPoints };
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
     } finally {
       await queryRunner.release();
     }
+  }
+
+  /** POST /credit/webhook/omise: signature-checked, then re-fetched from Omise before acting. */
+  async handleOmiseWebhook(rawBody: Buffer | undefined, signature?: string, timestamp?: string) {
+    if (!verifyOmiseWebhookSignature(rawBody, signature, timestamp)) {
+      throw new BadRequestException('Invalid Omise webhook signature');
+    }
+    let event: any;
+    try {
+      event = JSON.parse((rawBody as Buffer).toString('utf8'));
+    } catch {
+      throw new BadRequestException('Invalid webhook body');
+    }
+    const chargeId = event?.data?.object === 'charge' ? event.data.id : null;
+    if (!chargeId || !['charge.complete', 'charge.expire', 'charge.update'].includes(event?.key)) {
+      return { received: true, ignored: event?.key || 'unknown' };
+    }
+    const charge = await retrieveCharge(chargeId); // authoritative state, not the webhook body
+    if (charge.status === 'successful' && charge.paid) {
+      await this.settleOmiseCharge(charge);
+    } else if ((charge.status === 'failed' || charge.status === 'expired') && charge.metadata?.payment_ref) {
+      await this.markPaymentFailed(charge.metadata.payment_ref, charge.status);
+    }
+    return { received: true, status: charge.status };
   }
 
   private async creditWalletFromPayment(

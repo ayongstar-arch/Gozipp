@@ -47,6 +47,8 @@ const WalletView: React.FC = () => {
     paymentRef: string;
     amount: number;
     promptpayId?: string;
+    /** Omise PromptPay QR (real charge). When present, points arrive only after the bank confirms. */
+    qrImageUrl?: string | null;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingImage, setIsSavingImage] = useState(false);
@@ -118,6 +120,7 @@ const WalletView: React.FC = () => {
         paymentRef: data.paymentRef || `TP-${Date.now()}`,
         amount: effectiveAmount,
         promptpayId: data.promptpayId || '0812345678',
+        qrImageUrl: data.omise?.qrImageUrl || null,
       });
       setTopupStep('QR');
       setToastMessage(`📲 สร้าง QR Code พร้อมเพย์ ${effectiveAmount} บาท สำเร็จ!`);
@@ -132,7 +135,7 @@ const WalletView: React.FC = () => {
   const handleSaveQrImage = async () => {
     if (!paymentData) return;
     setIsSavingImage(true);
-    const qrUrl = `https://promptpay.io/${paymentData.promptpayId || '0812345678'}/${paymentData.amount}.png`;
+    const qrUrl = paymentData.qrImageUrl || `https://promptpay.io/${paymentData.promptpayId || '0812345678'}/${paymentData.amount}.png`;
 
     try {
       const res = await fetch(qrUrl);
@@ -155,44 +158,49 @@ const WalletView: React.FC = () => {
     }
   };
 
-  // Step 2: Confirm Payment & Credit Balance
-  const handleConfirmPaid = async () => {
+  // Step 2: Check payment status. Points are credited by the server only after the bank / Omise
+  // confirms the payment; the app never adds points on its own (P0-2).
+  const checkPayment = useCallback(async (silent: boolean) => {
     if (!paymentData) return;
-    setIsSubmitting(true);
+    if (!silent) setIsSubmitting(true);
     try {
-      let newBalance = balance + paymentData.amount;
-      try {
-        const confirmRes = await apiFetch('/api/v1/credit/topup/confirm', {
-          method: 'POST',
-          body: JSON.stringify({ paymentRef: paymentData.paymentRef }),
-        });
-        if (confirmRes?.balance !== undefined) {
-          newBalance = confirmRes.balance;
-        }
-      } catch {
-        // Fallback for offline/mock
+      const res = await apiFetch('/api/v1/credit/topup/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ paymentRef: paymentData.paymentRef }),
+      });
+      if (res?.status === 'CONFIRMED') {
+        const bal = await apiFetch('/api/v1/credit/balance').catch(() => null);
+        const newBalance = typeof bal?.balance === 'number' ? bal.balance : balance + paymentData.amount;
+        useAuthStore.getState().updatePointsBalance(newBalance);
+        setToastMessage(`✅ ได้รับการชำระเงินแล้ว +${paymentData.amount} แต้ม (คงเหลือ ${newBalance} แต้ม)`);
+        setShowTopup(false);
+        setTopupStep('INPUT');
+        setPaymentData(null);
+        loadHistory();
+      } else if (res?.status === 'FAILED') {
+        setToastMessage('❌ การชำระเงินไม่สำเร็จหรือ QR หมดอายุ กรุณาสร้างรายการใหม่');
+      } else if (!silent) {
+        setToastMessage('⏳ ยังไม่ได้รับการยืนยันจากธนาคาร ระบบจะเติมแต้มให้อัตโนมัติเมื่อชำระสำเร็จ');
       }
-
-      useAuthStore.getState().updatePointsBalance(newBalance);
-
-      if (balance < 0) {
-        setToastMessage(
-          `✅ เติมเงิน +${paymentData.amount} ฿ สำเร็จ! นำไปหักลบยอดติดลบ ${balance} แต้มแล้ว แต้มคงเหลือสุทธิ: ${newBalance} แต้ม`
-        );
-      } else {
-        setToastMessage(`✅ เติมเงินสำเร็จ +${paymentData.amount} แต้ม! (คงเหลือ ${newBalance} แต้ม)`);
-      }
-
-      setShowTopup(false);
-      setTopupStep('INPUT');
-      setPaymentData(null);
-      loadHistory();
     } catch (err: any) {
-      setToastMessage('❌ ' + (err.message || 'การยืนยันขัดข้อง'));
+      if (!silent) setToastMessage('❌ ' + (err.message || 'ตรวจสอบสถานะไม่สำเร็จ'));
     } finally {
-      setIsSubmitting(false);
+      if (!silent) setIsSubmitting(false);
     }
-  };
+  }, [paymentData, balance, loadHistory, setToastMessage]);
+
+  const handleConfirmPaid = () => checkPayment(false);
+
+  // Poll every 5 s while the QR is shown (up to 15 minutes).
+  useEffect(() => {
+    if (topupStep !== 'QR' || !paymentData) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > 15 * 60 * 1000) return clearInterval(timer);
+      checkPayment(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [topupStep, paymentData, checkPayment]);
 
   const handleCloseModal = () => {
     setShowTopup(false);
@@ -400,7 +408,7 @@ const WalletView: React.FC = () => {
                   <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-inner inline-block">
                     {/* Generates standard amount-embedded Thai PromptPay QR */}
                     <img
-                      src={`https://promptpay.io/${paymentData?.promptpayId || '0812345678'}/${paymentData?.amount || effectiveAmount}.png`}
+                      src={paymentData?.qrImageUrl || `https://promptpay.io/${paymentData?.promptpayId || '0812345678'}/${paymentData?.amount || effectiveAmount}.png`}
                       alt="PromptPay QR Code"
                       className="w-48 h-48 sm:w-52 sm:h-52 object-contain"
                     />

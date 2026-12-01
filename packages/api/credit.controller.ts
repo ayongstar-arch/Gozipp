@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Query, UseGuards, Req, Logger, Headers, Param } from '@nestjs/common';
+import { Controller, Post, Get, Body, Query, UseGuards, Req, Logger, Headers, Param, HttpCode } from '@nestjs/common';
 import { CreditService } from './credit.service';
 import { CreateTopupIntentDto } from './dtos';
 import { AuthGuard } from './common/guards';
@@ -45,6 +45,20 @@ export class CreditController {
    * URL: POST /api/credit/webhook
    * This logic is critical for Production.
    */
+  /**
+   * Omise (Opn) webhook. Register https://<api-host>/api/v1/credit/webhook/omise in the Omise dashboard.
+   * Signature-checked with OMISE_WEBHOOK_SECRET, then the charge is re-fetched from Omise.
+   */
+  @Post('webhook/omise')
+  @HttpCode(200)
+  async omiseWebhook(
+    @Req() req: any,
+    @Headers('omise-signature') signature: string,
+    @Headers('omise-signature-timestamp') timestamp: string,
+  ) {
+    return this.creditService.handleOmiseWebhook(req.rawBody, signature, timestamp);
+  }
+
   @Post('webhook')
   async paymentWebhook(@Body() payload: any, @Headers('x-signature') signature: string) {
     this.logger.log(`Received Payment Webhook: ${JSON.stringify(payload)}`);

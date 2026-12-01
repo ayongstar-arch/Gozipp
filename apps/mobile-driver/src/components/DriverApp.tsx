@@ -247,28 +247,16 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     };
 
     // --- PRIVACY CALL FEATURE ---
+    // Masked (privacy) calling needs a telephony provider, which is not connected yet and
+    // /api/v1/calls/initiate does not exist (P0-4). Until then, contact goes through in-app chat.
     const handlePrivacyCall = async () => {
-        const driverId = useAuthStore.getState().user?.id;
-        if (!driverId) return;
-        const riderId = matchedRider?.id;
-        if (!riderId) {
+        if (!matchedRider?.id) {
             alert('ไม่มีผู้โดยสาร active');
             return;
         }
-        try {
-            const res = await fetch(`${API_BASE_URL}/api/v1/calls/initiate`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ driverId, riderId, type: 'PRIVACY_CALL' }),
-            });
-            if (!res.ok) throw new Error('ไม่สามารถเชื่อมต่อได้ในขณะนี้');
-            alert('กำลังเชื่อมต่อสายสนทนา... รอสักครู่ครับ');
-        } catch (err: any) {
-            // Fallback: direct call (number not hidden)
-            alert(`ไม่สามารถใช้ Privacy Call ได้: ${err.message}\n\nกรุณาติดต่อผ่านแชทในแอปแทนครับ`);
-        }
+        alert('ระบบโทรแบบซ่อนเบอร์ยังไม่เปิดให้บริการ กรุณาติดต่อผู้โดยสารผ่านแชทในแอป');
+        setCurrentTripId(`trip-${driverData?.id}-${matchedRider.id}`);
+        setShowChatModal(true);
     };
 
     const handleChat = () => {
@@ -612,9 +600,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             // 1. Register Initial Record
+            const regToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
             const res = await fetch(`${API_BASE_URL}/api/v1/auth/driver-register`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...(regToken ? { Authorization: `Bearer ${regToken}` } : {}) },
+                credentials: 'include',
                 body: JSON.stringify({
                     phoneNumber,
                     fullName: regForm.name,
@@ -645,7 +635,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             const driverId = useAuthStore.getState().user?.id;
             const submitToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
             // Call the aggregate submit endpoint (authenticated; server derives driverId from the token)
-            await fetch(`${API_BASE_URL}/driver/onboarding/submit`, {
+            await fetch(`${API_BASE_URL}/api/v1/driver/onboarding/submit`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...(submitToken ? { Authorization: `Bearer ${submitToken}` } : {}) },
                 body: JSON.stringify({ driverId })

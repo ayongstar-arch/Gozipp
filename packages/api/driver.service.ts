@@ -342,10 +342,11 @@ export class DriverService implements OnModuleInit {
     }
 
     const passengerId = await this.redis.hget(`trip:${dto.tripId}`, 'passengerId');
-    const tripFare = parseFloat(await this.redis.hget(`trip:${dto.tripId}`, 'fare') || '2');
-    const shouldCharge = tripFare > 0;
+    // Charge the platform fee in points (trip.credits_used), never the cash fare paid to the driver (P0-3).
+    const pointsToCharge = Math.max(0, Number(trip.credits_used) || 0);
+    const shouldCharge = pointsToCharge > 0;
     const isEmergency = (await this.redis.hget(`trip:${dto.tripId}`, 'isEmergency')) === 'true';
-    const deductionSuccess = shouldCharge ? await this.creditService.deductForRide(passengerId, dto.tripId, tripFare, isEmergency) : true;
+    const deductionSuccess = shouldCharge ? await this.creditService.deductForRide(passengerId, dto.tripId, pointsToCharge, isEmergency) : true;
 
     if (!deductionSuccess) {
       await this.redis.del(lockKey);
@@ -421,7 +422,7 @@ export class DriverService implements OnModuleInit {
       };
     } catch (error) {
       if (deductionSuccess && shouldCharge) {
-        await this.creditService.refundForRide(passengerId, dto.tripId, tripFare, 'Ride acceptance rolled back');
+        await this.creditService.refundForRide(passengerId, dto.tripId, pointsToCharge, 'Ride acceptance rolled back');
       }
       await this.redis.del(lockKey);
       throw error;

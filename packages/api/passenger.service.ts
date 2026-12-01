@@ -581,7 +581,8 @@ export class PassengerService implements OnModuleInit {
           dest_address: dto.destAddress,
           distance_km: route.distanceKm,
           fare: tripFare,
-          credits_used: 0,
+          // Platform fee in points (GP 0%): this, not the cash fare, is what the wallet is charged.
+          credits_used: hasFreeRides ? 0 : pointsRequired,
           status: tripStatus,
           scheduled_at: scheduledDate || undefined,
           preferred_driver_id: dto.preferredDriverId || undefined,
@@ -595,7 +596,7 @@ export class PassengerService implements OnModuleInit {
           await this.tripRepo.query(
             `INSERT INTO trips (id, passenger_id, service_type, pickup_address, dest_address, distance_km, fare, credits_used, status, scheduled_at, preferred_driver_id, idempotency_key, arrival_verified, arrival_verification_status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, 0, tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
+            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, (hasFreeRides ? 0 : pointsRequired), tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
           );
         } catch (fbErr: any) {
           this.logger.error(`Fallback trip insert failed: ${fbErr.message}`);
@@ -881,8 +882,9 @@ export class PassengerService implements OnModuleInit {
       } catch {}
     }
 
-    if (trip.status === 'ACCEPTED' && Number(trip.fare) > 0) {
-      await this.creditService.refundForRide(passengerId, tripId, Number(trip.fare), 'Trip cancelled before departure');
+    // Refund the points that were charged (credits_used), never the cash fare (P0-3).
+    if (trip.status === 'ACCEPTED' && Number(trip.credits_used) > 0) {
+      await this.creditService.refundForRide(passengerId, tripId, Number(trip.credits_used), 'Trip cancelled before departure');
     }
 
     return { success: true, message: 'Ride cancelled successfully' };

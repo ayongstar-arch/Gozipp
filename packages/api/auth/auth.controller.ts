@@ -161,25 +161,20 @@ export class AuthController {
             }
         }
 
-        // 2. Safe first-time registration / onboard fallback:
-        // If body.userId is provided, lookup user in database
-        if (!userId && body.userId) {
-            const user = await this.authService.findUserById(body.userId, role);
-            if (user) {
-                userId = user.id;
-            }
-        }
-
-        // 3. Fallback by phone number if provided (auto-provision driver if completed OTP)
-        if (!userId && body.phoneNumber) {
-            const user = await this.authService.findOrCreateUserByPhone(body.phoneNumber, role);
-            if (user) {
-                userId = user.id;
-            }
+        // Only the holder of a valid session may set a PIN. The old userId / phoneNumber
+        // fallbacks let anyone overwrite another account's PIN and receive its tokens (P0-1).
+        if (role !== 'PASSENGER' && role !== 'DRIVER') {
+            throw new UnauthorizedException('Invalid session role for PIN setup');
         }
 
         if (!userId) {
             throw new UnauthorizedException('Missing Authentication Token (Cookie)');
+        }
+
+        // set-pin is for first-time setup only; an existing PIN changes via change-pin or recovery.
+        const existing: any = await this.authService.findUserById(userId, role);
+        if (existing?.pin_hash) {
+            throw new UnauthorizedException('บัญชีนี้ตั้ง PIN แล้ว กรุณาใช้เมนูเปลี่ยน PIN หรือลืม PIN');
         }
 
         const result = await this.authService.setPin(userId, body.pin, role);
@@ -196,9 +191,15 @@ export class AuthController {
     }
 
     @Post('driver-register')
-    async driverRegister(@Body() body: any) {
+    @UseGuards(ApiAuthGuard)
+    async driverRegister(@Body() body: any, @Req() req: any) {
+        // Requires the driver's own session (issued after OTP). The phone comes from that account,
+        // never from the body, so nobody can rewrite another driver's name or plate (P0-1).
+        if (req.user?.role !== 'DRIVER') throw new UnauthorizedException('Driver session required');
+        const me: any = await this.authService.findUserById(req.user.sub, 'DRIVER');
+        if (!me?.phone) throw new UnauthorizedException('Driver account not found');
         const driver = await this.authService.registerDriver({
-            phoneNumber: body.phoneNumber,
+            phoneNumber: me.phone,
             fullName: body.fullName || body.name,
             licensePlate: body.licensePlate || body.plate,
             winId: body.winId,
