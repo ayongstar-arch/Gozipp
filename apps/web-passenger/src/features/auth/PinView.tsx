@@ -4,6 +4,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useWebAuthn } from '../../hooks/useWebAuthn';
 import { motion } from 'framer-motion';
+import { useT } from '@/lib/i18n';
 
 interface PinViewProps {
   mode: 'SETUP' | 'LOGIN';
@@ -13,6 +14,7 @@ interface PinViewProps {
 }
 
 const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPin }) => {
+  const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const switchAccount = useAuthStore((state) => state.switchAccount);
   const user = useAuthStore((state) => state.user);
@@ -138,9 +140,9 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
           <div className="w-24 h-24 mx-auto bg-[#39B54A]/20 text-[#39B54A] rounded-full flex items-center justify-center text-5xl mb-6 shadow-[0_0_30px_rgba(57,181,74,0.3)]">
             🛡️
           </div>
-          <h2 className="text-2xl font-bold mb-3 tracking-tighter">เปิดใช้งานสแกนใบหน้า</h2>
+          <h2 className="text-2xl font-bold mb-3 tracking-tighter">{t('เปิดใช้งานสแกนใบหน้า')}</h2>
           <p className="text-gray-400 text-sm mb-8 leading-relaxed">
-            เพิ่มความสะดวกและปลอดภัยในการเข้าสู่ระบบครั้งถัดไป โดยไม่ต้องจำรหัส PIN (Face ID / Touch ID / Fingerprint)
+            {t('เพิ่มความสะดวกและปลอดภัยในการเข้าสู่ระบบครั้งถัดไป โดยไม่ต้องจำรหัส PIN (Face ID / Touch ID / Fingerprint)')}
           </p>
 
           <div className="space-y-4">
@@ -149,14 +151,14 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
               disabled={isLoading}
               className="w-full bg-[#39B54A] text-black font-black py-4 rounded-2xl hover:bg-[#2d953a] transition-colors"
             >
-              เปิดใช้งานทันที
+              {t('เปิดใช้งานทันที')}
             </button>
             <button 
               onClick={handleSkipBiometrics}
               disabled={isLoading}
               className="w-full bg-white/10 text-white font-bold py-4 rounded-2xl hover:bg-white/20 transition-colors"
             >
-              ไว้คราวหลัง
+              {t('ไว้คราวหลัง')}
             </button>
           </div>
         </motion.div>
@@ -216,15 +218,15 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
             className="text-center mb-4"
           >
             <h2 className="text-2xl font-extrabold text-white mb-1 tracking-tight">
-              {mode === 'SETUP' ? (firstPin ? 'ยืนยันรหัส PIN' : 'ตั้งรหัส PIN') : 'กรอกรหัส PIN'}
+              {mode === 'SETUP' ? (firstPin ? 'ยืนยันรหัส PIN' : t('ตั้งรหัส PIN')) : t('กรอกรหัส PIN')}
             </h2>
             <div className="text-gray-400 font-medium text-xs space-y-1 leading-relaxed">
               <p>
                 {mode === 'SETUP'
-                  ? (firstPin ? 'กรอกรหัสเดิมอีกครั้งให้ตรงกัน' : 'ใช้ตัวเลข 6 หลักที่คุณจำได้')
+                  ? (firstPin ? 'กรอกรหัสเดิมอีกครั้งให้ตรงกัน' : t('ใช้ตัวเลข 6 หลักที่คุณจำได้'))
                   : targetPhone
                   ? `เบอร์โทรศัพท์: ${targetPhone}`
-                  : 'กรอกรหัส PIN 6 หลักเพื่อเข้าใช้งาน'}
+                  : t('กรอกรหัส PIN 6 หลักเพื่อเข้าใช้งาน')}
               </p>
               {mode === 'LOGIN' && (
                 <button
@@ -232,7 +234,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
                   onClick={() => switchAccount()}
                   className="text-xs text-[#00e58b] hover:underline font-bold mt-1 inline-block"
                 >
-                  เข้าสู่ระบบด้วยเบอร์อื่น
+                  {t('เข้าสู่ระบบด้วยเบอร์อื่น')}
                 </button>
               )}
             </div>
@@ -277,7 +279,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
         className="group relative w-full bg-[#A3FF3F] text-[#04070B] font-black py-5 rounded-2xl shadow-[0_0_30px_rgba(163,255,63,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 overflow-hidden text-lg z-10 mb-4"
       >
         <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out" />
-        <span className="relative z-10 uppercase tracking-tighter">{isLoading ? 'กำลังประมวลผล...' : mode === 'SETUP' ? 'ยืนยัน PIN' : 'เข้าสู่ระบบ'}</span>
+        <span className="relative z-10 uppercase tracking-tighter">{isLoading ? 'กำลังประมวลผล...' : mode === 'SETUP' ? 'ยืนยัน PIN' : t('เข้าสู่ระบบ')}</span>
       </motion.button>
 
       {mode === 'LOGIN' && (
@@ -289,7 +291,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
         >
           <div className="flex items-center gap-4 py-2">
             <div className="h-px bg-white/10 flex-1"></div>
-            <span className="text-gray-500 text-xs font-bold uppercase tracking-widest">หรือ</span>
+            <span className="text-gray-500 text-xs font-bold uppercase tracking-widest">{t('หรือ')}</span>
             <div className="h-px bg-white/10 flex-1"></div>
           </div>
           
@@ -297,7 +299,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
             onClick={handleLoginBiometrics}
             className="w-full bg-[#39B54A]/10 text-[#39B54A] border border-[#39B54A]/30 font-black py-4 rounded-2xl flex items-center justify-center gap-3 hover:bg-[#39B54A]/20 transition-all"
           >
-            <span className="text-2xl">🛡️</span> สแกน Face ID / ลายนิ้วมือ
+            <span className="text-2xl">🛡️</span> {t('สแกน Face ID / ลายนิ้วมือ')}
           </button>
 
           <button
@@ -305,7 +307,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
             className="text-gray-500 text-sm font-medium mt-4 text-center leading-relaxed hover:text-[#A3FF3F] transition-colors"
             type="button"
           >
-            ลืม PIN? ขอรีเซ็ตด้วยการยืนยันเบอร์โทร
+            {t('ลืม PIN? ขอรีเซ็ตด้วยการยืนยันเบอร์โทร')}
           </button>
 
           {!showRecovery ? (
@@ -314,13 +316,13 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
               className="text-gray-600 text-xs font-medium text-center hover:text-[#A3FF3F] transition-colors"
               type="button"
             >
-              มีรหัสกู้จากแอดมิน (กรณีเปลี่ยนเบอร์/ซิมหาย)
+              {t('มีรหัสกู้จากแอดมิน (กรณีเปลี่ยนเบอร์/ซิมหาย)')}
             </button>
           ) : (
             <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
               <p className="text-gray-400 text-xs text-center leading-relaxed">
                 กรอกรหัสกู้ 8 หลักที่แอดมินให้ แล้วตั้ง PIN ใหม่ 6 หลักในช่องด้านบน
-                {recoveryDone && <span className="block text-[#A3FF3F] font-bold mt-1">ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN ด้านบน</span>}
+                {recoveryDone && <span className="block text-[#A3FF3F] font-bold mt-1">{t('ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN ด้านบน')}</span>}
               </p>
               <input
                 type="text"
@@ -335,7 +337,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
                   className="flex-1 text-gray-500 text-sm py-3 hover:text-white transition-colors"
                   type="button"
                 >
-                  ยกเลิก
+                  {t('ยกเลิก')}
                 </button>
                 <button
                   onClick={handleRecoverySubmit}
@@ -343,7 +345,7 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
                   className="flex-[2] bg-[#A3FF3F] text-[#04070B] font-black py-3 rounded-xl disabled:opacity-50 text-sm"
                   type="button"
                 >
-                  {isLoading ? 'กำลังตรวจสอบ...' : 'ใช้รหัสกู้ตั้ง PIN ใหม่'}
+                  {isLoading ? 'กำลังตรวจสอบ...' : t('ใช้รหัสกู้ตั้ง PIN ใหม่')}
                 </button>
               </div>
             </div>

@@ -48,6 +48,7 @@ import {
   Car,
 } from 'lucide-react';
 import PromoCodeInput from '../../components/PromoCodeInput';
+import { useT } from '@/lib/i18n';
 
 // Dynamic import for Leaflet map to prevent SSR errors
 const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), {
@@ -177,6 +178,7 @@ export const computeTaxiMeterEstimate = (
 };
 
 export default function HomeView() {
+  const t = useT();
   const { myLocation, setMyLocation, isSearching, activeDriver, stationId, setStationId, rideStatus } =
     useRideStore();
   const { user } = useAuthStore();
@@ -560,7 +562,7 @@ export default function HomeView() {
     if (isToday) return `วันนี้ ${timeStr}`;
     if (isTomorrow) return `พรุ่งนี้ ${timeStr}`;
 
-    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const months = [t('ม.ค.'), t('ก.พ.'), t('มี.ค.'), t('เม.ย.'), t('พ.ค.'), t('มิ.ย.'), t('ก.ค.'), t('ส.ค.'), t('ก.ย.'), t('ต.ค.'), t('พ.ย.'), t('ธ.ค.')];
     return `${date.getDate()} ${months[date.getMonth()]} ${timeStr}`;
   }, []);
 
@@ -788,7 +790,7 @@ export default function HomeView() {
 
     let destLat = lat + 0.006;
     let destLng = lng + 0.004;
-    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+    let destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)');
 
     if (selectedService === 'TAXI') {
       if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
@@ -796,7 +798,7 @@ export default function HomeView() {
         destLng = selectedTaxiDest.lng;
         destAddress = selectedTaxiDest.name;
       } else {
-        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
+        destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)');
       }
     }
 
@@ -842,7 +844,7 @@ export default function HomeView() {
 
     let destLat = lat + 0.006;
     let destLng = lng + 0.004;
-    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
+    let destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)');
 
     if (selectedService === 'TAXI') {
       if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
@@ -850,7 +852,7 @@ export default function HomeView() {
         destLng = selectedTaxiDest.lng;
         destAddress = selectedTaxiDest.name;
       } else {
-        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
+        destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)');
       }
     }
 
@@ -905,7 +907,7 @@ export default function HomeView() {
       setQuickTopupStep('QR');
       setToastMessage(`📲 สร้าง QR Code พร้อมเพย์ ${effectiveTopupAmount} บาท สำเร็จ!`);
     } catch (err: any) {
-      setToastMessage('❌ ' + (err.message || 'ไม่สามารถสร้างรายการเติมเงินได้'));
+      setToastMessage('❌ ' + (err.message || t('ไม่สามารถสร้างรายการเติมเงินได้')));
     } finally {
       setIsTopupLoading(false);
     }
@@ -968,7 +970,7 @@ export default function HomeView() {
       handleCloseQuickTopup();
       setShowInsufficientPointsModal(false);
     } catch (err: any) {
-      setToastMessage('❌ ' + (err.message || 'การยืนยันเติมเงินขัดข้อง'));
+      setToastMessage('❌ ' + (err.message || t('การยืนยันเติมเงินขัดข้อง')));
     } finally {
       setIsTopupLoading(false);
     }
@@ -1032,7 +1034,7 @@ export default function HomeView() {
               className="bg-[#06241b]/90 backdrop-blur-md border border-emerald-500/50 text-[#00e58b] px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 shadow-lg active:scale-95 transition-all shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-[#00e58b]" />
-              <span className="hidden xs:inline">ปลอดภัย</span>
+              <span className="hidden xs:inline">{t('ปลอดภัย')}</span>
             </button>
 
             <button
@@ -1061,7 +1063,7 @@ export default function HomeView() {
               </div>
               <div className="text-[9px] text-[#00e58b] font-medium flex items-center gap-1 mt-0.5">
                 <CheckCircle2 className="w-3 h-3 text-[#00e58b] shrink-0" />
-                <span>{isGpsLocked ? 'GPS พร้อมใช้งาน (พิกัดสด)' : 'GPS กำลังตรวจจับสัญญาณ'}</span>
+                <span>{isGpsLocked ? 'GPS พร้อมใช้งาน (พิกัดสด)' : t('GPS กำลังตรวจจับสัญญาณ')}</span>
               </div>
             </div>
           </div>
@@ -1081,13 +1083,13 @@ export default function HomeView() {
           <div className="flex items-center justify-between text-[11px] text-slate-300 font-medium">
             <div className="flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-              <span>บอกจุดรับ (สำหรับคนขับ)</span>
+              <span>{t('บอกจุดรับ (สำหรับคนขับ)')}</span>
             </div>
             <button
               onClick={() => setShowPickupPickerModal(true)}
               className="text-[10px] text-[#00e58b] hover:underline flex items-center gap-0.5"
             >
-              <span>เลือกจุดในพื้นที่</span>
+              <span>{t('เลือกจุดในพื้นที่')}</span>
               <ChevronRight className="w-3 h-3" />
             </button>
           </div>
@@ -1156,9 +1158,9 @@ export default function HomeView() {
             <div className="flex items-center gap-1.5 min-w-0">
               <Clock className={`w-3.5 h-3.5 shrink-0 ${bookingMode === 'SCHEDULE' && scheduledAt ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
               <div className="text-left truncate">
-                <div className="text-[10px] text-slate-400 font-medium leading-none">เวลาเดินทาง</div>
+                <div className="text-[10px] text-slate-400 font-medium leading-none">{t('เวลาเดินทาง')}</div>
                 <div className="text-xs truncate font-bold mt-0.5">
-                  {bookingMode === 'SCHEDULE' && scheduledAt ? scheduledDisplay : 'นัดเวลาล่วงหน้า'}
+                  {bookingMode === 'SCHEDULE' && scheduledAt ? scheduledDisplay : t('นัดเวลาล่วงหน้า')}
                 </div>
               </div>
             </div>
@@ -1190,9 +1192,9 @@ export default function HomeView() {
             <div className="flex items-center gap-1.5 min-w-0">
               <Star className={`w-3.5 h-3.5 shrink-0 ${preferredDriver ? 'text-amber-400 fill-amber-400' : 'text-slate-400'}`} />
               <div className="text-left truncate">
-                <div className="text-[10px] text-slate-400 font-medium leading-none">คนขับ</div>
+                <div className="text-[10px] text-slate-400 font-medium leading-none">{t('คนขับ')}</div>
                 <div className="text-xs truncate font-bold mt-0.5">
-                  {preferredDriver ? (preferredDriver.nickname || preferredDriver.name) : 'เลือกวินขาประจำ'}
+                  {preferredDriver ? (preferredDriver.nickname || preferredDriver.name) : t('เลือกวินขาประจำ')}
                 </div>
               </div>
             </div>
@@ -1237,7 +1239,7 @@ export default function HomeView() {
             </div>
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-bold text-white tracking-tight leading-tight truncate flex items-center gap-1.5">
-                <span>{preferredDriver ? `วินประจำ: ${preferredDriver.name}` : 'วินใกล้คุณ'}</span>
+                <span>{preferredDriver ? `วินประจำ: ${preferredDriver.name}` : t('วินใกล้คุณ')}</span>
                 {preferredDriver && (
                   <span className="text-[10px] font-bold text-amber-400 bg-amber-950/80 border border-amber-500/40 px-1.5 py-0.2 rounded-full">
                     ⭐ {preferredDriver.rating?.toFixed(1) || '5.0'}
@@ -1247,7 +1249,7 @@ export default function HomeView() {
               <div className="text-[10px] text-slate-400 mt-0.5 truncate">
                 {preferredDriver
                   ? `ทะเบียน/เบอร์เสื้อ: ${preferredDriver.plate} • มีประวัติคุ้นเคย`
-                  : 'มีคนขับพร้อมให้บริการหลายคัน (ระบบคิวเป็นธรรม)'}
+                  : t('มีคนขับพร้อมให้บริการหลายคัน (ระบบคิวเป็นธรรม)')}
               </div>
             </div>
           </div>
@@ -1286,7 +1288,7 @@ export default function HomeView() {
         {selectedService === 'TAXI' && (
           <div className="pointer-events-auto w-full mb-2 bg-amber-950/40 border border-amber-500/30 rounded-xl p-2 text-[11px] text-amber-200 flex items-center gap-2">
             <Info className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>โหมดทดสอบ Staging (ยังไม่เปิดให้บริการสาธารณะ • ไม่มีการเก็บค่าโดยสารจริง)</span>
+            <span>{t('โหมดทดสอบ Staging (ยังไม่เปิดให้บริการสาธารณะ • ไม่มีการเก็บค่าโดยสารจริง)')}</span>
           </div>
         )}
 
@@ -1297,7 +1299,7 @@ export default function HomeView() {
             <div className="flex items-center justify-between mb-2.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                 <Navigation className="w-3.5 h-3.5 text-amber-400" />
-                <span>จุดหมายปลายทาง (ยืดหยุ่น 2 แบบ)</span>
+                <span>{t('จุดหมายปลายทาง (ยืดหยุ่น 2 แบบ)')}</span>
               </div>
               <div className="flex bg-slate-900/90 rounded-xl p-0.5 border border-slate-800 text-[10px]">
                 <button
@@ -1309,7 +1311,7 @@ export default function HomeView() {
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  ระบุจุดหมาย
+                  {t('ระบุจุดหมาย')}
                 </button>
                 <button
                   type="button"
@@ -1324,7 +1326,7 @@ export default function HomeView() {
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  ⚡ แจ้งเมื่อขึ้นรถ
+                  {t('⚡ แจ้งเมื่อขึ้นรถ')}
                 </button>
               </div>
             </div>
@@ -1412,7 +1414,7 @@ export default function HomeView() {
                               <div className="font-bold text-white truncate">{item.name}</div>
                               {item.address && <div className="text-[10px] text-slate-400 truncate">{item.address}</div>}
                             </div>
-                            <span className="text-[10px] text-amber-400 shrink-0 font-mono">เลือก ➔</span>
+                            <span className="text-[10px] text-amber-400 shrink-0 font-mono">{t('เลือก ➔')}</span>
                           </button>
                         ))}
                       </div>
@@ -1422,7 +1424,7 @@ export default function HomeView() {
                     <div className="mt-2">
                       <div className="text-[10px] text-slate-400 mb-1 flex items-center gap-1">
                         <Sparkles className="w-3 h-3 text-amber-400" />
-                        <span>แตะเพื่อเลือกจุดหมายยอดนิยม:</span>
+                        <span>{t('แตะเพื่อเลือกจุดหมายยอดนิยม:')}</span>
                       </div>
                       <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                         {POPULAR_BANGKOK_DESTINATIONS.slice(0, 6).map((item, idx) => (
@@ -1446,9 +1448,9 @@ export default function HomeView() {
               <div className="bg-amber-950/30 border border-amber-500/20 rounded-xl p-2.5 text-[11px] text-amber-200/90 flex items-center gap-2">
                 <div className="text-xl shrink-0">⚡</div>
                 <div>
-                  <div className="font-bold text-white text-xs">โหมดด่วน: แจ้งปลายทางเมื่อขึ้นรถ</div>
+                  <div className="font-bold text-white text-xs">{t('โหมดด่วน: แจ้งปลายทางเมื่อขึ้นรถ')}</div>
                   <div className="text-[10px] text-amber-300/80 mt-0.5">
-                    บอกจุดหมายกับคนขับโดยตรงเมื่อขึ้นรถ และคิดค่าโดยสารตามมิเตอร์มาตรฐานกรมการขนส่งฯ
+                    {t('บอกจุดหมายกับคนขับโดยตรงเมื่อขึ้นรถ และคิดค่าโดยสารตามมิเตอร์มาตรฐานกรมการขนส่งฯ')}
                   </div>
                 </div>
               </div>
@@ -1469,7 +1471,7 @@ export default function HomeView() {
             ) : !zoneAvailability.available ? (
               <div className="p-3 rounded-2xl bg-amber-950/80 border border-amber-400/35 text-xs text-amber-100 space-y-1 shadow-xl">
                 <div className="font-black text-amber-300 flex items-center gap-1.5">
-                  <span>📍 พื้นที่ของคุณอยู่นอกเขตทดลองให้บริการ</span>
+                  <span>{t('📍 พื้นที่ของคุณอยู่นอกเขตทดลองให้บริการ')}</span>
                 </div>
                 <p className="text-[11px] text-amber-100/90 leading-relaxed">
                   {zoneAvailability.message}
@@ -1526,12 +1528,12 @@ export default function HomeView() {
                 : selectedService === 'TAXI'
                 ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest
                     ? `เรียกรถแท็กซี่ไป ${selectedTaxiDest.name} (Staging)`
-                    : 'เรียกรถแท็กซี่ (คิดตามมิเตอร์) (Staging)')
+                    : t('เรียกรถแท็กซี่ (คิดตามมิเตอร์) (Staging)'))
                 : bookingMode === 'SCHEDULE' && scheduledAt
                 ? (preferredDriver ? `นัดหมายวินประจำ (${scheduledDisplay})` : `ยืนยันนัดหมายเวลา (${scheduledDisplay})`)
                 : preferredDriver
                 ? `เรียกพี่วินขาประจำ (${preferredDriver.nickname || preferredDriver.name})`
-                : 'เรียกวินใกล้ฉัน'}
+                : t('เรียกวินใกล้ฉัน')}
             </span>
             <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-current stroke-[2.5]" />
           </button>
@@ -1543,10 +1545,10 @@ export default function HomeView() {
               {selectedService === 'TAXI'
                 ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest && taxiFareEstimate
                     ? `ระยะทาง ~${taxiFareEstimate.roadKm} กม. · ประมาณการมิเตอร์ ฿${taxiFareEstimate.minFare} - ฿${taxiFareEstimate.maxFare}`
-                    : 'โหมดด่วน: บอกจุดหมายเมื่อขึ้นรถ · ชำระตามมิเตอร์มาตรฐาน')
+                    : t('โหมดด่วน: บอกจุดหมายเมื่อขึ้นรถ · ชำระตามมิเตอร์มาตรฐาน'))
                 : bookingMode === 'SCHEDULE' && scheduledAt
                 ? 'คนขับจะจัดเตรียมมารับตามเวลานัดหมาย · ยกเลิกได้ตลอด'
-                : 'ไม่ต้องระบุจุดหมายปลายทาง · ชำระตามอัตรามาตรฐาน'}
+                : t('ไม่ต้องระบุจุดหมายปลายทาง · ชำระตามอัตรามาตรฐาน')}
             </span>
           </div>
         </div>
@@ -1566,12 +1568,12 @@ export default function HomeView() {
             </div>
           </div>
           <h3 className="text-xl font-black mb-1 tracking-tight">
-            {selectedService === 'TAXI' ? 'กำลังค้นหารถแท็กซี่ใกล้คุณ...' : 'กำลังหาพี่วิน...'}
+            {selectedService === 'TAXI' ? 'กำลังค้นหารถแท็กซี่ใกล้คุณ...' : t('กำลังหาพี่วิน...')}
           </h3>
           <p className="text-slate-300 text-xs max-w-xs">
             {selectedService === 'TAXI'
               ? 'กำลังส่งสัญญาณค้นหาแท็กซี่ที่ว่างในรัศมีรอบตัวคุณ'
-              : <>กำลังแจ้งเตือนคนขับในพื้นที่ <strong className="text-[#00e58b]">{currentAddress}</strong></>}
+              : <>{t('กำลังแจ้งเตือนคนขับในพื้นที่')} <strong className="text-[#00e58b]">{currentAddress}</strong></>}
           </p>
           <div className="mt-3 bg-white/5 border border-white/10 rounded-2xl px-4 py-2 text-[11px] text-slate-300 max-w-xs">
             {selectedService === 'TAXI' ? (
@@ -1585,17 +1587,17 @@ export default function HomeView() {
                   )}
                 </div>
               ) : (
-                <div className="text-amber-200">⚡ โหมดด่วน: ไม่ระบุจุดหมาย · คิดตามมิเตอร์มาตรฐาน</div>
+                <div className="text-amber-200">{t('⚡ โหมดด่วน: ไม่ระบุจุดหมาย · คิดตามมิเตอร์มาตรฐาน')}</div>
               )
             ) : (
-              'ไม่ต้องระบุจุดหมาย · ชำระตามมิเตอร์มาตรฐาน'
+              t('ไม่ต้องระบุจุดหมาย · ชำระตามมิเตอร์มาตรฐาน')
             )}
           </div>
           <button
             onClick={cancelRide}
             className="mt-5 px-6 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-2xl text-xs font-bold transition-all active:scale-95"
           >
-            ยกเลิกการค้นหา
+            {t('ยกเลิกการค้นหา')}
           </button>
         </div>
       )}
@@ -1610,7 +1612,7 @@ export default function HomeView() {
               </div>
               <div>
                 <div className="text-[10px] text-[#00e58b] font-bold uppercase tracking-wider">
-                  คนขับกำลังมารับคุณ
+                  {t('คนขับกำลังมารับคุณ')}
                 </div>
                 <div className="text-base font-black text-white">{activeDriver.name}</div>
                 <div className="text-[11px] text-slate-400 font-medium">{activeDriver.plate}</div>
@@ -1630,14 +1632,14 @@ export default function HomeView() {
                 className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-2 rounded-xl text-xs font-bold text-center text-white flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Phone className="w-3.5 h-3.5 text-[#00e58b]" />
-                โทรหาคนขับ
+                {t('โทรหาคนขับ')}
               </a>
             )}
             <button
               onClick={cancelRide}
               className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-xl text-xs font-bold transition-colors"
             >
-              ยกเลิก
+              {t('ยกเลิก')}
             </button>
           </div>
         </div>
@@ -1653,7 +1655,7 @@ export default function HomeView() {
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">เลือกจุดรับในพื้นที่ของคุณ</h4>
+                  <h4 className="text-sm font-bold text-white">{t('เลือกจุดรับในพื้นที่ของคุณ')}</h4>
                   <p className="text-[10px] text-slate-400 truncate max-w-[200px]">{currentAddress}</p>
                 </div>
               </div>
@@ -1670,7 +1672,7 @@ export default function HomeView() {
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Navigation className="w-3 h-3 text-[#00e58b]" />
-                  จุดริมถนน / ปากซอย
+                  {t('จุดริมถนน / ปากซอย')}
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   {[
@@ -1697,7 +1699,7 @@ export default function HomeView() {
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Building className="w-3 h-3 text-[#00e58b]" />
-                  ที่พักอาศัย / อาคาร
+                  {t('ที่พักอาศัย / อาคาร')}
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   {['หน้าคอนโด', 'หน้าทางเข้าหมู่บ้าน', 'ป้อม รปภ. ประตูหลัก', 'ล็อบบี้ใต้อาคาร'].map(
@@ -1722,7 +1724,7 @@ export default function HomeView() {
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Store className="w-3 h-3 text-[#00e58b]" />
-                  ร้านสะดวกซื้อ / จุดนัดพบ
+                  {t('ร้านสะดวกซื้อ / จุดนัดพบ')}
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   {[
@@ -1751,7 +1753,7 @@ export default function HomeView() {
               onClick={() => setShowPickupPickerModal(false)}
               className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 rounded-xl text-xs mt-2"
             >
-              ปิดหน้าต่าง
+              {t('ปิดหน้าต่าง')}
             </button>
           </div>
         </div>
@@ -1773,7 +1775,7 @@ export default function HomeView() {
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div>
-                <h4 className="text-base font-black text-white">มาตรฐานความปลอดภัย</h4>
+                <h4 className="text-base font-black text-white">{t('มาตรฐานความปลอดภัย')}</h4>
                 <p className="text-[11px] text-slate-400">GoZipp Safety Guarantee</p>
               </div>
             </div>
@@ -1781,15 +1783,15 @@ export default function HomeView() {
             <div className="space-y-2 text-[11px] text-slate-300">
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#00e58b] shrink-0 mt-0.5" />
-                <span>คนขับทุกคนมีใบขับขี่สาธารณะและตรวจสอบประวัติ</span>
+                <span>{t('คนขับทุกคนมีใบขับขี่สาธารณะและตรวจสอบประวัติ')}</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#00e58b] shrink-0 mt-0.5" />
-                <span>ติดตามตำแหน่ง GPS Real-time ตลอดการเดินทาง</span>
+                <span>{t('ติดตามตำแหน่ง GPS Real-time ตลอดการเดินทาง')}</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#00e58b] shrink-0 mt-0.5" />
-                <span>มีระบบ SOS และศูนย์ช่วยเหลือฉุกเฉินในแอป</span>
+                <span>{t('มีระบบ SOS และศูนย์ช่วยเหลือฉุกเฉินในแอป')}</span>
               </div>
             </div>
 
@@ -1797,7 +1799,7 @@ export default function HomeView() {
               onClick={() => setShowSafetyModal(false)}
               className="w-full bg-[#00e58b] text-[#041a12] font-black py-2.5 rounded-xl text-xs mt-3 hover:brightness-105"
             >
-              รับทราบ
+              {t('รับทราบ')}
             </button>
           </div>
         </div>
@@ -1813,8 +1815,8 @@ export default function HomeView() {
                   <AlertTriangle className="w-5 h-5 text-amber-400 animate-pulse" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">แต้มไม่เพียงพอต่อการใช้งาน</h4>
-                  <p className="text-[10px] text-slate-400">เปรียบเทียบค่าบริการและแต้มคงเหลือ</p>
+                  <h4 className="text-sm font-black text-white">{t('แต้มไม่เพียงพอต่อการใช้งาน')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('เปรียบเทียบค่าบริการและแต้มคงเหลือ')}</p>
                 </div>
               </div>
               <button
@@ -1828,11 +1830,11 @@ export default function HomeView() {
             {/* Comparison Details Card */}
             <div className="bg-slate-900/80 rounded-2xl p-3.5 border border-slate-800 space-y-2 text-xs">
               <div className="flex items-center justify-between text-slate-300">
-                <span>ค่าบริการเที่ยวนี้:</span>
+                <span>{t('ค่าบริการเที่ยวนี้:')}</span>
                 <span className="font-extrabold text-[#00e58b]">{tripPoints} แต้ม ({tripPoints} บาท)</span>
               </div>
               <div className="flex items-center justify-between text-slate-300">
-                <span>แต้มคงเหลือของคุณ:</span>
+                <span>{t('แต้มคงเหลือของคุณ:')}</span>
                 <span
                   className={`font-extrabold ${
                     (user?.pointsBalance ?? 0) < 0 ? 'text-rose-400' : 'text-slate-200'
@@ -1842,7 +1844,7 @@ export default function HomeView() {
                 </span>
               </div>
               <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-rose-400 font-bold">
-                <span>แต้มที่ยังขาด:</span>
+                <span>{t('แต้มที่ยังขาด:')}</span>
                 <span className="text-sm">{tripPoints - (user?.pointsBalance ?? 0)} แต้ม</span>
               </div>
             </div>
@@ -1854,7 +1856,7 @@ export default function HomeView() {
                 <div>
                   <p className="font-bold">มียอดค้างชำระฉุกเฉินเดิม: {user?.pointsBalance} แต้ม</p>
                   <p className="text-[10px] text-rose-400/80 mt-0.5">
-                    เมื่อเติมเงิน ระบบจะนำไป Balance หักลบยอดหนี้เดิมโดยอัตโนมัติ
+                    {t('เมื่อเติมเงิน ระบบจะนำไป Balance หักลบยอดหนี้เดิมโดยอัตโนมัติ')}
                   </p>
                 </div>
               </div>
@@ -1870,7 +1872,7 @@ export default function HomeView() {
                 className="w-full py-3 px-4 rounded-xl font-black text-xs text-[#041a12] bg-gradient-to-r from-[#00f293] to-[#00b865] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#00e58b]/20"
               >
                 <Plus className="w-4 h-4 stroke-[3]" />
-                <span>เติมแต้มทันที (PromptPay)</span>
+                <span>{t('เติมแต้มทันที (PromptPay)')}</span>
               </button>
 
               {/* Secondary Action: Emergency Ride Overdraft */}
@@ -1878,7 +1880,7 @@ export default function HomeView() {
                 <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 space-y-2 text-left">
                   <div className="flex items-center gap-1.5 text-amber-400 font-bold text-xs">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>จำเป็นเร่งด่วน? ใช้สิทธิ์เดินทางฉุกเฉินได้</span>
+                    <span>{t('จำเป็นเร่งด่วน? ใช้สิทธิ์เดินทางฉุกเฉินได้')}</span>
                   </div>
                   <p className="text-[10px] text-slate-300 leading-relaxed">
                     ระบบจะอนุญาตให้คุณเดินทางได้ทันที โดยจะบันทึกเป็น{' '}
@@ -1892,7 +1894,7 @@ export default function HomeView() {
                     disabled={isLoading}
                     className="w-full py-2.5 px-3 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-black rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
-                    <span>🚨 กดยืนยันใช้งานฉุกเฉิน (ยอมรับแต้มติดลบ)</span>
+                    <span>{t('🚨 กดยืนยันใช้งานฉุกเฉิน (ยอมรับแต้มติดลบ)')}</span>
                   </button>
                 </div>
               ) : (
@@ -1905,7 +1907,7 @@ export default function HomeView() {
                 onClick={() => setShowInsufficientPointsModal(false)}
                 className="w-full py-2 text-slate-400 hover:text-white font-medium text-xs transition-colors"
               >
-                ยกเลิก
+                {t('ยกเลิก')}
               </button>
             </div>
           </div>
@@ -1924,8 +1926,8 @@ export default function HomeView() {
                       <CreditCard className="w-5 h-5" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-black text-white">เติมแต้มกระเป๋าเงิน GoZipp</h4>
-                      <p className="text-[10px] text-slate-400">ชำระผ่าน PromptPay QR อัตโนมัติ</p>
+                      <h4 className="text-sm font-black text-white">{t('เติมแต้มกระเป๋าเงิน GoZipp')}</h4>
+                      <p className="text-[10px] text-slate-400">{t('ชำระผ่าน PromptPay QR อัตโนมัติ')}</p>
                     </div>
                   </div>
                   <button
@@ -1939,7 +1941,7 @@ export default function HomeView() {
                 {/* Current Balance & Deficit Notice */}
                 <div className="bg-slate-900/90 rounded-2xl p-3.5 border border-slate-800 text-xs flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">แต้มคงเหลือปัจจุบัน</span>
+                    <span className="text-slate-400 block text-[10px]">{t('แต้มคงเหลือปัจจุบัน')}</span>
                     <span
                       className={`text-base font-black ${
                         (user?.pointsBalance ?? 0) < 0 ? 'text-rose-400' : 'text-[#00e58b]'
@@ -1951,7 +1953,7 @@ export default function HomeView() {
                   {(user?.pointsBalance ?? 0) < 0 ? (
                     <div className="text-right">
                       <span className="text-rose-400 bg-rose-950/70 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                        มียอดค้างชำระฉุกเฉิน
+                        {t('มียอดค้างชำระฉุกเฉิน')}
                       </span>
                     </div>
                   ) : (user?.pointsBalance ?? 0) > 0 ? (
@@ -1966,7 +1968,7 @@ export default function HomeView() {
                 {/* Amount Selection Grid */}
                 <div>
                   <span className="text-[11px] font-bold text-slate-300 block mb-2">
-                    เลือกจำนวนเงินที่ต้องการเติม
+                    {t('เลือกจำนวนเงินที่ต้องการเติม')}
                   </span>
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {[20, 50, 100, 300, 500].map((amt) => {
@@ -1995,7 +1997,7 @@ export default function HomeView() {
                 {/* Custom Amount Input Box */}
                 <div>
                   <label className="text-[11px] font-bold text-slate-300 mb-1.5 block">
-                    หรือระบุจำนวนเงินเอง (บาท)
+                    {t('หรือระบุจำนวนเงินเอง (บาท)')}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -2014,7 +2016,7 @@ export default function HomeView() {
                     <span className="absolute right-3.5 font-black text-slate-400 text-sm">฿</span>
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1">
-                    <span>ขั้นต่ำ 20 บาท • 1 บาท = 1 แต้ม</span>
+                    <span>{t('ขั้นต่ำ 20 บาท • 1 บาท = 1 แต้ม')}</span>
                     {effectiveTopupAmount >= 20 && (
                       <span className="text-[#00e58b] font-bold">≈ +{effectiveTopupAmount} แต้ม</span>
                     )}
@@ -2024,7 +2026,7 @@ export default function HomeView() {
                 {/* Balance Projection Explainer */}
                 {(user?.pointsBalance ?? 0) < 0 && effectiveTopupAmount >= 20 && (
                   <div className="bg-[#00e58b]/10 border border-[#00e58b]/30 rounded-xl p-2.5 text-[11px] text-emerald-300">
-                    <span className="font-bold">ระบบจะ Balance หักล้างยอดหนี้อัตโนมัติ:</span>
+                    <span className="font-bold">{t('ระบบจะ Balance หักล้างยอดหนี้อัตโนมัติ:')}</span>
                     <div className="mt-1 text-[10px] text-slate-300">
                       ยอดติดลบ {user?.pointsBalance} + เติม {effectiveTopupAmount} = แต้มคงเหลือสุทธิ{' '}
                       <span className="text-[#00e58b] font-bold">
@@ -2055,7 +2057,7 @@ export default function HomeView() {
                     onClick={handleCloseQuickTopup}
                     className="w-full py-2 text-slate-400 hover:text-white font-medium text-xs transition-colors"
                   >
-                    ปิดหน้าต่าง
+                    {t('ปิดหน้าต่าง')}
                   </button>
                 </div>
               </>
@@ -2068,7 +2070,7 @@ export default function HomeView() {
                     className="flex items-center gap-1 text-slate-400 hover:text-white text-xs font-bold transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>เปลี่ยนจำนวนเงิน</span>
+                    <span>{t('เปลี่ยนจำนวนเงิน')}</span>
                   </button>
                   <button
                     onClick={handleCloseQuickTopup}
@@ -2084,9 +2086,9 @@ export default function HomeView() {
                     <div className="bg-white text-[#003B70] font-black text-[10px] px-1.5 py-0.5 rounded leading-none">
                       THAI QR
                     </div>
-                    <span className="text-xs font-black tracking-wide">พร้อมเพย์ (PromptPay)</span>
+                    <span className="text-xs font-black tracking-wide">{t('พร้อมเพย์ (PromptPay)')}</span>
                   </div>
-                  <span className="text-[10px] text-blue-200 font-medium">สแกนได้ทุกธนาคาร</span>
+                  <span className="text-[10px] text-blue-200 font-medium">{t('สแกนได้ทุกธนาคาร')}</span>
                 </div>
 
                 {/* QR Code Container */}
@@ -2100,9 +2102,9 @@ export default function HomeView() {
                   </div>
 
                   <div className="mt-2.5 text-center">
-                    <div className="text-[11px] text-slate-500 font-medium">จำนวนเงินที่ต้องชำระ</div>
+                    <div className="text-[11px] text-slate-500 font-medium">{t('จำนวนเงินที่ต้องชำระ')}</div>
                     <div className="text-2xl font-black text-slate-900 tracking-tight">
-                      {quickPaymentData?.amount.toFixed(2)} <span className="text-sm font-bold text-slate-600">บาท</span>
+                      {quickPaymentData?.amount.toFixed(2)} <span className="text-sm font-bold text-slate-600">{t('บาท')}</span>
                     </div>
                     <div className="text-[10px] text-emerald-600 font-bold mt-0.5">
                       ได้รับ +{quickPaymentData?.amount} แต้มทันทีหลังโอน
@@ -2114,9 +2116,9 @@ export default function HomeView() {
                 <div className="bg-blue-950/40 border border-blue-500/30 rounded-xl p-2.5 text-[11px] text-blue-200 text-left w-full flex items-start gap-2">
                   <Smartphone className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                   <div>
-                    <strong className="text-white">วิธีสแกนด้วยโมบายแบงค์กิ้ง:</strong>
+                    <strong className="text-white">{t('วิธีสแกนด้วยโมบายแบงค์กิ้ง:')}</strong>
                     <div className="text-[10px] text-blue-300 mt-0.5 leading-relaxed">
-                      กดปุ่ม <strong>"บันทึกภาพ QR Code"</strong> แล้วเปิดแอปธนาคาร (K PLUS, SCB EASY, Krungthai NEXT ฯลฯ) กด <strong>"สแกน"</strong> แล้วเลือกภาพจากอัลบั้ม
+                      {t('กดปุ่ม')} <strong>{t('"บันทึกภาพ QR Code"')}</strong> {t('แล้วเปิดแอปธนาคาร (K PLUS, SCB EASY, Krungthai NEXT ฯลฯ) กด')} <strong>{t('"สแกน"')}</strong> {t('แล้วเลือกภาพจากอัลบั้ม')}
                     </div>
                   </div>
                 </div>
@@ -2129,7 +2131,7 @@ export default function HomeView() {
                     className="w-full py-3 px-4 rounded-xl font-bold text-xs text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-600 transition-colors flex items-center justify-center gap-2 active:scale-98"
                   >
                     <Download className="w-4 h-4 text-[#00e58b]" />
-                    <span>{isSavingQrImage ? 'กำลังดาวน์โหลด...' : '📥 บันทึกภาพ QR Code (ลงเครื่อง)'}</span>
+                    <span>{isSavingQrImage ? 'กำลังดาวน์โหลด...' : t('📥 บันทึกภาพ QR Code (ลงเครื่อง)')}</span>
                   </button>
 
                   <button
@@ -2142,7 +2144,7 @@ export default function HomeView() {
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>ฉันโอนเงินเรียบร้อยแล้ว</span>
+                        <span>{t('ฉันโอนเงินเรียบร้อยแล้ว')}</span>
                       </>
                     )}
                   </button>
@@ -2163,8 +2165,8 @@ export default function HomeView() {
                   <Clock className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">นัดหมายเวลาวินล่วงหน้า</h4>
-                  <p className="text-[10px] text-slate-400">จองเวลารถล่วงหน้าเพื่อเตรียมพร้อมตรงเวลา</p>
+                  <h4 className="text-sm font-black text-white">{t('นัดหมายเวลาวินล่วงหน้า')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('จองเวลารถล่วงหน้าเพื่อเตรียมพร้อมตรงเวลา')}</p>
                 </div>
               </div>
               <button
@@ -2179,14 +2181,14 @@ export default function HomeView() {
             <div>
               <span className="text-[11px] font-bold text-slate-300 block mb-2 flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3 text-[#00e58b]" />
-                เลือกเวลานัดหมายด่วน
+                {t('เลือกเวลานัดหมายด่วน')}
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {[
-                  { label: '+15 นาที', offsetMin: 15 },
-                  { label: '+30 นาที', offsetMin: 30 },
-                  { label: '+1 ชั่วโมง', offsetMin: 60 },
-                  { label: '+2 ชั่วโมง', offsetMin: 120 },
+                  { label: t('+15 นาที'), offsetMin: 15 },
+                  { label: t('+30 นาที'), offsetMin: 30 },
+                  { label: t('+1 ชั่วโมง'), offsetMin: 60 },
+                  { label: t('+2 ชั่วโมง'), offsetMin: 120 },
                 ].map((preset) => {
                   const target = new Date(Date.now() + preset.offsetMin * 60 * 1000);
                   return (
@@ -2210,8 +2212,8 @@ export default function HomeView() {
               {/* Tomorrow Presets */}
               <div className="grid grid-cols-2 gap-2 mt-2">
                 {[
-                  { label: 'พรุ่งนี้ 07:30 น.', h: 7, m: 30 },
-                  { label: 'พรุ่งนี้ 08:30 น.', h: 8, m: 30 },
+                  { label: t('พรุ่งนี้ 07:30 น.'), h: 7, m: 30 },
+                  { label: t('พรุ่งนี้ 08:30 น.'), h: 8, m: 30 },
                 ].map((preset) => {
                   const target = new Date();
                   target.setDate(target.getDate() + 1);
@@ -2224,7 +2226,7 @@ export default function HomeView() {
                     >
                       <div>
                         <div className="font-bold text-xs group-hover:text-emerald-300">{preset.label}</div>
-                        <div className="text-[10px] text-slate-400">รอบเช้าไปทำงาน</div>
+                        <div className="text-[10px] text-slate-400">{t('รอบเช้าไปทำงาน')}</div>
                       </div>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
                     </button>
@@ -2237,7 +2239,7 @@ export default function HomeView() {
             <div className="bg-slate-900/90 rounded-2xl p-3 border border-slate-800 space-y-2">
               <span className="text-[11px] font-bold text-slate-300 block flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#00e58b]" />
-                หรือระบุวันและเวลาเอง
+                {t('หรือระบุวันและเวลาเอง')}
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -2258,7 +2260,7 @@ export default function HomeView() {
                   }}
                   className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition-all"
                 >
-                  เลือก
+                  {t('เลือก')}
                 </button>
               </div>
             </div>
@@ -2269,7 +2271,7 @@ export default function HomeView() {
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div>
-                    <div className="text-[10px] text-emerald-400/80">เวลานัดหมายที่เลือกไว้:</div>
+                    <div className="text-[10px] text-emerald-400/80">{t('เวลานัดหมายที่เลือกไว้:')}</div>
                     <div className="font-black text-sm text-emerald-200">{scheduledDisplay}</div>
                   </div>
                 </div>
@@ -2277,7 +2279,7 @@ export default function HomeView() {
                   onClick={handleClearSchedule}
                   className="text-[11px] text-red-400 hover:text-red-300 bg-red-950/60 border border-red-500/40 px-2 py-1 rounded-lg"
                 >
-                  ล้างค่า
+                  {t('ล้างค่า')}
                 </button>
               </div>
             )}
@@ -2287,7 +2289,7 @@ export default function HomeView() {
                 onClick={() => setShowScheduleModal(false)}
                 className="w-full bg-[#00e58b] text-[#041a12] font-black py-2.5 rounded-xl text-xs hover:brightness-105 active:scale-95 transition-all"
               >
-                เสร็จสิ้น
+                {t('เสร็จสิ้น')}
               </button>
             </div>
           </div>
@@ -2304,8 +2306,8 @@ export default function HomeView() {
                   <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">เลือกวินขาประจำ</h4>
-                  <p className="text-[10px] text-slate-400">เลือกพี่วินที่คุณคุ้นเคย หรือค้นหาจากรหัส/เบอร์เสื้อ</p>
+                  <h4 className="text-sm font-black text-white">{t('เลือกวินขาประจำ')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('เลือกพี่วินที่คุณคุ้นเคย หรือค้นหาจากรหัส/เบอร์เสื้อ')}</p>
                 </div>
               </div>
               <button
@@ -2324,7 +2326,7 @@ export default function HomeView() {
                     🛵
                   </div>
                   <div>
-                    <div className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">กำลังเลือกเป็นวินประจำ</div>
+                    <div className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">{t('กำลังเลือกเป็นวินประจำ')}</div>
                     <div className="text-sm font-black text-white">{preferredDriver.nickname || preferredDriver.name}</div>
                     <div className="text-[10px] text-slate-300">
                       ทะเบียน/เบอร์: {preferredDriver.plate} • ⭐ {preferredDriver.rating?.toFixed(1) || '5.0'}
@@ -2338,14 +2340,14 @@ export default function HomeView() {
                   }}
                   className="text-[10px] text-red-300 bg-red-950/70 border border-red-500/40 px-2 py-1 rounded-lg"
                 >
-                  ล้างการเลือก
+                  {t('ล้างการเลือก')}
                 </button>
               </div>
             ) : (
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Bike className="w-4 h-4 text-[#00e58b]" />
-                  <span>สถานะปัจจุบัน: <strong>วินทั่วไปตามคิว</strong></span>
+                  <span>{t('สถานะปัจจุบัน:')} <strong>{t('วินทั่วไปตามคิว')}</strong></span>
                 </div>
                 <span className="text-[10px] text-[#00e58b] bg-[#00e58b]/10 px-2 py-0.5 rounded-full font-bold">Fair Queue</span>
               </div>
@@ -2355,7 +2357,7 @@ export default function HomeView() {
             <div className="space-y-1.5">
               <span className="text-[11px] font-bold text-slate-300 block flex items-center gap-1.5">
                 <Search className="w-3.5 h-3.5 text-amber-400" />
-                ค้นหาพี่วิน (รหัสคนขับ, เบอร์เสื้อ, ชื่อ หรือ ทะเบียน)
+                {t('ค้นหาพี่วิน (รหัสคนขับ, เบอร์เสื้อ, ชื่อ หรือ ทะเบียน)')}
               </span>
               <div className="relative">
                 <input
@@ -2372,11 +2374,11 @@ export default function HomeView() {
               {isSearchingDriver ? (
                 <div className="text-center py-2 text-xs text-slate-400 flex items-center justify-center gap-2">
                   <div className="w-3 h-3 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin" />
-                  <span>กำลังค้นหาข้อมูลคนขับ...</span>
+                  <span>{t('กำลังค้นหาข้อมูลคนขับ...')}</span>
                 </div>
               ) : driverSearchResults.length > 0 ? (
                 <div className="space-y-1.5 mt-2 max-h-40 overflow-y-auto">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">ผลการค้นหา:</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{t('ผลการค้นหา:')}</span>
                   {driverSearchResults.map((d) => (
                     <div
                       key={d.id}
@@ -2396,7 +2398,7 @@ export default function HomeView() {
                           }}
                           className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold px-2.5 py-1 rounded-lg text-[10px]"
                         >
-                          เลือก
+                          {t('เลือก')}
                         </button>
                       </div>
                     </div>
@@ -2404,7 +2406,7 @@ export default function HomeView() {
                 </div>
               ) : driverSearchQuery.trim() ? (
                 <div className="text-center py-2 text-[11px] text-slate-400">
-                  ไม่พบคนขับที่ตรงกับข้อความที่ค้นหา
+                  {t('ไม่พบคนขับที่ตรงกับข้อความที่ค้นหา')}
                 </div>
               ) : null}
             </div>
@@ -2418,8 +2420,8 @@ export default function HomeView() {
 
               {favoriteDrivers.length === 0 ? (
                 <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-3 text-center text-[11px] text-slate-400">
-                  คุณยังไม่มีรายชื่อวินขาประจำ<br />
-                  <span className="text-[10px] text-slate-500">สแกน QR Code คนขับ หรือ ค้นหาจากรหัสเพื่อบันทึก</span>
+                  {t('คุณยังไม่มีรายชื่อวินขาประจำ')}<br />
+                  <span className="text-[10px] text-slate-500">{t('สแกน QR Code คนขับ หรือ ค้นหาจากรหัสเพื่อบันทึก')}</span>
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -2442,7 +2444,7 @@ export default function HomeView() {
                             <div className="text-xs font-bold text-white flex items-center gap-1">
                               <span>{d.nickname || d.name}</span>
                               {isSelected && (
-                                <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 rounded">กำลังเลือก</span>
+                                <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 rounded">{t('กำลังเลือก')}</span>
                               )}
                             </div>
                             <div className="text-[10px] text-slate-400">
@@ -2464,7 +2466,7 @@ export default function HomeView() {
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                             }`}
                           >
-                            {isSelected ? 'เลือกอยู่' : 'เลือก'}
+                            {isSelected ? 'เลือกอยู่' : t('เลือก')}
                           </button>
                           <button
                             onClick={() => removeFavoriteDriver(d.id)}
@@ -2485,7 +2487,7 @@ export default function HomeView() {
             {suggestedDrivers.length > 0 && (
               <div className="space-y-1.5 pt-1">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  แนะนำพี่วินเรตติ้งดีในพื้นที่:
+                  {t('แนะนำพี่วินเรตติ้งดีในพื้นที่:')}
                 </span>
                 <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                   {suggestedDrivers.map((d) => (
@@ -2505,7 +2507,7 @@ export default function HomeView() {
                         }}
                         className="w-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold py-1 rounded text-[9px]"
                       >
-                        เลือกคนนี้
+                        {t('เลือกคนนี้')}
                       </button>
                     </div>
                   ))}
@@ -2522,7 +2524,7 @@ export default function HomeView() {
                 }}
                 className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl text-xs transition-colors"
               >
-                ใช้วินทั่วไปตามคิว (ไม่เจาะจงคนขับ)
+                {t('ใช้วินทั่วไปตามคิว (ไม่เจาะจงคนขับ)')}
               </button>
             </div>
           </div>
@@ -2535,36 +2537,36 @@ export default function HomeView() {
           <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center text-3xl mb-4 shadow-xl shadow-emerald-900/30 animate-bounce">
             ⏱️
           </div>
-          <h3 className="text-xl font-black mb-1 tracking-tight">นัดหมายเวลาล่วงหน้าสำเร็จ!</h3>
+          <h3 className="text-xl font-black mb-1 tracking-tight">{t('นัดหมายเวลาล่วงหน้าสำเร็จ!')}</h3>
           <p className="text-slate-300 text-xs max-w-xs mb-4">
-            ระบบบันทึกเวลาและการเดินทางของคุณเรียบร้อยแล้ว คนขับจะเตรียมมารับตามเวลาที่กำหนด
+            {t('ระบบบันทึกเวลาและการเดินทางของคุณเรียบร้อยแล้ว คนขับจะเตรียมมารับตามเวลาที่กำหนด')}
           </p>
 
           <div className="bg-[#091b27] border border-emerald-500/40 rounded-2xl p-4 text-xs text-left w-full max-w-xs space-y-2.5 shadow-2xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <span className="text-slate-400 text-[11px]">สถานะ:</span>
+              <span className="text-slate-400 text-[11px]">{t('สถานะ:')}</span>
               <span className="text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 text-[10px]">
-                ⏱️ นัดหมายล่วงหน้า (SCHEDULED)
+                {t('⏱️ นัดหมายล่วงหน้า (SCHEDULED)')}
               </span>
             </div>
             {scheduledDisplay && (
               <div className="flex items-center justify-between">
-                <span className="text-slate-400 text-[11px]">เวลานัดหมาย:</span>
+                <span className="text-slate-400 text-[11px]">{t('เวลานัดหมาย:')}</span>
                 <span className="font-extrabold text-white text-xs">{scheduledDisplay}</span>
               </div>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 text-[11px]">จุดรับ:</span>
+              <span className="text-slate-400 text-[11px]">{t('จุดรับ:')}</span>
               <span className="font-medium text-slate-200 text-[11px] truncate max-w-[170px]">{currentAddress}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 text-[11px]">คนขับ:</span>
+              <span className="text-slate-400 text-[11px]">{t('คนขับ:')}</span>
               <span className="font-bold text-amber-300 text-[11px]">
-                {preferredDriver ? `${preferredDriver.name} (${preferredDriver.plate})` : 'ระบบคิวมาตรฐาน'}
+                {preferredDriver ? `${preferredDriver.name} (${preferredDriver.plate})` : t('ระบบคิวมาตรฐาน')}
               </span>
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-              <span className="text-slate-400 text-[11px]">ค่าบริการ:</span>
+              <span className="text-slate-400 text-[11px]">{t('ค่าบริการ:')}</span>
               <span className="font-extrabold text-[#00e58b]">{tripPoints} แต้ม ({tripPoints} บาท)</span>
             </div>
           </div>
@@ -2574,7 +2576,7 @@ export default function HomeView() {
               onClick={cancelRide}
               className="flex-1 px-4 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-2xl text-xs font-bold transition-all active:scale-95"
             >
-              ยกเลิกนัดหมาย
+              {t('ยกเลิกนัดหมาย')}
             </button>
             <button
               onClick={() => {
@@ -2584,7 +2586,7 @@ export default function HomeView() {
               }}
               className="flex-1 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl text-xs font-bold transition-all active:scale-95 shadow-lg shadow-emerald-900/40"
             >
-              รับทราบ
+              {t('รับทราบ')}
             </button>
           </div>
         </div>

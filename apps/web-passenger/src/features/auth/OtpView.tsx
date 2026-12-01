@@ -4,12 +4,14 @@ import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { motion } from 'framer-motion';
 import { listenForSmsOtp } from '@/lib/otpClient';
+import { useT } from '@/lib/i18n';
 
 const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: string }> = ({ 
   phoneNumber, 
   isRegistering,
   name 
 }) => {
+  const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const otpPurpose = useAuthStore((state) => state.otpPurpose);
   const { isLoading, setToastMessage } = useUIStore();
@@ -149,14 +151,14 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
             className="text-center mb-4"
           >
             <h2 className="text-2xl font-extrabold text-white mb-1 tracking-tight">
-              {otpPurpose === 'RESET_PIN' ? 'ยืนยัน OTP เพื่อรีเซ็ต PIN' : 'ยืนยันรหัส OTP'}
+              {otpPurpose === 'RESET_PIN' ? 'ยืนยัน OTP เพื่อรีเซ็ต PIN' : t('ยืนยันรหัส OTP')}
             </h2>
             <div className="text-gray-400 font-medium text-xs space-y-0.5 leading-relaxed">
-              <p>ระบบได้ส่งรหัสยืนยัน 6 หลักไปที่ <span className="text-[#A3FF3F] font-mono font-bold">{phoneNumber}</span></p>
+              <p>{t('ระบบได้ส่งรหัสยืนยัน 6 หลักไปที่')} <span className="text-[#A3FF3F] font-mono font-bold">{phoneNumber}</span></p>
               <p className="text-gray-500">
                 {otpPurpose === 'RESET_PIN'
                   ? 'ใช้สำหรับรีเซ็ต PIN ของบัญชีเดิม'
-                  : 'ใช้สำหรับการสมัครครั้งแรกและยืนยันเบอร์เท่านั้น'}
+                  : t('ใช้สำหรับการสมัครครั้งแรกและยืนยันเบอร์เท่านั้น')}
               </p>
             </div>
           </motion.div>
@@ -205,7 +207,7 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
           >
             {otpPurpose === 'RESET_PIN' && (
               <label className="block mb-2">
-                <span className="text-xs font-bold text-slate-400 ml-1">กำหนด PIN ใหม่ 6 หลัก</span>
+                <span className="text-xs font-bold text-slate-400 ml-1">{t('กำหนด PIN ใหม่ 6 หลัก')}</span>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -225,16 +227,16 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
               className="group relative w-full bg-[#A3FF3F] text-[#04070B] font-black py-4 rounded-2xl shadow-[0_0_30px_rgba(163,255,63,0.3)] hover:scale-[1.01] active:scale-[0.98] transition-all disabled:opacity-50 overflow-hidden text-lg"
             >
               <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out" />
-              <span className="relative z-10 uppercase tracking-tighter">{isLoading ? 'กำลังตรวจสอบ...' : 'ยืนยันรหัส OTP'}</span>
+              <span className="relative z-10 uppercase tracking-tighter">{isLoading ? 'กำลังตรวจสอบ...' : t('ยืนยันรหัส OTP')}</span>
             </button>
 
             {/* World-Class Resend OTP Control */}
             <div className="flex flex-col items-center gap-2.5 pt-2">
               {countdown > 0 ? (
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 border border-white/10 text-xs text-gray-400 shadow-sm">
-                  <span>⏱️ ขอรหัส OTP ใหม่ได้ในอีก</span>
+                  <span>{t('⏱️ ขอรหัส OTP ใหม่ได้ในอีก')}</span>
                   <strong className="text-white font-mono bg-white/10 px-2 py-0.5 rounded-md text-xs">{countdown}</strong>
-                  <span>วินาที</span>
+                  <span>{t('วินาที')}</span>
                 </div>
               ) : (
                 <button
@@ -252,7 +254,7 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                   </svg>
-                  <span>{isResending ? 'กำลังส่งรหัส OTP ใหม่...' : 'ขอรับรหัส OTP อีกครั้ง (Resend OTP)'}</span>
+                  <span>{isResending ? 'กำลังส่งรหัส OTP ใหม่...' : t('ขอรับรหัส OTP อีกครั้ง (Resend OTP)')}</span>
                 </button>
               )}
 
@@ -262,8 +264,8 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
                 onClick={() => { setAuthStep(otpPurpose === 'RESET_PIN' ? 'LOGIN_PIN' : 'REGISTER'); setError(null); }}
                 className="text-xs text-gray-400 hover:text-white transition-colors flex items-center gap-1.5 pt-1"
               >
-                <span>เบอร์โทรศัพท์ไม่ถูกต้อง?</span>
-                <span className="text-[#A3FF3F] font-bold underline underline-offset-2">แก้ไขเบอร์โทรศัพท์</span>
+                <span>{t('เบอร์โทรศัพท์ไม่ถูกต้อง?')}</span>
+                <span className="text-[#A3FF3F] font-bold underline underline-offset-2">{t('แก้ไขเบอร์โทรศัพท์')}</span>
               </button>
             </div>
 
@@ -276,7 +278,7 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
               >
                 <span className="flex items-center gap-1.5">
                   <span>❓</span>
-                  <span>ไม่ได้รับรหัส OTP? แตะเพื่อดูวิธีแก้ไข</span>
+                  <span>{t('ไม่ได้รับรหัส OTP? แตะเพื่อดูวิธีแก้ไข')}</span>
                 </span>
                 <span className="text-xs font-bold">{showHelp ? '▲' : '▼'}</span>
               </button>
@@ -290,26 +292,26 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
                   <div className="flex items-start gap-2">
                     <span>📱</span>
                     <div>
-                      <strong className="text-white">ตรวจสอบเบอร์โทร:</strong> ระบบส่งไปที่{' '}
-                      <span className="text-[#A3FF3F] font-mono">{phoneNumber}</span> หากเบอร์ผิดสามารถกด "แก้ไขเบอร์โทรศัพท์" ด้านบนได้ทันที
+                      <strong className="text-white">{t('ตรวจสอบเบอร์โทร:')}</strong> ระบบส่งไปที่{' '}
+                      <span className="text-[#A3FF3F] font-mono">{phoneNumber}</span> {t('หากเบอร์ผิดสามารถกด "แก้ไขเบอร์โทรศัพท์" ด้านบนได้ทันที')}
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <span>📶</span>
                     <div>
-                      <strong className="text-white">สัญญาณมือถือ:</strong> ตรวจสอบว่าสัญญาณโทรศัพท์ปกติ และไม่ได้เปิดโหมดเครื่องบิน (Airplane Mode)
+                      <strong className="text-white">{t('สัญญาณมือถือ:')}</strong> {t('ตรวจสอบว่าสัญญาณโทรศัพท์ปกติ และไม่ได้เปิดโหมดเครื่องบิน (Airplane Mode)')}
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <span>📩</span>
                     <div>
-                      <strong className="text-white">กล่องข้อความขยะ:</strong> ตรวจสอบในโฟลเดอร์ SMS สแปม หรือรายการเบอร์ที่ถูกบล็อก
+                      <strong className="text-white">{t('กล่องข้อความขยะ:')}</strong> {t('ตรวจสอบในโฟลเดอร์ SMS สแปม หรือรายการเบอร์ที่ถูกบล็อก')}
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <span>⏱️</span>
                     <div>
-                      <strong className="text-white">ความล่าช้าของเครือข่าย:</strong> ผู้ให้บริการเครือข่ายอาจใช้เวลาจัดส่ง 1-2 นาที เมื่อเวลานับถอยหลังหมดสามารถกด "ขอรับรหัส OTP อีกครั้ง" ได้ทันที
+                      <strong className="text-white">{t('ความล่าช้าของเครือข่าย:')}</strong> {t('ผู้ให้บริการเครือข่ายอาจใช้เวลาจัดส่ง 1-2 นาที เมื่อเวลานับถอยหลังหมดสามารถกด "ขอรับรหัส OTP อีกครั้ง" ได้ทันที')}
                     </div>
                   </div>
                 </motion.div>

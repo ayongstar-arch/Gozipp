@@ -4,8 +4,10 @@ import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { apiFetch } from '../../services/api';
 import { motion } from 'framer-motion';
+import { useT } from '@/lib/i18n';
 
 const LoginView: React.FC = () => {
+  const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const { isLoading, setToastMessage } = useUIStore();
   const { error, setError } = useAuth();
@@ -158,9 +160,9 @@ const LoginView: React.FC = () => {
             transition={{ delay: 0.1 }}
             className="text-center mb-6"
           >
-            <h2 className="text-3xl font-extrabold text-white mb-2 tracking-tight">ยินดีต้อนรับกลับ</h2>
+            <h2 className="text-3xl font-extrabold text-white mb-2 tracking-tight">{t('ยินดีต้อนรับกลับ')}</h2>
             <div className="text-gray-400 font-medium text-sm space-y-0.5 leading-relaxed text-balance">
-              <p>กรอกเบอร์โทรศัพท์ของคุณเพื่อเข้าสู่ระบบ</p>
+              <p>{t('กรอกเบอร์โทรศัพท์ของคุณเพื่อเข้าสู่ระบบ')}</p>
             </div>
           </motion.div>
 
@@ -184,7 +186,7 @@ const LoginView: React.FC = () => {
         >
           <label className="block relative">
             <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">
-              เบอร์โทรศัพท์
+              {t('เบอร์โทรศัพท์')}
             </span>
             <input
               type="tel"
@@ -206,7 +208,7 @@ const LoginView: React.FC = () => {
             className="group relative w-full bg-[#A3FF3F] text-[#04070B] font-extrabold py-4 rounded-3xl text-lg transition-all disabled:opacity-50 overflow-hidden shadow-[0_0_20px_rgba(163,255,63,0.15)] hover:shadow-[0_0_30px_rgba(163,255,63,0.3)]"
           >
             <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out" />
-            <span className="relative z-10">{isLoading ? 'กำลังดำเนินการ...' : 'ดำเนินการต่อ'}</span>
+            <span className="relative z-10">{isLoading ? 'กำลังดำเนินการ...' : t('ดำเนินการต่อ')}</span>
           </motion.button>
         </motion.div>
 

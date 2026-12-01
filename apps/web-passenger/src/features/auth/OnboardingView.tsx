@@ -5,8 +5,10 @@ import { useActivePromotion } from '../../hooks/useActivePromotion';
 import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import { API_BASE_URL } from '@/constants';
 import { motion } from 'framer-motion';
+import { useT } from '@/lib/i18n';
 
 const OnboardingView: React.FC = () => {
+  const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const setUser = useAuthStore((state) => state.setUser);
   const setToastMessage = useUIStore((state) => state.setToastMessage);
@@ -88,13 +90,13 @@ const OnboardingView: React.FC = () => {
         {/* Texts */}
         <motion.div variants={itemVariants} className="space-y-2.5 text-center mt-2">
           <h1 className="text-3xl lg:text-4xl font-extrabold text-white tracking-tight drop-shadow-lg">
-            เรียกวินใกล้คุณ
+            {t('เรียกวินใกล้คุณ')}
           </h1>
           <p className="text-gray-100 font-medium text-lg drop-shadow-md">
-            เข้าถึงคนขับจริงในพื้นที่
+            {t('เข้าถึงคนขับจริงในพื้นที่')}
           </p>
           <p className="text-gray-400 font-medium text-sm drop-shadow">
-            สมัครครั้งแรกด้วย OTP จากนั้นเข้าใช้งานด้วย PIN
+            {t('สมัครครั้งแรกด้วย OTP จากนั้นเข้าใช้งานด้วย PIN')}
           </p>
         </motion.div>
       </motion.div>
@@ -114,7 +116,7 @@ const OnboardingView: React.FC = () => {
             className="mx-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold tracking-wide shadow-sm"
           >
             <span className="text-sm">🎁</span>
-            <span>สมัครสมาชิกใหม่วันนี้ รับแต้มฟรี <strong>{newPassengerPoints} แต้ม</strong></span>
+            <span>{t('สมัครสมาชิกใหม่วันนี้ รับแต้มฟรี')} <strong>{newPassengerPoints} แต้ม</strong></span>
           </motion.div>
         )}
 
@@ -134,20 +136,20 @@ const OnboardingView: React.FC = () => {
         {/* Divider */}
         <div className="flex items-center w-full px-2 mt-2">
           <div className="flex-1 h-px bg-white/5"></div>
-          <span className="px-4 text-sm font-medium text-gray-500 tracking-wide">หรือ</span>
+          <span className="px-4 text-sm font-medium text-gray-500 tracking-wide">{t('หรือ')}</span>
           <div className="flex-1 h-px bg-white/5"></div>
         </div>
 
         {/* Footer Link */}
         <div className="text-center pt-2">
-          <p className="text-gray-400 font-medium text-sm mb-4 tracking-wide text-balance">มีบัญชีอยู่แล้ว?</p>
+          <p className="text-gray-400 font-medium text-sm mb-4 tracking-wide text-balance">{t('มีบัญชีอยู่แล้ว?')}</p>
           <motion.button
             whileHover={{ scale: 1.02, backgroundColor: 'rgba(255,255,255,0.1)' }}
             whileTap={{ scale: 0.98 }}
             onClick={() => setAuthStep('LOGIN')} 
             className="w-full bg-white/5 border border-white/5 text-white font-bold py-3.5 rounded-3xl text-lg backdrop-blur-sm transition-colors shadow-sm"
           >
-            เข้าสู่ระบบ
+            {t('เข้าสู่ระบบ')}
           </motion.button>
         </div>
       </motion.div>

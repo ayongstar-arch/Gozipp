@@ -7,8 +7,10 @@ import { useActivePromotion } from '../../hooks/useActivePromotion';
 import { motion } from 'framer-motion';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
+import { useT } from '@/lib/i18n';
 
 const RegisterView: React.FC = () => {
+  const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const { setUser, setOtpPurpose } = useAuthStore();
   const { isLoading: authLoading, setIsLoading, setToastMessage } = useUIStore();
@@ -99,7 +101,7 @@ const RegisterView: React.FC = () => {
           success = true;
           setUsedBackendFallback(true);
         } else {
-          setError(data.message || data.error || 'ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่');
+          setError(data.message || data.error || t('ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่'));
         }
       } catch {
         setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -147,7 +149,7 @@ const RegisterView: React.FC = () => {
             sent = true;
             setUsedBackendFallback(true);
           } else {
-            setError(data.message || data.error || 'ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่');
+            setError(data.message || data.error || t('ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่'));
           }
         } catch {
           setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -263,7 +265,7 @@ const RegisterView: React.FC = () => {
         if (res.ok && (data.success || data.user || data.passengerId)) {
           completeAuthSuccess(data, phoneNumber);
         } else {
-          setError(data.message || data.error || 'รหัส OTP ไม่ถูกต้อง กรุณาลองใหม่');
+          setError(data.message || data.error || t('รหัส OTP ไม่ถูกต้อง กรุณาลองใหม่'));
         }
       } catch {
         setError('เกิดข้อผิดพลาดในการตรวจสอบ OTP');
@@ -295,7 +297,7 @@ const RegisterView: React.FC = () => {
         if (data.success || data.user || data.passengerId) {
           completeAuthSuccess(data, phoneNumber);
         } else {
-          setError(data.message || 'ไม่สามารถลงทะเบียนได้ กรุณาลองใหม่');
+          setError(data.message || t('ไม่สามารถลงทะเบียนได้ กรุณาลองใหม่'));
         }
       } catch (err: any) {
         setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -392,13 +394,13 @@ const RegisterView: React.FC = () => {
             className="text-center mb-5 mt-1"
           >
             <h2 className="text-3xl font-extrabold text-white mb-1.5 tracking-tight drop-shadow-lg">
-              {otpStep ? 'ยืนยันรหัส OTP' : 'ลงทะเบียนใหม่'}
+              {otpStep ? 'ยืนยันรหัส OTP' : t('ลงทะเบียนใหม่')}
             </h2>
             <div className="text-gray-300 font-medium text-xs space-y-0.5 drop-shadow-md text-balance">
               {otpStep ? (
-                <p>กรอกรหัส 6 หลักเพื่อเปิดใช้งานบัญชีของคุณ</p>
+                <p>{t('กรอกรหัส 6 หลักเพื่อเปิดใช้งานบัญชีของคุณ')}</p>
               ) : (
-                <p>เข้าร่วม GOZIPP เดินทางฉลาด รวดเร็ว ทั่วเมือง</p>
+                <p>{t('เข้าร่วม GOZIPP เดินทางฉลาด รวดเร็ว ทั่วเมือง')}</p>
               )}
             </div>
           </motion.div>
@@ -436,8 +438,8 @@ const RegisterView: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span className="text-base">🎁</span>
                       <div>
-                        <span className="font-bold text-white block">สิทธิพิเศษสมัครผู้โดยสารใหม่</span>
-                        <span className="text-[11px] text-emerald-400">รับแต้มเดินทางฟรีทันทีเมื่อลงทะเบียน</span>
+                        <span className="font-bold text-white block">{t('สิทธิพิเศษสมัครผู้โดยสารใหม่')}</span>
+                        <span className="text-[11px] text-emerald-400">{t('รับแต้มเดินทางฟรีทันทีเมื่อลงทะเบียน')}</span>
                       </div>
                     </div>
                     <span className="font-black text-[#39B54A] bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30 text-xs shrink-0">
@@ -447,7 +449,7 @@ const RegisterView: React.FC = () => {
                 )}
 
                 <label className="block relative">
-                  <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">ชื่อ-นามสกุล</span>
+                  <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">{t('ชื่อ-นามสกุล')}</span>
                   <input
                     type="text"
                     placeholder="เช่น สมชาย ใจดี"
@@ -459,7 +461,7 @@ const RegisterView: React.FC = () => {
                 </label>
 
                 <label className="block relative">
-                  <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">เบอร์โทรศัพท์</span>
+                  <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">{t('เบอร์โทรศัพท์')}</span>
                   <input
                     type="tel"
                     placeholder="081-234-5678"
@@ -486,16 +488,16 @@ const RegisterView: React.FC = () => {
                   <div className="flex items-center justify-between p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
                     <div className="flex items-center gap-2">
                       <span className="text-base">🎁</span>
-                      <span>รหัสแนะนำ: <strong className="text-white tracking-wider">{referralCode}</strong></span>
+                      <span>{t('รหัสแนะนำ:')} <strong className="text-white tracking-wider">{referralCode}</strong></span>
                     </div>
                     <span className="text-[10px] bg-emerald-500/20 px-2.5 py-1 rounded-full font-bold uppercase tracking-wider text-gozipp-green">
-                      รับสิทธิ์นั่งฟรี 3 เที่ยว
+                      {t('รับสิทธิ์นั่งฟรี 3 เที่ยว')}
                     </span>
                   </div>
                 ) : (
                   <label className="block relative">
                     <span className="absolute -top-3 left-6 bg-black px-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider z-10">
-                      รหัสแนะนำเพื่อน (ถ้ามี)
+                      {t('รหัสแนะนำเพื่อน (ถ้ามี)')}
                     </span>
                     <input
                       type="text"
@@ -516,7 +518,7 @@ const RegisterView: React.FC = () => {
               >
                 {/* Header Info */}
                 <div className="text-center space-y-1">
-                  <p className="text-gray-400 text-xs">ระบบได้ส่งรหัสยืนยัน 6 หลัก (OTP) ไปที่เบอร์</p>
+                  <p className="text-gray-400 text-xs">{t('ระบบได้ส่งรหัสยืนยัน 6 หลัก (OTP) ไปที่เบอร์')}</p>
                   <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-full mt-1">
                     <span className="w-2 h-2 rounded-full bg-[#A3FF3F] animate-pulse" />
                     <span className="text-[#A3FF3F] font-black text-base tracking-wider font-mono">{formData.phone}</span>
@@ -547,9 +549,9 @@ const RegisterView: React.FC = () => {
                 <div className="flex flex-col items-center gap-3 pt-1">
                   {countdown > 0 ? (
                     <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 border border-white/10 text-xs text-gray-400 shadow-sm">
-                      <span>⏱️ ขอรหัสใหม่ได้ในอีก</span>
+                      <span>{t('⏱️ ขอรหัสใหม่ได้ในอีก')}</span>
                       <strong className="text-white font-mono bg-white/10 px-2 py-0.5 rounded-md text-xs">{countdown}</strong>
-                      <span>วินาที</span>
+                      <span>{t('วินาที')}</span>
                     </div>
                   ) : (
                     <button
@@ -567,7 +569,7 @@ const RegisterView: React.FC = () => {
                       >
                         <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                       </svg>
-                      <span>{isResending ? 'กำลังส่งรหัส OTP ใหม่...' : 'ขอรับรหัส OTP อีกครั้ง (Resend OTP)'}</span>
+                      <span>{isResending ? 'กำลังส่งรหัส OTP ใหม่...' : t('ขอรับรหัส OTP อีกครั้ง (Resend OTP)')}</span>
                     </button>
                   )}
 
@@ -581,8 +583,8 @@ const RegisterView: React.FC = () => {
                     }}
                     className="text-xs text-gray-400 hover:text-white transition-colors flex items-center gap-1.5 pt-1"
                   >
-                    <span>เบอร์โทรศัพท์ไม่ถูกต้อง?</span>
-                    <span className="text-[#A3FF3F] font-bold underline underline-offset-2">แก้ไขเบอร์โทรศัพท์</span>
+                    <span>{t('เบอร์โทรศัพท์ไม่ถูกต้อง?')}</span>
+                    <span className="text-[#A3FF3F] font-bold underline underline-offset-2">{t('แก้ไขเบอร์โทรศัพท์')}</span>
                   </button>
                 </div>
 
@@ -595,7 +597,7 @@ const RegisterView: React.FC = () => {
                   >
                     <span className="flex items-center gap-1.5">
                       <span>❓</span>
-                      <span>ไม่ได้รับรหัส OTP? แตะเพื่อดูวิธีแก้ไข</span>
+                      <span>{t('ไม่ได้รับรหัส OTP? แตะเพื่อดูวิธีแก้ไข')}</span>
                     </span>
                     <span className="text-xs font-bold">{showHelp ? '▲' : '▼'}</span>
                   </button>
@@ -609,26 +611,26 @@ const RegisterView: React.FC = () => {
                       <div className="flex items-start gap-2">
                         <span>📱</span>
                         <div>
-                          <strong className="text-white">ตรวจสอบเบอร์โทร:</strong> ระบบส่งไปที่{' '}
-                          <span className="text-[#A3FF3F] font-mono">{formData.phone}</span> หากเบอร์ผิดสามารถกด "แก้ไขเบอร์โทรศัพท์" ด้านบนได้ทันที
+                          <strong className="text-white">{t('ตรวจสอบเบอร์โทร:')}</strong> ระบบส่งไปที่{' '}
+                          <span className="text-[#A3FF3F] font-mono">{formData.phone}</span> {t('หากเบอร์ผิดสามารถกด "แก้ไขเบอร์โทรศัพท์" ด้านบนได้ทันที')}
                         </div>
                       </div>
                       <div className="flex items-start gap-2">
                         <span>📶</span>
                         <div>
-                          <strong className="text-white">สัญญาณมือถือ:</strong> ตรวจสอบว่าสัญญาณโทรศัพท์ปกติ และไม่ได้เปิดโหมดเครื่องบิน (Airplane Mode)
+                          <strong className="text-white">{t('สัญญาณมือถือ:')}</strong> {t('ตรวจสอบว่าสัญญาณโทรศัพท์ปกติ และไม่ได้เปิดโหมดเครื่องบิน (Airplane Mode)')}
                         </div>
                       </div>
                       <div className="flex items-start gap-2">
                         <span>📩</span>
                         <div>
-                          <strong className="text-white">กล่องข้อความขยะ:</strong> ตรวจสอบในโฟลเดอร์ SMS สแปม หรือรายการเบอร์ที่ถูกบล็อก
+                          <strong className="text-white">{t('กล่องข้อความขยะ:')}</strong> {t('ตรวจสอบในโฟลเดอร์ SMS สแปม หรือรายการเบอร์ที่ถูกบล็อก')}
                         </div>
                       </div>
                       <div className="flex items-start gap-2">
                         <span>⏱️</span>
                         <div>
-                          <strong className="text-white">ความล่าช้าของเครือข่าย:</strong> ผู้ให้บริการเครือข่ายอาจใช้เวลาจัดส่ง 1-2 นาที เมื่อเวลานับถอยหลังหมดสามารถกด "ขอรับรหัส OTP อีกครั้ง" ได้ทันที
+                          <strong className="text-white">{t('ความล่าช้าของเครือข่าย:')}</strong> {t('ผู้ให้บริการเครือข่ายอาจใช้เวลาจัดส่ง 1-2 นาที เมื่อเวลานับถอยหลังหมดสามารถกด "ขอรับรหัส OTP อีกครั้ง" ได้ทันที')}
                         </div>
                       </div>
                     </motion.div>
@@ -657,7 +659,7 @@ const RegisterView: React.FC = () => {
                   ? 'กำลังดำเนินการ...'
                   : otpStep
                     ? 'ยืนยันรหัส OTP'
-                    : 'ขอรับรหัส OTP'}
+                    : t('ขอรับรหัส OTP')}
               </span>
             </motion.button>
           </motion.form>
@@ -673,7 +675,7 @@ const RegisterView: React.FC = () => {
                 className="flex items-center w-full my-6"
               >
                 <div className="flex-1 h-px bg-white/10"></div>
-                <span className="px-4 text-xs font-medium text-gray-500">หรือสมัครด้วย</span>
+                <span className="px-4 text-xs font-medium text-gray-500">{t('หรือสมัครด้วย')}</span>
                 <div className="flex-1 h-px bg-white/10"></div>
               </motion.div>
 

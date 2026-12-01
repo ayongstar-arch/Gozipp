@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { apiFetch } from '../../services/api';
 import { Download, QrCode, ArrowLeft, CheckCircle2, AlertTriangle, X, Smartphone } from 'lucide-react';
+import { useT } from '@/lib/i18n';
 
 interface Transaction {
   id: string;
@@ -33,6 +34,7 @@ const TXN_LABELS: Record<string, string> = {
 };
 
 const WalletView: React.FC = () => {
+  const t = useT();
   const { user } = useAuthStore();
   const { setToastMessage } = useUIStore();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -68,7 +70,7 @@ const WalletView: React.FC = () => {
         type: 'BONUS',
         point_change: balance,
         amount_baht: balance,
-        note: 'โบนัสต้อนรับผู้โดยสารใหม่ (Welcome Bonus)',
+        note: t('โบนัสต้อนรับผู้โดยสารใหม่ (Welcome Bonus)'),
         created_at: new Date().toISOString()
       }] : []);
 
@@ -125,7 +127,7 @@ const WalletView: React.FC = () => {
       setTopupStep('QR');
       setToastMessage(`📲 สร้าง QR Code พร้อมเพย์ ${effectiveAmount} บาท สำเร็จ!`);
     } catch (err: any) {
-      setToastMessage('❌ ' + (err.message || 'ไม่สามารถสร้างรายการเติมเงินได้'));
+      setToastMessage('❌ ' + (err.message || t('ไม่สามารถสร้างรายการเติมเงินได้')));
     } finally {
       setIsSubmitting(false);
     }
@@ -183,7 +185,7 @@ const WalletView: React.FC = () => {
         setToastMessage('⏳ ยังไม่ได้รับการยืนยันจากธนาคาร ระบบจะเติมแต้มให้อัตโนมัติเมื่อชำระสำเร็จ');
       }
     } catch (err: any) {
-      if (!silent) setToastMessage('❌ ' + (err.message || 'ตรวจสอบสถานะไม่สำเร็จ'));
+      if (!silent) setToastMessage('❌ ' + (err.message || t('ตรวจสอบสถานะไม่สำเร็จ')));
     } finally {
       if (!silent) setIsSubmitting(false);
     }
@@ -212,7 +214,7 @@ const WalletView: React.FC = () => {
 
   return (
     <div className="p-6 pb-24 font-kanit">
-      <h2 className="text-2xl font-black text-slate-800 mb-6 tracking-tight">กระเป๋าเงิน</h2>
+      <h2 className="text-2xl font-black text-slate-800 mb-6 tracking-tight">{t('กระเป๋าเงิน')}</h2>
 
       {/* Balance Card */}
       <div
@@ -226,15 +228,15 @@ const WalletView: React.FC = () => {
         <div className="absolute -bottom-8 -left-8 w-32 h-32 bg-white/5 rounded-full pointer-events-none" />
         <div className="relative z-10">
           <div className="text-xs font-bold opacity-70 mb-1 uppercase tracking-widest">
-            {balance < 0 ? 'แต้มติดลบ (ค้างชำระฉุกเฉิน)' : 'แต้มคงเหลือ'}
+            {balance < 0 ? 'แต้มติดลบ (ค้างชำระฉุกเฉิน)' : t('แต้มคงเหลือ')}
           </div>
           <div className="text-6xl font-black mb-1 tracking-tight">
-            {balance.toLocaleString()} <span className="text-xl opacity-70 font-normal">แต้ม</span>
+            {balance.toLocaleString()} <span className="text-xl opacity-70 font-normal">{t('แต้ม')}</span>
           </div>
           {balance < 0 && (
             <div className="inline-flex items-center gap-1.5 bg-black/30 border border-white/20 rounded-full px-3 py-1 text-xs font-bold mb-4">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-              <span>มียอดค้างชำระฉุกเฉิน เมื่อเติมเงินจะหักลบยอดหนี้อัตโนมัติ</span>
+              <span>{t('มียอดค้างชำระฉุกเฉิน เมื่อเติมเงินจะหักลบยอดหนี้อัตโนมัติ')}</span>
             </div>
           )}
           {balance >= 0 && <div className="mb-6" />}
@@ -251,7 +253,7 @@ const WalletView: React.FC = () => {
             }`}
           >
             <span className="text-base">➕</span>
-            <span>{balance < 0 ? 'เติมเงินเพื่อเคลียร์ยอดหนี้ (PromptPay)' : 'เติมเงิน / ซื้อแต้ม (PromptPay QR)'}</span>
+            <span>{balance < 0 ? 'เติมเงินเพื่อเคลียร์ยอดหนี้ (PromptPay)' : t('เติมเงิน / ซื้อแต้ม (PromptPay QR)')}</span>
           </button>
         </div>
       </div>
@@ -267,8 +269,8 @@ const WalletView: React.FC = () => {
                 {/* Header */}
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <h3 className="text-xl font-black text-slate-900 tracking-tight">เติมเงินกระเป๋า GoZipp</h3>
-                    <p className="text-xs text-slate-400 mt-0.5">เลือกหรือระบุจำนวนเงินที่ต้องการ (1 บาท = 1 แต้ม)</p>
+                    <h3 className="text-xl font-black text-slate-900 tracking-tight">{t('เติมเงินกระเป๋า GoZipp')}</h3>
+                    <p className="text-xs text-slate-400 mt-0.5">{t('เลือกหรือระบุจำนวนเงินที่ต้องการ (1 บาท = 1 แต้ม)')}</p>
                   </div>
                   <button
                     onClick={handleCloseModal}
@@ -281,7 +283,7 @@ const WalletView: React.FC = () => {
                 {/* Preset Chips */}
                 <div className="mb-4">
                   <label className="text-[11px] font-bold text-slate-500 mb-2 block uppercase tracking-wider">
-                    เลือกจำนวนเงินด่วน
+                    {t('เลือกจำนวนเงินด่วน')}
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {TOPUP_OPTIONS.map((amt) => {
@@ -310,7 +312,7 @@ const WalletView: React.FC = () => {
                 {/* Custom Amount Input Box */}
                 <div className="mb-4">
                   <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
-                    หรือระบุจำนวนเงินเอง (บาท)
+                    {t('หรือระบุจำนวนเงินเอง (บาท)')}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -329,7 +331,7 @@ const WalletView: React.FC = () => {
                     <span className="absolute right-4 font-black text-slate-400 text-sm">฿</span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1.5 px-1">
-                    <span>ขั้นต่ำ 20 บาท • 1 บาท = 1 แต้ม</span>
+                    <span>{t('ขั้นต่ำ 20 บาท • 1 บาท = 1 แต้ม')}</span>
                     {effectiveAmount >= 20 && (
                       <span className="text-emerald-600 font-bold">≈ +{effectiveAmount} แต้ม</span>
                     )}
@@ -339,7 +341,7 @@ const WalletView: React.FC = () => {
                 {/* Balance & Debt Projection */}
                 {balance < 0 && effectiveAmount >= 20 && (
                   <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs text-emerald-800 mb-5">
-                    <span className="font-bold block mb-1">ระบบจะนำไป Balance หักล้างยอดหนี้อัตโนมัติ:</span>
+                    <span className="font-bold block mb-1">{t('ระบบจะนำไป Balance หักล้างยอดหนี้อัตโนมัติ:')}</span>
                     <div className="text-[11px] text-emerald-700">
                       ยอดติดลบ {balance} + เติม {effectiveAmount} = แต้มคงเหลือสุทธิ{' '}
                       <strong className="text-emerald-900 font-extrabold">{balance + effectiveAmount} แต้ม</strong>
@@ -368,7 +370,7 @@ const WalletView: React.FC = () => {
                     onClick={handleCloseModal}
                     className="w-full py-2.5 rounded-xl border border-slate-200 font-bold text-slate-500 hover:text-slate-800 text-xs transition-colors"
                   >
-                    ยกเลิก
+                    {t('ยกเลิก')}
                   </button>
                 </div>
               </>
@@ -382,7 +384,7 @@ const WalletView: React.FC = () => {
                     className="flex items-center gap-1 text-slate-500 hover:text-slate-800 text-xs font-bold"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>เปลี่ยนจำนวนเงิน</span>
+                    <span>{t('เปลี่ยนจำนวนเงิน')}</span>
                   </button>
                   <button
                     onClick={handleCloseModal}
@@ -398,9 +400,9 @@ const WalletView: React.FC = () => {
                     <div className="bg-white text-[#003B70] font-black text-[10px] px-1.5 py-0.5 rounded leading-none">
                       THAI QR
                     </div>
-                    <span className="text-xs font-black tracking-wide">พร้อมเพย์ (PromptPay)</span>
+                    <span className="text-xs font-black tracking-wide">{t('พร้อมเพย์ (PromptPay)')}</span>
                   </div>
-                  <span className="text-[10px] text-blue-200 font-medium">สแกนได้ทุกธนาคาร</span>
+                  <span className="text-[10px] text-blue-200 font-medium">{t('สแกนได้ทุกธนาคาร')}</span>
                 </div>
 
                 {/* QR Code Image Container */}
@@ -415,9 +417,9 @@ const WalletView: React.FC = () => {
                   </div>
 
                   <div className="mt-3 text-center">
-                    <div className="text-[11px] text-slate-500 font-medium">จำนวนเงินที่ต้องชำระ</div>
+                    <div className="text-[11px] text-slate-500 font-medium">{t('จำนวนเงินที่ต้องชำระ')}</div>
                     <div className="text-3xl font-black text-slate-900 tracking-tight">
-                      {paymentData?.amount.toFixed(2)} <span className="text-base font-bold text-slate-600">บาท</span>
+                      {paymentData?.amount.toFixed(2)} <span className="text-base font-bold text-slate-600">{t('บาท')}</span>
                     </div>
                     <div className="text-[10px] text-emerald-600 font-bold mt-0.5">
                       ได้รับ +{paymentData?.amount} แต้มทันทีหลังโอน
@@ -428,11 +430,11 @@ const WalletView: React.FC = () => {
                 {/* Receiver Info */}
                 <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-left mb-3.5 space-y-1">
                   <div className="flex justify-between text-slate-500 text-[11px]">
-                    <span>บัญชีผู้รับ:</span>
-                    <span className="font-bold text-slate-800">GoZipp Official (พร้อมเพย์)</span>
+                    <span>{t('บัญชีผู้รับ:')}</span>
+                    <span className="font-bold text-slate-800">{t('GoZipp Official (พร้อมเพย์)')}</span>
                   </div>
                   <div className="flex justify-between text-slate-500 text-[11px]">
-                    <span>รหัสอ้างอิง:</span>
+                    <span>{t('รหัสอ้างอิง:')}</span>
                     <span className="font-mono font-bold text-slate-700 text-[10px]">{paymentData?.paymentRef}</span>
                   </div>
                 </div>
@@ -441,9 +443,9 @@ const WalletView: React.FC = () => {
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-[11px] text-blue-800 text-left w-full mb-3.5 flex items-start gap-2">
                   <Smartphone className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                   <div>
-                    <strong>วิธีสแกนด้วยโมบายแบงค์กิ้ง:</strong>
+                    <strong>{t('วิธีสแกนด้วยโมบายแบงค์กิ้ง:')}</strong>
                     <div className="text-[10px] text-blue-700 mt-0.5 leading-relaxed">
-                      กดปุ่ม <strong>"บันทึกภาพ QR Code"</strong> ด้านล่าง แล้วเปิดแอปธนาคารของคุณ (K PLUS / SCB EASY / Krungthai NEXT ฯลฯ) เลือก <strong>"สแกน"</strong> แล้วเลือกภาพจากอัลบั้ม
+                      {t('กดปุ่ม')} <strong>{t('"บันทึกภาพ QR Code"')}</strong> {t('ด้านล่าง แล้วเปิดแอปธนาคารของคุณ (K PLUS / SCB EASY / Krungthai NEXT ฯลฯ) เลือก')} <strong>{t('"สแกน"')}</strong> {t('แล้วเลือกภาพจากอัลบั้ม')}
                     </div>
                   </div>
                 </div>
@@ -455,7 +457,7 @@ const WalletView: React.FC = () => {
                   className="w-full py-3 px-4 rounded-xl font-bold text-xs text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors flex items-center justify-center gap-2 mb-2 active:scale-98 shadow-sm"
                 >
                   <Download className="w-4 h-4 text-emerald-600" />
-                  <span>{isSavingImage ? 'กำลังดาวน์โหลด...' : '📥 บันทึกภาพ QR Code (ลงเครื่อง)'}</span>
+                  <span>{isSavingImage ? 'กำลังดาวน์โหลด...' : t('📥 บันทึกภาพ QR Code (ลงเครื่อง)')}</span>
                 </button>
 
                 {/* Confirm Paid Button */}
@@ -469,7 +471,7 @@ const WalletView: React.FC = () => {
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>ฉันโอนเงินเรียบร้อยแล้ว</span>
+                      <span>{t('ฉันโอนเงินเรียบร้อยแล้ว')}</span>
                     </>
                   )}
                 </button>
@@ -481,7 +483,7 @@ const WalletView: React.FC = () => {
 
       {/* Transaction History */}
       <div>
-        <h3 className="font-black text-slate-800 mb-4 tracking-tight">รายการธุรกรรม</h3>
+        <h3 className="font-black text-slate-800 mb-4 tracking-tight">{t('รายการธุรกรรม')}</h3>
         {isLoading ? (
           <div className="text-center py-8 text-slate-300">
             <div className="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
@@ -489,8 +491,8 @@ const WalletView: React.FC = () => {
         ) : displayTransactions.length === 0 ? (
           <div className="text-center py-16 text-slate-400">
             <div className="text-5xl mb-4">📭</div>
-            <div className="font-bold mb-1">ยังไม่มีรายการ</div>
-            <div className="text-xs">ธุรกรรมจะแสดงที่นี่หลังใช้งาน</div>
+            <div className="font-bold mb-1">{t('ยังไม่มีรายการ')}</div>
+            <div className="text-xs">{t('ธุรกรรมจะแสดงที่นี่หลังใช้งาน')}</div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -524,7 +526,7 @@ const WalletView: React.FC = () => {
                   }`}
                 >
                   <div>{tx.point_change > 0 ? `+${tx.point_change}` : tx.point_change}</div>
-                  <div className="text-[9px] font-medium opacity-60">แต้ม</div>
+                  <div className="text-[9px] font-medium opacity-60">{t('แต้ม')}</div>
                 </div>
               </div>
             ))}
