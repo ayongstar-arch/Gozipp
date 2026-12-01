@@ -5,6 +5,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../../services/api';
+import ReportIssueModal from '../../components/ReportIssueModal';
 
 interface Trip {
   id: string;
@@ -31,6 +32,7 @@ const STATUS_MAP: Record<string, { label: string; color: string }> = {
 };
 
 const HistoryView: React.FC = () => {
+  const [reportTripId, setReportTripId] = useState<string | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(1);
@@ -177,6 +179,9 @@ const HistoryView: React.FC = () => {
                     </div>
                   </div>
                 )}
+                <button type="button" onClick={() => setReportTripId(trip.id)} className="mt-3 text-xs font-semibold text-slate-500 underline underline-offset-2">
+                  แจ้งปัญหา / ลืมของ
+                </button>
               </div>
             );
           })}
@@ -192,6 +197,7 @@ const HistoryView: React.FC = () => {
           )}
         </div>
       )}
+      <ReportIssueModal tripId={reportTripId} onClose={() => setReportTripId(null)} />
     </div>
   );
 };

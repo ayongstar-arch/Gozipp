@@ -298,6 +298,12 @@ export class FirebaseVerifyDto {
 }
 
 export class RideRequestDto {
+  /** Optional coupon code; validated on the server before the fee is set. */
+  @IsOptional()
+  @IsString()
+  @Length(2, 40)
+  promoCode?: string;
+
   @Transform(({ value }) => (value && typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined))
   @IsString()
   @IsOptional()

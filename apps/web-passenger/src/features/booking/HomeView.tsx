@@ -47,6 +47,7 @@ import {
   Smartphone,
   Car,
 } from 'lucide-react';
+import PromoCodeInput from '../../components/PromoCodeInput';
 
 // Dynamic import for Leaflet map to prevent SSR errors
 const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), {
@@ -1489,6 +1490,11 @@ export default function HomeView() {
             ) : null}
           </div>
         )}
+
+        {/* Coupon (validated again on the server when the ride is requested) */}
+        <div className="pointer-events-auto w-full max-w-full">
+          <PromoCodeInput />
+        </div>
 
         {/* Main CTA Button: เรียกวิน / ยืนยันนัดหมาย */}
         <div className="pointer-events-auto w-full max-w-full">

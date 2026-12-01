@@ -582,7 +582,7 @@ export class PassengerService implements OnModuleInit {
           distance_km: route.distanceKm,
           fare: tripFare,
           // Platform fee in points (GP 0%): this, not the cash fare, is what the wallet is charged.
-          credits_used: hasFreeRides ? 0 : pointsRequired,
+          credits_used: hasFreeRides ? 0 : Math.max(0, pointsRequired - Math.max(0, Number((dto as any).promoDiscountPoints) || 0)),
           status: tripStatus,
           scheduled_at: scheduledDate || undefined,
           preferred_driver_id: dto.preferredDriverId || undefined,
@@ -596,7 +596,7 @@ export class PassengerService implements OnModuleInit {
           await this.tripRepo.query(
             `INSERT INTO trips (id, passenger_id, service_type, pickup_address, dest_address, distance_km, fare, credits_used, status, scheduled_at, preferred_driver_id, idempotency_key, arrival_verified, arrival_verification_status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, (hasFreeRides ? 0 : pointsRequired), tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
+            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, (hasFreeRides ? 0 : Math.max(0, pointsRequired - Math.max(0, Number((dto as any).promoDiscountPoints) || 0))), tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
           );
         } catch (fbErr: any) {
           this.logger.error(`Fallback trip insert failed: ${fbErr.message}`);

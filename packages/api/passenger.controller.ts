@@ -198,7 +198,22 @@ export class RideController {
       if (!body.passengerId) {
         throw new BadRequestException('ไม่พบรหัสผู้โดยสาร กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
       }
-      return await this.passengerService.requestRide(body);
+      // Coupon: validated here on the server; the discount travels on a field the client cannot set.
+      let promo: any = null;
+      if (body.promoCode && this.promotionService) {
+        promo = await this.promotionService.validateAndRedeemCode({
+          code: body.promoCode, passengerId: body.passengerId, serviceType: body.serviceType, commitRedemption: false,
+        });
+        (body as any).promoDiscountPoints = Number(promo?.discountPoints) || 0;
+      }
+      const ride: any = await this.passengerService.requestRide(body);
+      if (promo && ride?.tripId) {
+        await this.promotionService!.validateAndRedeemCode({
+          code: body.promoCode!, passengerId: body.passengerId, serviceType: body.serviceType, commitRedemption: true, tripId: ride.tripId,
+        }).catch((e: any) => this.logger.warn(`Promo commit failed for ${ride.tripId}: ${e?.message || e}`));
+        return { ...ride, promoCodeApplied: String(body.promoCode).toUpperCase(), promoDiscountPoints: (body as any).promoDiscountPoints };
+      }
+      return ride;
     } catch (err: any) {
       this.logger.error(`Failed to request ride: ${err?.message || err}`, err?.stack);
       if (err instanceof BadRequestException) throw err;

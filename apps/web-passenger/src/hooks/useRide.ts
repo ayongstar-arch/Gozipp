@@ -9,6 +9,7 @@ import { useUIStore } from '../stores/uiStore';
 import { supabase } from '../lib/supabaseClient';
 import { apiFetch } from '../services/api';
 import { socket } from '../services/socket';
+import { getPendingPromo, setPendingPromo } from '@/lib/pendingPromo';
 
 export interface RideEstimate {
   tripId: string;
@@ -305,6 +306,7 @@ export const useRide = () => {
         taxiCategory: options?.taxiCategory,
         scheduledAt: options?.scheduledAt,
         preferredDriverId: options?.preferredDriverId,
+        promoCode: getPendingPromo(),
       };
       if (passengerId) {
         payload.passengerId = passengerId;
@@ -329,6 +331,7 @@ export const useRide = () => {
         eta: data.eta,
       });
       setCurrentTripId(data.tripId);
+      if (payload.promoCode) setPendingPromo(null); // coupon is used by this trip
       const isSched = data.status === 'SCHEDULED';
       setIsSearching(!isSched);
       setRideStatus(data.status || 'SEARCHING');
