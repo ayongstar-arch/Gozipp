@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { driverSoundManager } from '../services/sound.service';
+import { enableJobPush } from '../lib/push';
 
 /**
  * While the driver is online:
@@ -20,6 +21,11 @@ export function useDriverWellbeing(isOnline: boolean): { restReminder: string | 
   const [restReminder, setRestReminder] = useState<string | null>(null);
   const [onlineMinutes, setOnlineMinutes] = useState(0);
   const [dismissedLevel, setDismissedLevel] = useState(0);
+
+  // Background job-offer alerts (Web Push) once the driver is online.
+  useEffect(() => {
+    if (isOnline) void enableJobPush().catch(() => undefined);
+  }, [isOnline]);
 
   // Screen wake lock
   useEffect(() => {

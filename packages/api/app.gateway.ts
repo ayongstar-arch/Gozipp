@@ -96,6 +96,10 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
                 trip,
                 expiresInSeconds: offer.timeoutSeconds,
               });
+              void this.redis.publish('push:job-offer', JSON.stringify({
+                driverId: telemetry.assignedDriverId, tripId, serviceType: 'TAXI',
+                pickupAddress: (trip as any)?.pickup?.address, expiresInSeconds: offer.timeoutSeconds,
+              })).catch(() => undefined);
               setTimeout(
                 () => void this.expireTaxiOffer(tripId, offer.offerId, telemetry.assignedDriverId!),
                 offer.timeoutSeconds * 1000,
@@ -135,6 +139,10 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         trip,
         expiresInSeconds: 15,
       });
+      // Background alert (app hidden / screen locked) via Web Push; see common/push.service.ts.
+      void this.redis.publish('push:job-offer', JSON.stringify({
+        driverId, tripId, serviceType: 'MOTO', pickupAddress: (trip as any)?.pickup?.address, expiresInSeconds: 15,
+      })).catch(() => undefined);
 
       setTimeout(() => void this.expireDriverOffer(tripId, driverId!, stationId), 15000);
     } finally {

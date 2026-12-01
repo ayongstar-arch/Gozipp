@@ -66,6 +66,7 @@ import { ConsentAdminController } from './common/consent.controller';
 import { OtpMetricsController } from './common/otp-metrics';
 import { ScheduledRideWorker } from './scheduled-ride.worker';
 import { RoleNameMigration } from './common/role-normalize';
+import { PushService, PushTokenController } from './common/push.service';
 
 @Global()
 @Module({
@@ -163,6 +164,7 @@ import { RoleNameMigration } from './common/role-normalize';
     ]),
   ],
   controllers: [
+    PushTokenController,
     ConsentAdminController,
     OtpMetricsController,
     DriverController,
@@ -177,6 +179,7 @@ import { RoleNameMigration } from './common/role-normalize';
     UploadController // NEW
   ],
   providers: [
+    PushService,
     RoleNameMigration,
     ScheduledRideWorker,
     AppGateway,
