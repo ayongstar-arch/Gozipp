@@ -17,6 +17,7 @@ import { SoundSettingsModal } from './SoundSettingsModal';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import VehicleManager from './VehicleManager';
+import TripSummaryModal, { CompletedTrip } from './TripSummaryModal';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -111,6 +112,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     // Sound & Notification Settings Modal
     const [isSoundModalOpen, setIsSoundModalOpen] = useState(false);
     const [isVehicleManagerOpen, setIsVehicleManagerOpen] = useState(false);
+    const [completedTrip, setCompletedTrip] = useState<CompletedTrip | null>(null);
 
     // Notification State
     const [isLineConnected, setIsLineConnected] = useState(false);
@@ -1170,6 +1172,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     const handleCompleteJob = () => {
         if (activeTripId) socket.emit('TRIP_COMPLETE', { tripId: activeTripId });
+        // Show the cash-collection / unpaid report / rating screen for this trip.
+        const doneId = activeJob?.tripId || activeTripId;
+        if (doneId) {
+            setCompletedTrip({ tripId: doneId, fare: Number(activeJob?.fare || 0), passengerName: activeJob?.passengerName, serviceType: activeJob?.serviceType });
+        }
         setMatchedRider(undefined);
         setActiveJob(null);
         setOffRouteAlert(null);
@@ -2599,6 +2606,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 {/* Sound & Notification Settings Modal */}
                 <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
 <VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
+<TripSummaryModal trip={completedTrip} onClose={() => setCompletedTrip(null)} />
             </div>
         );
     }
@@ -2821,6 +2829,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             {/* Sound & Notification Settings Modal */}
             <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
 <VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
+<TripSummaryModal trip={completedTrip} onClose={() => setCompletedTrip(null)} />
         </div>
     );
 };
