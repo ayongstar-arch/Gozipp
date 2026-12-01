@@ -253,6 +253,19 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS preferred_driver_id VARCHAR(50);`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS driver_note TEXT;`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS trip_route_events (
+        id BIGSERIAL PRIMARY KEY,
+        trip_id UUID NOT NULL,
+        driver_id UUID,
+        event_type VARCHAR(20) NOT NULL,
+        distance_m INTEGER,
+        lat DOUBLE PRECISION,
+        lng DOUBLE PRECISION,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trip_route_events_trip ON trip_route_events (trip_id, created_at DESC);`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN pickup_location DROP NOT NULL;`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN dest_location DROP NOT NULL;`);
     await this.safeQuery(`

@@ -12,7 +12,7 @@ import { useRide } from '../../hooks/useRide';
 import { apiFetch } from '../../services/api';
 import SOSButton from '@/components/SOSButton';
 import ChatModal from '@/components/ChatModal';
-import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check } from 'lucide-react';
+import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check, AlertTriangle } from 'lucide-react';
 
 const LiveMapView = dynamic(() => import('@/components/LiveMapView'), { ssr: false });
 
@@ -25,7 +25,7 @@ const RATING_TAGS = [
 ];
 
 const TrackingView: React.FC = () => {
-  const { activeDriver, myLocation, driverLocation, rideStatus, currentTripId, resetRide } = useRideStore();
+  const { activeDriver, myLocation, driverLocation, rideStatus, currentTripId, resetRide, offRouteAlert } = useRideStore();
   const { user } = useAuthStore();
   const { setToastMessage } = useUIStore();
   useRide();
@@ -181,8 +181,36 @@ const TrackingView: React.FC = () => {
           serviceType={isTaxiRide ? 'TAXI' : 'MOTO'}
         />
 
-        {/* Phase badge */}
-        <div className="absolute top-4 left-4 right-4 z-[400]">
+        {/* Phase badge + off-route alert */}
+        <div className="absolute top-4 left-4 right-4 z-[400] space-y-2">
+          {offRouteAlert?.active && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3 animate-pulse"
+            >
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex-1 min-w-0">
+                <div className="font-black text-sm">รถออกนอกเส้นทางที่แนะนำ</div>
+                <div className="text-[11px] opacity-90 mt-0.5">
+                  ห่างจากเส้นทางประมาณ{' '}
+                  {offRouteAlert.distanceM && offRouteAlert.distanceM >= 1000
+                    ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
+                    : `${Math.round(offRouteAlert.distanceM || 0)} ม.`}
+                  {' '}• หากผิดปกติ กรุณาติดต่อคนขับหรือแจ้งปัญหา
+                </div>
+              </div>
+              {activeDriver?.phone && (
+                <a
+                  href={`tel:${activeDriver.phone}`}
+                  aria-label="โทรหาคนขับ"
+                  className="shrink-0 bg-white/20 hover:bg-white/30 rounded-lg px-3 py-2 text-xs font-black flex items-center gap-1"
+                >
+                  <Phone className="w-3.5 h-3.5" aria-hidden="true" /> โทร
+                </a>
+              )}
+            </div>
+          )}
           <div className="bg-white rounded-xl px-4 py-3 shadow-lg flex items-center gap-3" role="status" aria-live="polite">
             <span className="text-2xl">{phase.icon}</span>
             <span className={`font-black text-sm ${phase.color}`}>{phase.label}</span>

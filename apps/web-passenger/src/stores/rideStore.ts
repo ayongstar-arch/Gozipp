@@ -29,6 +29,13 @@ interface DriverLocation {
   heading?: number;
 }
 
+export interface OffRouteAlert {
+  active: boolean;
+  distanceM?: number;
+  thresholdM?: number;
+  at?: string;
+}
+
 interface RideState {
   isSearching: boolean;
   activeDriver: Driver | null;
@@ -38,6 +45,7 @@ interface RideState {
   rideStatus: string | null;
   estimate: RideEstimate | null;
   driverLocation: DriverLocation | null;
+  offRouteAlert: OffRouteAlert | null;
 
   setIsSearching: (isSearching: boolean) => void;
   setActiveDriver: (driver: Driver | null) => void;
@@ -47,6 +55,7 @@ interface RideState {
   setRideStatus: (status: string | null) => void;
   setEstimate: (estimate: RideEstimate | null) => void;
   setDriverLocation: (location: DriverLocation | null) => void;
+  setOffRouteAlert: (alert: OffRouteAlert | null) => void;
   resetRide: () => void;
 }
 
@@ -59,6 +68,7 @@ export const useRideStore = create<RideState>((set) => ({
   rideStatus: null,
   estimate: null,
   driverLocation: null,
+  offRouteAlert: null,
 
   setIsSearching: (isSearching) => set({ isSearching }),
   setActiveDriver: (activeDriver) => set({ activeDriver }),
@@ -68,6 +78,7 @@ export const useRideStore = create<RideState>((set) => ({
   setRideStatus: (rideStatus) => set({ rideStatus }),
   setEstimate: (estimate) => set({ estimate }),
   setDriverLocation: (driverLocation) => set({ driverLocation }),
+  setOffRouteAlert: (offRouteAlert) => set({ offRouteAlert }),
   resetRide: () =>
     set({
       isSearching: false,
@@ -76,5 +87,6 @@ export const useRideStore = create<RideState>((set) => ({
       rideStatus: null,
       estimate: null,
       driverLocation: null,
+      offRouteAlert: null,
     }),
 }));

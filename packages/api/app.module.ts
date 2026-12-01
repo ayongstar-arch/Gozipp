@@ -58,6 +58,10 @@ import { TaxiMatchingService } from './taxi-matching.service';
 import { OutboxService } from './common/outbox.service';
 import { FareEstimationService } from './fare-estimation.service';
 import { ServiceZoneService } from './service-zone.service';
+import { StationService } from './station.service';
+import { BroadcastService } from './broadcast.service';
+import { SupportGovernanceService } from './support-governance.service';
+import { RouteDeviationService } from './route-deviation.service';
 
 @Global()
 @Module({
@@ -186,6 +190,10 @@ import { ServiceZoneService } from './service-zone.service';
     OutboxService,
     FareEstimationService,
     ServiceZoneService,
+    StationService,
+    BroadcastService,
+    SupportGovernanceService,
+    RouteDeviationService,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {

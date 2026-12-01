@@ -12,6 +12,7 @@ import { SosService } from './sos.service';
 import { TripActionDto } from './dtos';
 import { FairQueueService } from './fair-queue.service';
 import { TaxiMatchingService } from './taxi-matching.service';
+import { RouteDeviationService } from './route-deviation.service';
 import Redis from 'ioredis';
 
 @WebSocketGateway({
@@ -36,6 +37,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     private readonly sosService: SosService,
     private readonly jwtService: JwtService,
     private readonly fairQueueService: FairQueueService,
+    private readonly routeDeviationService: RouteDeviationService,
     @Optional()
     private readonly taxiMatchingService?: TaxiMatchingService,
   ) { }
@@ -257,6 +259,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
           lat: data.location.lat,
           lng: data.location.lng,
         });
+        void this.checkRouteDeviation(trip, user.userId, data.location.lat, data.location.lng);
       }
     }
   }
@@ -273,6 +276,45 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const trip = await this.driverService.getActiveTripForDriver(user.userId);
     if (!trip) return;
     this.server.to(`trip:${trip.id}`).emit('DRIVER_LOCATION_UPDATE', { tripId: trip.id, ...data });
+    void this.checkRouteDeviation(trip, user.userId, data.lat, data.lng);
+  }
+
+  /**
+   * Detects sustained route deviation during an active trip and notifies the
+   * passenger, driver and admin ops room. Detection is stateful server-side so
+   * a single GPS outlier never raises an alert.
+   */
+  private async checkRouteDeviation(trip: any, driverId: string, lat: number, lng: number) {
+    try {
+      const result = await this.routeDeviationService.evaluate(trip, driverId, lat, lng);
+      if (!result?.event) return;
+
+      const payload = {
+        tripId: trip.id,
+        type: result.event,
+        distanceM: Math.round(result.distanceM),
+        thresholdM: Math.round(result.thresholdM),
+        lat,
+        lng,
+        at: new Date().toISOString(),
+      };
+
+      this.server
+        .to(`trip:${trip.id}`)
+        .to(`user:${driverId}`)
+        .emit('TRIP_OFF_ROUTE', payload);
+      if (trip.passengerId) {
+        this.server.to(`user:${trip.passengerId}`).emit('TRIP_OFF_ROUTE', payload);
+      }
+      this.server.to('admin').emit('ADMIN_TRIP_OFF_ROUTE', payload);
+
+      this.logger.warn(
+        `${result.event} trip=${trip.id} driver=${driverId} ` +
+          `distance=${payload.distanceM}m threshold=${payload.thresholdM}m`,
+      );
+    } catch (error: any) {
+      this.logger.warn(`off-route check failed: ${error?.message || error}`);
+    }
   }
 
   // --- DRIVER: TRIP ACTIONS ---

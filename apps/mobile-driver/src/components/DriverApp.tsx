@@ -95,6 +95,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     // Active job (real dispatch data) + trip phase for navigation
     const [activeJob, setActiveJob] = useState<DriverJob | null>(null);
     const [tripPhase, setTripPhase] = useState<TripPhase>('TO_PICKUP');
+    const [offRouteAlert, setOffRouteAlert] = useState<{ active: boolean; distanceM: number; at?: string } | null>(null);
 
     // Admin ticket recovery (lost phone/SIM)
     const [recoveryTicket, setRecoveryTicket] = useState('');
@@ -1008,10 +1009,23 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             if (data?.status === 'DRIVER_ARRIVED' || data?.status === 'IN_PROGRESS') {
                 setTripPhase('TO_DEST');
             } else if (data?.status === 'COMPLETED' || data?.status === 'CANCELLED') {
+                setOffRouteAlert(null);
                 setMatchedRider(undefined);
                 setActiveJob(null);
                 setHasNewJob(false);
                 setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
+            }
+        };
+
+        const handleOffRoute = (data: any) => {
+            if (data?.type === 'OFF_ROUTE') {
+                setOffRouteAlert({
+                    active: true,
+                    distanceM: Number(data.distanceM) || 0,
+                    at: data.at,
+                });
+            } else if (data?.type === 'BACK_ON_ROUTE') {
+                setOffRouteAlert(null);
             }
         };
 
@@ -1022,6 +1036,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         socket.on('TRIP_ERROR', handleTripError);
         socket.on('STATE_RESTORED', handleStateRestored);
         socket.on('TRIP_STATUS_UPDATE', handleTripStatusUpdate);
+        socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
         return () => {
             socket.off('RIDE_OFFER', handleRideOffer);
@@ -1031,6 +1046,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             socket.off('TRIP_ERROR', handleTripError);
             socket.off('STATE_RESTORED', handleStateRestored);
             socket.off('TRIP_STATUS_UPDATE', handleTripStatusUpdate);
+            socket.off('TRIP_OFF_ROUTE', handleOffRoute);
         };
     }, []);
 
@@ -1128,6 +1144,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         setHasNewJob(false);
         setMatchedRider(undefined);
         setActiveJob(null);
+        setOffRouteAlert(null);
         setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
     };
 
@@ -1153,6 +1170,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         if (activeTripId) socket.emit('TRIP_COMPLETE', { tripId: activeTripId });
         setMatchedRider(undefined);
         setActiveJob(null);
+        setOffRouteAlert(null);
         setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
     };
 
@@ -2273,6 +2291,34 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 userType="DRIVER"
                                 showRoute={true}
                             />
+
+                            {offRouteAlert?.active && (
+                                <div
+                                    role="alert"
+                                    aria-live="assertive"
+                                    className="absolute top-4 left-4 right-4 z-[1002] bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3"
+                                >
+                                    <span className="text-lg shrink-0" aria-hidden="true">⚠️</span>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="font-black text-sm">คุณออกนอกเส้นทางที่แนะนำ</div>
+                                        <div className="text-[11px] text-red-100 mt-0.5">
+                                            ห่างจากเส้นทางประมาณ{' '}
+                                            {offRouteAlert.distanceM >= 1000
+                                                ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
+                                                : `${Math.round(offRouteAlert.distanceM)} ม.`}
+                                            {' '}• โปรดกลับเข้าสู่เส้นทางหรือแจ้งผู้โดยสาร
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOffRouteAlert(null)}
+                                        aria-label="ปิดการแจ้งเตือน"
+                                        className="shrink-0 text-white/80 hover:text-white font-bold px-2"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                            )}
 
                             {/* Controls Overlay */}
                             <div className="absolute bottom-4 left-4 right-4 space-y-2 z-[1001]">

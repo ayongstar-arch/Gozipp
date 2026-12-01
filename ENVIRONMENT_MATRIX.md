@@ -72,6 +72,16 @@ Use this as the single source of truth when moving GOZIPP from local dev to stag
 | `NEXT_PUBLIC_ALLOW_REGISTRATION_WITHOUT_OTP` | `false` | `false` | `false` | Keep off |
 | `ALLOW_TEST_OTP` | `true` only in dev | `false` | `false` | Keep off outside dev |
 
+## Off-route detection (backend tuning)
+
+| Variable | Default | Notes |
+|---|---:|---|
+| `OFF_ROUTE_BASE_METERS` | `700` | Minimum corridor width for short trips (100–5000) |
+| `OFF_ROUTE_MAX_METERS` | `2500` | Hard cap for the adaptive corridor, 10% of trip length (500–10000) |
+| `OFF_ROUTE_MIN_PINGS` | `3` | Consecutive out-of-corridor pings required before alerting (1–20) |
+| `OFF_ROUTE_MIN_SECONDS` | `15` | Minimum seconds outside the corridor before alerting (0–300) |
+| `OFF_ROUTE_COOLDOWN_SEC` | `120` | Minimum gap between repeated OFF_ROUTE alerts (30–3600) |
+
 ## Rules
 
 - Any variable named `ALLOW_*` should default to `false` outside local development.

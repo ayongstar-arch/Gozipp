@@ -11,6 +11,7 @@
     "test:service-zones": "tsc -p tsconfig.json && node --test test/service-zone.test.cjs",
     "test:admin-ops": "tsc -p tsconfig.json && node --test test/world-class-admin.test.cjs",
     "test:driver-rating": "tsc -p tsconfig.json && node --test test/driver-rating.test.cjs",
+    "test:off-route": "tsc -p tsconfig.json && node --test test/off-route.test.cjs",
     "start": "node dist/main.js"
   },
   "dependencies": {

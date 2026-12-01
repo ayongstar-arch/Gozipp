@@ -30,6 +30,7 @@ export const useRide = () => {
   const {
     setIsSearching, setActiveDriver, setCurrentTripId, resetRide, currentTripId,
     estimate, setEstimate, rideStatus, setRideStatus, setDriverLocation,
+    setOffRouteAlert,
   } = useRideStore();
   const { setToastMessage } = useUIStore();
 
@@ -132,21 +133,41 @@ export const useRide = () => {
     const handleTripComplete = () => {
       setRideStatus('COMPLETED');
       setIsSearching(false);
+      setOffRouteAlert(null);
       setToastMessage('✅ ถึงจุดหมายแล้ว! ขอบคุณที่ใช้บริการ GOZIPP');
+    };
+
+    const handleOffRoute = (data: any) => {
+      if (data?.type === 'OFF_ROUTE') {
+        const metres = Number(data.distanceM) || 0;
+        const distanceText = metres >= 1000 ? `${(metres / 1000).toFixed(1)} กม.` : `${Math.round(metres)} ม.`;
+        setOffRouteAlert({
+          active: true,
+          distanceM: metres,
+          thresholdM: Number(data.thresholdM) || 0,
+          at: data.at,
+        });
+        setToastMessage(`⚠️ รถออกนอกเส้นทางที่แนะนำ (ห่าง ${distanceText})`);
+      } else if (data?.type === 'BACK_ON_ROUTE') {
+        setOffRouteAlert(null);
+        setToastMessage('✅ รถกลับเข้าสู่เส้นทางแล้ว');
+      }
     };
 
     socket.on('TRIP_ACCEPT', handleTripAccept);
     socket.on('TRIP_STATUS_UPDATE', handleStatusUpdate);
     socket.on('DRIVER_LOCATION_UPDATE', handleLocationUpdate);
     socket.on('TRIP_COMPLETE', handleTripComplete);
+    socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
     return () => {
       socket.off('TRIP_ACCEPT', handleTripAccept);
       socket.off('TRIP_STATUS_UPDATE', handleStatusUpdate);
       socket.off('DRIVER_LOCATION_UPDATE', handleLocationUpdate);
       socket.off('TRIP_COMPLETE', handleTripComplete);
+      socket.off('TRIP_OFF_ROUTE', handleOffRoute);
     };
-  }, [currentTripId, setActiveDriver, setIsSearching, setRideStatus, setDriverLocation, setToastMessage]);
+  }, [currentTripId, setActiveDriver, setIsSearching, setRideStatus, setDriverLocation, setOffRouteAlert, setToastMessage]);
 
   // Setup Supabase Realtime subscriptions (Secondary Fallback)
   useEffect(() => {
