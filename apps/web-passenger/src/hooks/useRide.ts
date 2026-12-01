@@ -350,19 +350,29 @@ export const useRide = () => {
   const cancelRide = useCallback(async (): Promise<void> => {
     if (!currentTripId) return;
 
+    // Policy: after the driver has arrived, cancelling keeps the system-fee points.
+    if (rideStatus === 'DRIVER_ARRIVED' && typeof window !== 'undefined'
+      && !window.confirm('คนขับมาถึงจุดรับแล้ว หากยกเลิกตอนนี้จะไม่ได้รับแต้มค่าบริการคืน ต้องการยกเลิกหรือไม่?')) {
+      return;
+    }
+
+    let message = 'ยกเลิกการเดินทางแล้ว';
     try {
-      await apiFetch(`/api/v1/passenger/ride/${currentTripId}/cancel`, {
+      const res = await apiFetch(`/api/v1/passenger/ride/${currentTripId}/cancel`, {
         method: 'POST',
       });
-    } catch (err) {
-      console.error('Failed to call cancel API:', err);
+      if (res?.pointsKept) message = `ยกเลิกแล้ว (ไม่คืน ${res.pointsKept} แต้มค่าบริการ)`;
+    } catch (err: any) {
+      // Keep the trip on screen: the server did not confirm the cancellation.
+      setToastMessage(`ยกเลิกไม่สำเร็จ: ${err?.message || 'กรุณาลองใหม่'}`);
+      return;
     }
 
     resetRide();
     setRideStatus(null);
     setEstimate(null);
-    setToastMessage('ยกเลิกการค้นหาแล้ว');
-  }, [currentTripId, resetRide, setToastMessage, setEstimate, setRideStatus]);
+    setToastMessage(message);
+  }, [currentTripId, rideStatus, resetRide, setToastMessage, setEstimate, setRideStatus]);
 
   // Poll ride status (primary via NestJS API, fallback via Supabase SDK)
   const pollRideStatus = useCallback(async (): Promise<void> => {

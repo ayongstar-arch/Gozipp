@@ -862,7 +862,9 @@ export class PassengerService implements OnModuleInit {
   async cancelRide(tripId: string, passengerId: string) {
     const trip = await this.tripRepo.findOne({ where: { id: tripId, passenger_id: passengerId } });
     if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
-    if (!['SEARCHING', 'SCHEDULED', 'ACCEPTED'].includes(trip.status)) {
+    // Cancel is allowed until the trip starts. After the driver has arrived the system-fee
+    // points are kept (no refund); the cash fare is never involved (GP 0%).
+    if (!['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'].includes(trip.status)) {
       throw new BadRequestException('ไม่สามารถยกเลิกในสถานะนี้ได้');
     }
 
@@ -897,7 +899,12 @@ export class PassengerService implements OnModuleInit {
       await this.creditService.refundForRide(passengerId, tripId, Number(trip.credits_used), 'Trip cancelled before departure');
     }
 
-    return { success: true, message: 'Ride cancelled successfully' };
+    const feeKept = trip.status === 'DRIVER_ARRIVED' ? Number(trip.credits_used) || 0 : 0;
+    return {
+      success: true,
+      message: feeKept ? 'ยกเลิกแล้ว (ไม่คืนแต้มค่าบริการเนื่องจากคนขับมาถึงจุดรับแล้ว)' : 'Ride cancelled successfully',
+      pointsKept: feeKept,
+    };
   }
 
   async rateRide(tripId: string, passengerId: string, rating: number, note?: string) {
