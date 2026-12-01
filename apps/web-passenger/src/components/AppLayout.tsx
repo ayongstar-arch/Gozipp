@@ -3,19 +3,21 @@ import { useUIStore } from '../stores/uiStore';
 import { useAuthStore } from '../stores/authStore';
 import { Home, Clock, Wallet, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useT } from '@/lib/i18n';
 
 const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean }> = ({
   children,
   hideNavigation = false,
 }) => {
+  const t = useT();
   const { activeTab, setActiveTab, toastMessage } = useUIStore();
   const { user } = useAuthStore();
 
   const tabs = [
-    { id: 'HOME', label: 'หน้าแรก', icon: Home },
-    { id: 'HISTORY', label: 'ประวัติ', icon: Clock },
-    { id: 'WALLET', label: 'กระเป๋าเงิน', icon: Wallet },
-    { id: 'PROFILE', label: 'โปรไฟล์', icon: User },
+    { id: 'HOME', label: t('หน้าแรก'), icon: Home },
+    { id: 'HISTORY', label: t('ประวัติ'), icon: Clock },
+    { id: 'WALLET', label: t('กระเป๋าเงิน'), icon: Wallet },
+    { id: 'PROFILE', label: t('โปรไฟล์'), icon: User },
   ];
 
   return (

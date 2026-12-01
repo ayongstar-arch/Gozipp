@@ -29,8 +29,11 @@ import {
   Briefcase,
   Star,
 } from 'lucide-react';
+import { useT } from '@/lib/i18n';
+import LanguageToggle from '@/components/LanguageToggle';
 
 const ProfileView: React.FC = () => {
+  const t = useT();
   const user = useAuthStore((state) => state.user);
   const { logout } = useAuth();
   const isLoading = useUIStore((state) => state.isLoading);
@@ -88,7 +91,7 @@ const ProfileView: React.FC = () => {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'ชวนเพื่อนใช้ GoZipp',
+          title: t('ชวนเพื่อนใช้ GoZipp'),
           text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GoZipp! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} รับสิทธิ์นั่งฟรี 3 เที่ยวและแต้มสะสมพิเศษทันที!`,
           url: inviteUrl,
         });
@@ -141,7 +144,7 @@ const ProfileView: React.FC = () => {
       setConfirmPin('');
       setToastMessage('✅ เปลี่ยนรหัส PIN สำเร็จเรียบร้อย');
     } catch (err: any) {
-      setPinError(err.message || 'เปลี่ยนรหัส PIN ไม่สำเร็จ');
+      setPinError(err.message || t('เปลี่ยนรหัส PIN ไม่สำเร็จ'));
     } finally {
       setPinBusy(false);
     }
@@ -158,50 +161,50 @@ const ProfileView: React.FC = () => {
   // 100% Thai Menu Items
   const menuItems = [
     {
-      label: 'ชวนเพื่อนรับแต้มสะสม (รับสิทธิ์นั่งฟรี & โบนัส)',
-      desc: 'แชร์รหัสแนะนำ รับแต้มสะสมและสิทธิ์นั่งฟรี 3 เที่ยว',
+      label: t('ชวนเพื่อนรับแต้มสะสม (รับสิทธิ์นั่งฟรี & โบนัส)'),
+      desc: t('แชร์รหัสแนะนำ รับแต้มสะสมและสิทธิ์นั่งฟรี 3 เที่ยว'),
       icon: '🎁',
       color: 'text-pink-400',
       onClick: () => setShowReferral(true),
     },
     {
-      label: 'อุปกรณ์ที่เข้าสู่ระบบ (อุปกรณ์ของฉัน)',
-      desc: 'ตรวจสอบและจัดการประวัติการเข้าสู่ระบบในแต่ละอุปกรณ์',
+      label: t('อุปกรณ์ที่เข้าสู่ระบบ (อุปกรณ์ของฉัน)'),
+      desc: t('ตรวจสอบและจัดการประวัติการเข้าสู่ระบบในแต่ละอุปกรณ์'),
       icon: '📱',
       color: 'text-[#39B54A]',
       onClick: () => setShowDevices(true),
     },
     {
-      label: 'สถานที่ที่บันทึกไว้ (บ้าน / ที่ทำงาน / จุดประจำ)',
-      desc: 'บันทึกสถานที่โปรดเพื่อความสะดวกรวดเร็วในการเรียกรถ',
+      label: t('สถานที่ที่บันทึกไว้ (บ้าน / ที่ทำงาน / จุดประจำ)'),
+      desc: t('บันทึกสถานที่โปรดเพื่อความสะดวกรวดเร็วในการเรียกรถ'),
       icon: '📍',
       color: 'text-blue-400',
       onClick: () => setShowSavedPlaces(true),
     },
     {
-      label: 'วิธีการชำระเงินและกระเป๋าเงิน (GoZipp Wallet)',
-      desc: 'เติมแต้มด้วย PromptPay QR หรือตรวจสอบประวัติการเงิน',
+      label: t('วิธีการชำระเงินและกระเป๋าเงิน (GoZipp Wallet)'),
+      desc: t('เติมแต้มด้วย PromptPay QR หรือตรวจสอบประวัติการเงิน'),
       icon: '💳',
       color: 'text-emerald-400',
       onClick: () => useUIStore.getState().setActiveTab('WALLET'),
     },
     {
-      label: 'ศูนย์ช่วยเหลือและติดต่อเจ้าหน้าที่ (บริการ 24 ชม.)',
-      desc: 'แจ้งปัญหาการใช้งาน ร้องเรียน หรือโทรสายด่วนบริการลูกค้า',
+      label: t('ศูนย์ช่วยเหลือและติดต่อเจ้าหน้าที่ (บริการ 24 ชม.)'),
+      desc: t('แจ้งปัญหาการใช้งาน ร้องเรียน หรือโทรสายด่วนบริการลูกค้า'),
       icon: '💬',
       color: 'text-amber-400',
       onClick: () => setShowSupport(true),
     },
     {
-      label: 'ความเป็นส่วนตัวและความปลอดภัย (คุ้มครองข้อมูล PDPA)',
-      desc: 'นโยบายคุ้มครองข้อมูลส่วนบุคคลและมาตรฐานความปลอดภัยบัญชี',
+      label: t('ความเป็นส่วนตัวและความปลอดภัย (คุ้มครองข้อมูล PDPA)'),
+      desc: t('นโยบายคุ้มครองข้อมูลส่วนบุคคลและมาตรฐานความปลอดภัยบัญชี'),
       icon: '🛡️',
       color: 'text-slate-400',
       onClick: () => setShowPrivacy(true),
     },
     {
-      label: 'เปลี่ยนรหัส PIN เข้าใช้งาน (6 หลัก)',
-      desc: 'ตั้งรหัสผ่าน PIN ใหม่เพื่อความปลอดภัยในการเข้าสู่ระบบ',
+      label: t('เปลี่ยนรหัส PIN เข้าใช้งาน (6 หลัก)'),
+      desc: t('ตั้งรหัสผ่าน PIN ใหม่เพื่อความปลอดภัยในการเข้าสู่ระบบ'),
       icon: '🔐',
       color: 'text-emerald-400',
       onClick: () => setShowChangePin(true),
@@ -217,8 +220,8 @@ const ProfileView: React.FC = () => {
         >
           ←
         </button>
-        <h2 className="text-2xl font-black text-white mb-1">เปลี่ยนรหัส PIN เข้าใช้งาน</h2>
-        <p className="text-slate-400 text-sm mb-6">กรุณายืนยันรหัส PIN เดิมก่อนทำการตั้งรหัสผ่านใหม่ 6 หลัก</p>
+        <h2 className="text-2xl font-black text-white mb-1">{t('เปลี่ยนรหัส PIN เข้าใช้งาน')}</h2>
+        <p className="text-slate-400 text-sm mb-6">{t('กรุณายืนยันรหัส PIN เดิมก่อนทำการตั้งรหัสผ่านใหม่ 6 หลัก')}</p>
         {pinError && (
           <div className="mb-4 rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-red-400 text-sm">
             {pinError}
@@ -226,7 +229,7 @@ const ProfileView: React.FC = () => {
         )}
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1">รหัส PIN เดิม (6 หลัก)</label>
+            <label className="text-xs font-bold text-slate-400 block mb-1">{t('รหัส PIN เดิม (6 หลัก)')}</label>
             <input
               value={currentPin}
               onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -236,7 +239,7 @@ const ProfileView: React.FC = () => {
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1">รหัส PIN ใหม่ (6 หลัก)</label>
+            <label className="text-xs font-bold text-slate-400 block mb-1">{t('รหัส PIN ใหม่ (6 หลัก)')}</label>
             <input
               value={newPin}
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -246,7 +249,7 @@ const ProfileView: React.FC = () => {
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1">ยืนยันรหัส PIN ใหม่ อีกครั้ง</label>
+            <label className="text-xs font-bold text-slate-400 block mb-1">{t('ยืนยันรหัส PIN ใหม่ อีกครั้ง')}</label>
             <input
               value={confirmPin}
               onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -260,7 +263,7 @@ const ProfileView: React.FC = () => {
             onClick={handleChangePin}
             className="w-full rounded-2xl bg-[#39B54A] text-slate-950 font-black py-4 transition-all disabled:opacity-50 active:scale-98 shadow-lg shadow-[#39B54A]/20"
           >
-            {pinBusy ? 'กำลังบันทึกรหัสผ่าน...' : 'บันทึกรหัส PIN ใหม่'}
+            {pinBusy ? t('กำลังบันทึกรหัสผ่าน...') : t('บันทึกรหัส PIN ใหม่')}
           </button>
         </div>
       </div>
@@ -284,13 +287,13 @@ const ProfileView: React.FC = () => {
         </div>
 
         <h2 className="text-2xl font-black text-white tracking-tight mb-0.5">
-          {user?.name || 'ผู้โดยสาร GoZipp'}
+          {user?.name || t('ผู้โดยสาร GoZipp')}
         </h2>
         <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-          <span>{user?.phone || 'ยังไม่ได้ระบุเบอร์โทร'}</span>
+          <span>{user?.phone || t('ยังไม่ได้ระบุเบอร์โทร')}</span>
           <span>•</span>
           <span className="text-emerald-400 font-bold bg-emerald-950/70 border border-emerald-500/30 px-2 py-0.5 rounded-full text-[10px]">
-            ผู้โดยสารทั่วไป (ใช้งานปกติ)
+            {t('ผู้โดยสารทั่วไป (ใช้งานปกติ)')}
           </span>
         </div>
       </div>
@@ -303,8 +306,8 @@ const ProfileView: React.FC = () => {
               <QrCode className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-white">QR Code แนะนำเพื่อนของฉัน</h3>
-              <p className="text-[10px] text-slate-400">สแกนเพื่อสมัครสมาชิก & รับสิทธิ์นั่งฟรี</p>
+              <h3 className="text-sm font-black text-white">{t('QR Code แนะนำเพื่อนของฉัน')}</h3>
+              <p className="text-[10px] text-slate-400">{t('สแกนเพื่อสมัครสมาชิก & รับสิทธิ์นั่งฟรี')}</p>
             </div>
           </div>
           <button
@@ -313,7 +316,7 @@ const ProfileView: React.FC = () => {
             title="ขยายเต็มจอ"
           >
             <Maximize2 className="w-3.5 h-3.5" />
-            <span>ขยาย</span>
+            <span>{t('ขยาย')}</span>
           </button>
         </div>
 
@@ -329,18 +332,18 @@ const ProfileView: React.FC = () => {
               className="w-40 h-40 sm:w-44 sm:h-44 object-contain"
             />
             <div className="text-[10px] text-slate-700 font-bold mt-1 tracking-wider uppercase">
-              แตะเพื่อดูภาพขยาย
+              {t('แตะเพื่อดูภาพขยาย')}
             </div>
           </div>
 
           <div className="mt-3 text-xs text-slate-300 font-medium">
-            เปิดกล้องมือถือ, LINE หรือแอปธนาคาร เพื่อสแกนได้ทันที
+            {t('เปิดกล้องมือถือ, LINE หรือแอปธนาคาร เพื่อสแกนได้ทันที')}
           </div>
 
           {/* Referral Code Pill + Copy */}
           <div className="mt-3 w-full max-w-xs bg-slate-900/90 border border-slate-700 rounded-2xl p-2.5 flex items-center justify-between">
             <div className="text-left pl-1">
-              <span className="text-[10px] text-slate-400 block font-bold">รหัสแนะนำของคุณ</span>
+              <span className="text-[10px] text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-base font-black text-emerald-400 tracking-wider">
                 {referralCode}
               </span>
@@ -350,7 +353,7 @@ const ProfileView: React.FC = () => {
               className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-black flex items-center gap-1.5 transition-colors active:scale-95"
             >
               {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedCode ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+              <span>{copiedCode ? t('คัดลอกแล้ว') : t('คัดลอก')}</span>
             </button>
           </div>
 
@@ -361,7 +364,7 @@ const ProfileView: React.FC = () => {
               className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-green-600 hover:brightness-105 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>แชร์ลิงก์ให้เพื่อน</span>
+              <span>{t('แชร์ลิงก์ให้เพื่อน')}</span>
             </button>
             <button
               onClick={handleDownloadQr}
@@ -369,7 +372,7 @@ const ProfileView: React.FC = () => {
               className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{isSavingImage ? 'กำลังบันทึก...' : 'บันทึกภาพ QR'}</span>
+              <span>{isSavingImage ? t('กำลังบันทึก...') : t('บันทึกภาพ QR')}</span>
             </button>
           </div>
         </div>
@@ -378,8 +381,9 @@ const ProfileView: React.FC = () => {
       {/* 3. Thai Menu Options (เมนูภาษาไทยทั้งหมด) */}
       <div className="space-y-2.5 mb-8">
         <h4 className="text-xs font-black text-slate-400 uppercase tracking-wider px-2">
-          ตั้งค่าและบริการทั้งหมด
+          {t('ตั้งค่าและบริการทั้งหมด')}
         </h4>
+        <LanguageToggle />
         {menuItems.map((item, i) => (
           <button
             key={i}
@@ -411,15 +415,15 @@ const ProfileView: React.FC = () => {
           disabled={isLoading}
           className="w-full bg-rose-950/30 hover:bg-rose-950/50 border border-rose-500/30 text-rose-400 hover:text-rose-300 font-black py-4 rounded-2xl transition-all text-sm active:scale-98 flex items-center justify-center gap-2"
         >
-          <span>{isLoading ? 'กำลังออกจากระบบ...' : 'ออกจากระบบ'}</span>
+          <span>{isLoading ? t('กำลังออกจากระบบ...') : t('ออกจากระบบ')}</span>
         </button>
 
         <div className="text-center pt-2">
           <div className="text-xs text-slate-500 font-bold">
-            GoZipp เวอร์ชัน 2.0.0 (เวอร์ชันล่าสุดสำหรับผู้โดยสาร)
+            {t('GoZipp เวอร์ชัน 2.0.0 (เวอร์ชันล่าสุดสำหรับผู้โดยสาร)')}
           </div>
           <div className="text-[11px] text-slate-600 mt-1">
-            © 2026 GoZipp Technologies — แพลตฟอร์มเรียกรถจักรยานยนต์รับจ้างอัจฉริยะ
+            {t('© 2026 GoZipp Technologies — แพลตฟอร์มเรียกรถจักรยานยนต์รับจ้างอัจฉริยะ')}
           </div>
         </div>
       </div>
@@ -436,9 +440,9 @@ const ProfileView: React.FC = () => {
             </button>
 
             <div>
-              <h3 className="text-base font-black text-white">QR Code แนะนำเพื่อน</h3>
+              <h3 className="text-base font-black text-white">{t('QR Code แนะนำเพื่อน')}</h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                ยื่นให้เพื่อนสแกนด้วยกล้องมือถือได้โดยตรง
+                {t('ยื่นให้เพื่อนสแกนด้วยกล้องมือถือได้โดยตรง')}
               </p>
             </div>
 
@@ -451,7 +455,7 @@ const ProfileView: React.FC = () => {
             </div>
 
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
-              <span className="text-[11px] text-slate-400 block font-bold">รหัสแนะนำของคุณ</span>
+              <span className="text-[11px] text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-xl font-black text-emerald-400 tracking-wider">
                 {referralCode}
               </span>
@@ -463,14 +467,14 @@ const ProfileView: React.FC = () => {
                 className="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
               >
                 <Download className="w-4 h-4 text-emerald-400" />
-                <span>บันทึกภาพ</span>
+                <span>{t('บันทึกภาพ')}</span>
               </button>
               <button
                 onClick={handleShare}
                 className="py-3 px-3 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/25"
               >
                 <Share2 className="w-4 h-4" />
-                <span>แชร์ลิงก์</span>
+                <span>{t('แชร์ลิงก์')}</span>
               </button>
             </div>
           </div>
@@ -487,8 +491,8 @@ const ProfileView: React.FC = () => {
                   <MapPin className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">สถานที่ที่บันทึกไว้</h4>
-                  <p className="text-[10px] text-slate-400">จุดหมายปลายทางยอดนิยมสำหรับเรียกรถด่วน</p>
+                  <h4 className="text-sm font-black text-white">{t('สถานที่ที่บันทึกไว้')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('จุดหมายปลายทางยอดนิยมสำหรับเรียกรถด่วน')}</p>
                 </div>
               </div>
               <button
@@ -506,15 +510,15 @@ const ProfileView: React.FC = () => {
                     <Home className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">บ้าน (Home)</span>
-                    <span className="text-[11px] text-slate-400">ยังไม่ได้ระบุที่อยู่</span>
+                    <span className="text-xs font-bold text-white block">{t('บ้าน (Home)')}</span>
+                    <span className="text-[11px] text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
                   </div>
                 </div>
                 <button
                   onClick={() => setToastMessage('📍 สามารถตั้งค่าบ้านได้โดยตรงบนหน้าแผนที่')}
                   className="text-xs font-bold text-blue-400 hover:text-blue-300"
                 >
-                  + ตั้งค่า
+                  {t('+ ตั้งค่า')}
                 </button>
               </div>
 
@@ -524,15 +528,15 @@ const ProfileView: React.FC = () => {
                     <Briefcase className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">ที่ทำงาน (Work)</span>
-                    <span className="text-[11px] text-slate-400">ยังไม่ได้ระบุที่อยู่</span>
+                    <span className="text-xs font-bold text-white block">{t('ที่ทำงาน (Work)')}</span>
+                    <span className="text-[11px] text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
                   </div>
                 </div>
                 <button
                   onClick={() => setToastMessage('📍 สามารถตั้งค่าที่ทำงานได้โดยตรงบนหน้าแผนที่')}
                   className="text-xs font-bold text-amber-400 hover:text-amber-300"
                 >
-                  + ตั้งค่า
+                  {t('+ ตั้งค่า')}
                 </button>
               </div>
 
@@ -542,15 +546,15 @@ const ProfileView: React.FC = () => {
                     <Star className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">สถานที่โปรดอื่นๆ</span>
-                    <span className="text-[11px] text-slate-400">บันทึกจุดหมายปลายทางประจำ</span>
+                    <span className="text-xs font-bold text-white block">{t('สถานที่โปรดอื่นๆ')}</span>
+                    <span className="text-[11px] text-slate-400">{t('บันทึกจุดหมายปลายทางประจำ')}</span>
                   </div>
                 </div>
                 <button
                   onClick={() => setToastMessage('📍 สามารถกดบันทึกดาวที่อยู่จากหน้าแผนที่หลัก')}
                   className="text-xs font-bold text-purple-400 hover:text-purple-300"
                 >
-                  + เพิ่ม
+                  {t('+ เพิ่ม')}
                 </button>
               </div>
             </div>
@@ -559,7 +563,7 @@ const ProfileView: React.FC = () => {
               onClick={() => setShowSavedPlaces(false)}
               className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-xs text-white transition-colors"
             >
-              ปิดหน้าต่าง
+              {t('ปิดหน้าต่าง')}
             </button>
           </div>
         </div>
@@ -575,8 +579,8 @@ const ProfileView: React.FC = () => {
                   <HelpCircle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">ศูนย์ช่วยเหลือและบริการลูกค้า</h4>
-                  <p className="text-[10px] text-slate-400">ติดต่อเจ้าหน้าที่ GoZipp ตลอด 24 ชั่วโมง</p>
+                  <h4 className="text-sm font-black text-white">{t('ศูนย์ช่วยเหลือและบริการลูกค้า')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('ติดต่อเจ้าหน้าที่ GoZipp ตลอด 24 ชั่วโมง')}</p>
                 </div>
               </div>
               <button
@@ -597,8 +601,8 @@ const ProfileView: React.FC = () => {
                     <Phone className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">สายด่วนบริการลูกค้า</span>
-                    <span className="text-[11px] text-slate-400">โทร: 02-123-4567 (โทรฟรี 24 ชม.)</span>
+                    <span className="text-xs font-bold text-white block">{t('สายด่วนบริการลูกค้า')}</span>
+                    <span className="text-[11px] text-slate-400">{t('โทร: 02-123-4567 (โทรฟรี 24 ชม.)')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
@@ -616,7 +620,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">LINE Official Account</span>
-                    <span className="text-[11px] text-slate-400">แอดไลน์: @gozipp</span>
+                    <span className="text-[11px] text-slate-400">{t('แอดไลน์: @gozipp')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
@@ -631,7 +635,7 @@ const ProfileView: React.FC = () => {
                     <Mail className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">อีเมลสนับสนุน</span>
+                    <span className="text-xs font-bold text-white block">{t('อีเมลสนับสนุน')}</span>
                     <span className="text-[11px] text-slate-400">support@gozipp.app</span>
                   </div>
                 </div>
@@ -643,7 +647,7 @@ const ProfileView: React.FC = () => {
               onClick={() => setShowSupport(false)}
               className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-xs text-white transition-colors"
             >
-              ปิดหน้าต่าง
+              {t('ปิดหน้าต่าง')}
             </button>
           </div>
         </div>
@@ -659,8 +663,8 @@ const ProfileView: React.FC = () => {
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-white">ความเป็นส่วนตัวและความปลอดภัย</h4>
-                  <p className="text-[10px] text-slate-400">การคุ้มครองข้อมูลส่วนบุคคล (PDPA)</p>
+                  <h4 className="text-sm font-black text-white">{t('ความเป็นส่วนตัวและความปลอดภัย')}</h4>
+                  <p className="text-[10px] text-slate-400">{t('การคุ้มครองข้อมูลส่วนบุคคล (PDPA)')}</p>
                 </div>
               </div>
               <button
@@ -675,19 +679,19 @@ const ProfileView: React.FC = () => {
               <div className="flex items-start gap-2">
                 <span className="text-emerald-400 font-bold">1.</span>
                 <span>
-                  <strong>การเข้ารหัสข้อมูล:</strong> ข้อมูลรหัสผ่าน PIN และประวัติการทำธุรกรรมของคุณได้รับการเข้ารหัสด้วยมาตรฐานระดับสากล (Argon2id และ AES-256)
+                  <strong>{t('การเข้ารหัสข้อมูล:')}</strong> {t('ข้อมูลรหัสผ่าน PIN และประวัติการทำธุรกรรมของคุณได้รับการเข้ารหัสด้วยมาตรฐานระดับสากล (Argon2id และ AES-256)')}
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <span className="text-emerald-400 font-bold">2.</span>
                 <span>
-                  <strong>การคุ้มครองพิกัด GPS:</strong> พิกัดการเดินทางของคุณจะถูกส่งต่อเฉพาะผู้ขับขี่ที่รับงานเท่านั้น และจะถูกลบออกจากสถานะเรียลไทม์หลังการเดินทางสิ้นสุด
+                  <strong>{t('การคุ้มครองพิกัด GPS:')}</strong> {t('พิกัดการเดินทางของคุณจะถูกส่งต่อเฉพาะผู้ขับขี่ที่รับงานเท่านั้น และจะถูกลบออกจากสถานะเรียลไทม์หลังการเดินทางสิ้นสุด')}
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <span className="text-emerald-400 font-bold">3.</span>
                 <span>
-                  <strong>นโยบายไม่เปิดเผยข้อมูล:</strong> GoZipp จะไม่เปิดเผยข้อมูลส่วนบุคคลหรือหมายเลขโทรศัพท์แก่บุคคลภายนอกโดยไม่ได้รับความยินยอม
+                  <strong>{t('นโยบายไม่เปิดเผยข้อมูล:')}</strong> {t('GoZipp จะไม่เปิดเผยข้อมูลส่วนบุคคลหรือหมายเลขโทรศัพท์แก่บุคคลภายนอกโดยไม่ได้รับความยินยอม')}
                 </span>
               </div>
             </div>
@@ -696,7 +700,7 @@ const ProfileView: React.FC = () => {
               onClick={() => setShowPrivacy(false)}
               className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-xs text-white transition-colors"
             >
-              รับทราบ
+              {t('รับทราบ')}
             </button>
           </div>
         </div>

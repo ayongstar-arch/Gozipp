@@ -21,8 +21,10 @@ import HistoryView from '@/features/history/HistoryView';
 import ProfileView from '@/features/auth/ProfileView';
 import TrackingView from '@/features/tracking/TrackingView';
 import { useRideStore } from '@/stores/rideStore';
+import { useT } from '@/lib/i18n';
 
 export default function PassengerPage() {
+  const t = useT();
   const { authStep, user, otpPurpose } = useAuthStore();
   const { activeTab } = useUIStore();
   const { restoreSession, requestOtp } = useAuth();
@@ -125,8 +127,8 @@ export default function PassengerPage() {
           {!isTracking && activeTab === 'ACTIVITY' && (
             <div className="p-8 flex flex-col items-center justify-center min-h-[60vh] text-center">
                <div className="w-24 h-24 bg-slate-900 rounded-full flex items-center justify-center text-4xl mb-6 grayscale opacity-30">📋</div>
-               <h3 className="text-xl font-bold text-slate-400">ยังไม่มีกิจกรรมที่รอดำเนินการ</h3>
-               <p className="text-slate-600 text-sm mt-2">ประวัติการเดินทางจะปรากฏที่นี่หลังคุณใช้บริการ</p>
+               <h3 className="text-xl font-bold text-slate-400">{t('ยังไม่มีกิจกรรมที่รอดำเนินการ')}</h3>
+               <p className="text-slate-600 text-sm mt-2">{t('ประวัติการเดินทางจะปรากฏที่นี่หลังคุณใช้บริการ')}</p>
             </div>
           )}
           {!isTracking && activeTab === 'PROFILE' && <ProfileView />}
