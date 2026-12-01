@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import Redis from 'ioredis';
@@ -279,12 +279,25 @@ export class PassengerService implements OnModuleInit {
 
     await this.verifyOtp(phoneNumber, otp, 'RESET_PIN');
 
+    // SIM-swap / recycled-number protection: a dormant account cannot be taken over by OTP alone.
+    // PIN_RESET_DORMANT_DAYS (default 180); such users go through the staff-approved pin-reset flow.
+    const dormantDays = parseInt(process.env.PIN_RESET_DORMANT_DAYS || '180', 10);
+    const lastActive = (await this.authService.lastActivityAt(existing.id).catch(() => null)) || existing.updated_at;
+    if (lastActive && Date.now() - new Date(lastActive).getTime() > dormantDays * 86400000) {
+      this.logger.warn(`PIN_RESET_BLOCKED_DORMANT passenger=${existing.id}`);
+      throw new ForbiddenException('บัญชีนี้ไม่ได้ใช้งานเป็นเวลานาน เพื่อความปลอดภัยกรุณาติดต่อเจ้าหน้าที่เพื่อยืนยันตัวตนก่อนรีเซ็ต PIN');
+    }
+
     if (!/^\d{6}$/.test(newPin)) {
       throw new BadRequestException('PIN ต้องเป็นตัวเลข 6 หลัก');
     }
 
     const hash = await hashPin(newPin);
     await this.passengerRepo.update(existing.id, { pin_hash: hash });
+    // Sign out every existing session so a device in the wrong hands loses access after the reset.
+    await this.authService.revokeOtherSessions(existing.id)
+      .catch((e: any) => this.logger.warn(`Session revoke after PIN reset failed: ${e?.message || e}`));
+    this.logger.log(`PIN_RESET_SELF_SERVICE passenger=${existing.id}`);
     const tokens = await this.authService.issueTokens(existing.id, 'PASSENGER', deviceMeta);
 
     return {

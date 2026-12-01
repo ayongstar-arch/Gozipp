@@ -1081,6 +1081,12 @@ export class AuthService {
         return { success: true };
     }
 
+    /** Most recent session activity; used to spot dormant accounts before self-service recovery. */
+    async lastActivityAt(userId: string): Promise<Date | null> {
+        const latest = await this.refreshRepo.findOne({ where: { userId }, order: { lastActiveAt: 'DESC' } as any });
+        return latest?.lastActiveAt || null;
+    }
+
     async revokeOtherSessions(userId: string, currentDeviceId?: string) {
         const sessions = await this.refreshRepo.find({ where: { userId, isRevoked: false } });
         const toRevoke = currentDeviceId

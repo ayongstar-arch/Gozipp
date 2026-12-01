@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req, Res, UseGuards, Query, Delete, Param, UnauthorizedException, Optional } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, Res, UseGuards, Query, Delete, Param, UnauthorizedException, Optional, ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { assertConsent, recordConsent } from '../common/consent';
 import { Response } from 'express';
@@ -104,6 +104,10 @@ export class AuthController {
         const deviceMeta = this.getDeviceMeta(req);
         // PDPA: a new account needs accepted terms + privacy policy before it is created.
         const before = await this.authService.checkUserStatus(body.phoneNumber, role).catch(() => ({ exists: true }));
+        // An account with a PIN is never opened by OTP alone (SIM swap / recycled number).
+        if (before.exists && (before as any).hasPin) {
+            throw new ConflictException('บัญชีนี้ตั้ง PIN แล้ว กรุณาเข้าสู่ระบบด้วย PIN หรือเลือก "ลืม PIN"');
+        }
         if (!before.exists) assertConsent({ acceptTerms: body.acceptTerms });
         const result = await this.authService.verifyFirebaseLogin(
             body.idToken, body.phoneNumber, body.name, role, deviceMeta, body.referralCode,

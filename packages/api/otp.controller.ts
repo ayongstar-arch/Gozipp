@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req, ConflictException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { otpContextFrom } from './common/otp-guard';
 import { PassengerService } from './passenger.service';
@@ -39,6 +39,12 @@ export class OtpController {
 
     // Role-aware registration
     if (body.role === 'DRIVER') {
+      // An existing driver with a PIN must sign in with the PIN; OTP alone must not
+      // open the account or overwrite its name/plate (SIM swap protection).
+      const status = await this.authService.checkUserStatus(body.phoneNumber, 'DRIVER').catch(() => ({ exists: false } as any));
+      if (status.exists && status.hasPin) {
+        throw new ConflictException('บัญชีคนขับนี้ตั้ง PIN แล้ว กรุณาเข้าสู่ระบบด้วย PIN หรือติดต่อเจ้าหน้าที่หากลืม PIN');
+      }
       // 1. Verify OTP with Redis
       await this.passengerService.verifyOtp(body.phoneNumber, body.otp, 'REGISTER', body.otpRequestId);
 
