@@ -211,6 +211,11 @@ export class DriverController {
     @Param('serviceType') serviceType: 'MOTO' | 'TAXI',
     @Body() body: ToggleServiceDto,
   ) {
+    if (serviceType !== 'MOTO' && serviceType !== 'TAXI') {
+      throw new ForbiddenException('serviceType must be MOTO or TAXI');
+    }
+    // Going online in any mode needs an approved driver account (same rule as /driver/online).
+    if (body?.is_online === true) await assertDriverMayWork(this.driverService, req.user.sub);
     return this.driverService.toggleServiceAvailability(req.user.sub, serviceType, body);
   }
 

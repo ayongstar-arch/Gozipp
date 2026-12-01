@@ -16,6 +16,7 @@ import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
+import VehicleManager from './VehicleManager';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -109,6 +110,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // Sound & Notification Settings Modal
     const [isSoundModalOpen, setIsSoundModalOpen] = useState(false);
+    const [isVehicleManagerOpen, setIsVehicleManagerOpen] = useState(false);
 
     // Notification State
     const [isLineConnected, setIsLineConnected] = useState(false);
@@ -2492,6 +2494,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             >
                                 🔔
                             </button>
+                            <button
+                                onClick={() => setIsVehicleManagerOpen(true)}
+                                className="bg-slate-800 hover:bg-slate-750 text-[#A3FF3F] p-2 rounded-xl border border-slate-700/80 transition-colors flex items-center justify-center text-base active:scale-95"
+                                title="รถและบริการ (วิน / แท็กซี่)"
+                            >
+                                🚗
+                            </button>
                             <button onClick={handleStopWork} className="bg-red-500/10 hover:bg-red-500/20 text-red-400 px-4 py-2 rounded-xl text-xs font-bold border border-red-500/20 transition-colors">
                                 พักงาน
                             </button>
@@ -2587,6 +2596,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
                 {/* Sound & Notification Settings Modal */}
                 <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
+<VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
             </div>
         );
     }
@@ -2638,6 +2648,15 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 >
                     <span className="text-base">🔔</span>
                     <span className="hidden sm:inline">ตั้งค่าเสียง</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setIsVehicleManagerOpen(true)}
+                    className="p-3 bg-slate-900/90 hover:bg-slate-800 border border-slate-750 text-[#A3FF3F] rounded-2xl shadow-lg flex items-center gap-1.5 transition active:scale-95 text-xs font-semibold"
+                    title="รถและบริการ (วิน / แท็กซี่)"
+                >
+                    <span className="text-base">🚗</span>
+                    <span className="hidden sm:inline">รถและบริการ</span>
                 </button>
             </div>
 
@@ -2799,6 +2818,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
             {/* Sound & Notification Settings Modal */}
             <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
+<VehicleManager isOpen={isVehicleManagerOpen} onClose={() => setIsVehicleManagerOpen(false)} />
         </div>
     );
 };

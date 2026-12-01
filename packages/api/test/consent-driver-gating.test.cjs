@@ -47,3 +47,13 @@ test('driverId in the body is ignored; the token driver is used', async () => {
   await new TripController(svc).completeTrip(req, { driverId: 'someone-else', tripId: 't1' });
   assert.deepEqual(svc.calls, [['online', 'driver-me'], ['accept', 'driver-me'], ['complete', 'driver-me']]);
 });
+
+test('MOTO/TAXI toggle: only approved drivers go online; invalid service type refused', async () => {
+  const calls = [];
+  const svc = (approvalStatus) => ({ getProfile: async () => ({ approvalStatus }), toggleServiceAvailability: async (id, t, b) => { calls.push([id, t, b.is_online]); return {}; } });
+  await assert.rejects(new DriverController(svc('PENDING')).toggleService(req, 'TAXI', { is_online: true }), (e) => status(e) === 403);
+  await assert.rejects(new DriverController(svc('APPROVED')).toggleService(req, 'BUS', { is_online: true }), (e) => status(e) === 403);
+  await new DriverController(svc('PENDING')).toggleService(req, 'TAXI', { is_online: false }); // going offline is always allowed
+  await new DriverController(svc('APPROVED')).toggleService(req, 'TAXI', { is_online: true });
+  assert.deepEqual(calls, [['driver-me', 'TAXI', false], ['driver-me', 'TAXI', true]]);
+});
