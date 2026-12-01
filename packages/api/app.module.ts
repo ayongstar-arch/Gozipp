@@ -62,6 +62,7 @@ import { StationService } from './station.service';
 import { BroadcastService } from './broadcast.service';
 import { SupportGovernanceService } from './support-governance.service';
 import { RouteDeviationService } from './route-deviation.service';
+import { ConsentAdminController } from './common/consent.controller';
 
 @Global()
 @Module({
@@ -159,6 +160,7 @@ import { RouteDeviationService } from './route-deviation.service';
     ]),
   ],
   controllers: [
+    ConsentAdminController,
     DriverController,
     TripController,
     PassengerController,

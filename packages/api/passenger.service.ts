@@ -18,6 +18,7 @@ import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
 import { randomInt, randomBytes, randomUUID } from 'crypto';
 import { enforceOtpRequestGuards, OtpRequestContext } from './common/otp-guard';
+import { assertConsent, recordConsent, markConsentVerified } from './common/consent';
 
 const TRIP_SHARE_TTL_SECONDS = 6 * 60 * 60; // share links live at most 6 hours
 const TRIP_SHARE_ACTIVE_STATUSES = ['SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
@@ -87,6 +88,9 @@ export class PassengerService implements OnModuleInit {
       throw new BadRequestException('เบอร์นี้ขอ OTP ครบโควตาชั่วโมงนี้แล้ว กรุณาลองใหม่ภายหลัง');
     }
 
+    // PDPA: terms + privacy must be accepted before any SMS is sent for a new account.
+    if (purpose === 'REGISTER') assertConsent(ctx);
+
     // Per-IP / per-device limits, CAPTCHA and the daily SMS budget (anti SMS pumping).
     await enforceOtpRequestGuards(this.redis, ctx);
 
@@ -110,6 +114,10 @@ export class PassengerService implements OnModuleInit {
       .set(cooldownKey, '1', 'EX', 60)
       .set(rateLimitKey, String(count + 1), 'EX', 3600)
       .exec();
+
+    if (purpose === 'REGISTER') {
+      await recordConsent((q, p) => this.passengerRepo.manager.query(q, p), phoneNumber, { ...ctx, source: 'OTP' });
+    }
 
     const sent = await this.smsService.sendOtp(phoneNumber, otp);
     if (!sent) {
@@ -170,6 +178,10 @@ export class PassengerService implements OnModuleInit {
       }
       // Delete after successful use
       await this.redis.del(key);
+    }
+
+    if (purpose === 'REGISTER' && this.passengerRepo) {
+      await markConsentVerified((q, p) => this.passengerRepo.manager.query(q, p), phoneNumber);
     }
     
     return { success: true };

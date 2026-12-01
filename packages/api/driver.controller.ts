@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Patch, Body, Param, Query, Req, UseGuards, GoneException, Optional, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Param, Query, Req, UseGuards, GoneException, Optional, HttpCode, HttpStatus, ForbiddenException } from '@nestjs/common';
 import { DriverService } from './driver.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import {
@@ -19,6 +19,19 @@ import {
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
+
+/**
+ * Only approved drivers may go online or accept jobs. OTP proves the phone only;
+ * KYC approval is what makes a driver eligible. DRIVER_WORK_ALLOWED_STATUSES
+ * (default APPROVED,ACTIVE) lists the approval_status values allowed to work.
+ */
+async function assertDriverMayWork(driverService: DriverService, driverId: string): Promise<void> {
+  const allowed = (process.env.DRIVER_WORK_ALLOWED_STATUSES || 'APPROVED,ACTIVE').split(',').map((v) => v.trim());
+  const profile: any = await driverService.getProfile(driverId);
+  if (!allowed.includes(profile?.approvalStatus)) {
+    throw new ForbiddenException('บัญชีคนขับยังไม่ผ่านการอนุมัติ กรุณารอการตรวจสอบเอกสารให้เสร็จก่อนรับงาน');
+  }
+}
 
 @Controller('driver')
 export class DriverController {
@@ -67,8 +80,10 @@ export class DriverController {
   @Post('online')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles('DRIVER')
-  async goOnline(@Body() body: DriverOnlineDto) {
-    return this.driverService.goOnline(body);
+  async goOnline(@Req() req: any, @Body() body: DriverOnlineDto) {
+    // driverId always comes from the verified token, never from the body.
+    await assertDriverMayWork(this.driverService, req.user.sub);
+    return this.driverService.goOnline({ ...body, driverId: req.user.sub });
   }
 
   /** POST /api/v1/driver/trips/:tripId/rate — driver rates the passenger after completion. */
@@ -233,15 +248,16 @@ export class TripController {
 
   @Post('accept')
   @Roles('DRIVER')
-  async acceptTrip(@Body() body: TripActionDto) {
+  async acceptTrip(@Req() req: any, @Body() body: TripActionDto) {
     // Idempotency is handled inside service via Redis Locks
-    return this.driverService.acceptTrip(body);
+    await assertDriverMayWork(this.driverService, req.user.sub);
+    return this.driverService.acceptTrip({ ...body, driverId: req.user.sub });
   }
 
   @Post('reject')
   @Roles('DRIVER')
-  async rejectTrip(@Body() body: TripActionDto) {
-    return this.driverService.rejectTrip(body);
+  async rejectTrip(@Req() req: any, @Body() body: TripActionDto) {
+    return this.driverService.rejectTrip({ ...body, driverId: req.user.sub });
   }
 
   @Post('arrive')
@@ -253,7 +269,7 @@ export class TripController {
 
   @Post('complete')
   @Roles('DRIVER')
-  async completeTrip(@Body() body: TripActionDto) {
-    return this.driverService.completeTrip(body);
+  async completeTrip(@Req() req: any, @Body() body: TripActionDto) {
+    return this.driverService.completeTrip({ ...body, driverId: req.user.sub });
   }
 }

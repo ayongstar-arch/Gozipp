@@ -62,9 +62,25 @@ export async function getCaptchaToken(): Promise<string | undefined> {
   });
 }
 
+const CONSENT_KEY = 'gozipp_consent';
+
+/** PDPA consent chosen on the registration screen; sent with OTP and Firebase sign-up calls. */
+export function setConsent(acceptTerms: boolean, marketingOptIn: boolean): void {
+  try { sessionStorage.setItem(CONSENT_KEY, JSON.stringify({ acceptTerms, marketingOptIn })); } catch { /* ignore */ }
+}
+
+export function getConsent(): { acceptTerms?: boolean; marketingOptIn?: boolean } {
+  try {
+    const raw = sessionStorage.getItem(CONSENT_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Extra fields to send with every request-otp call. */
-export async function otpExtras(): Promise<{ deviceId?: string; captchaToken?: string }> {
-  return { deviceId: getDeviceId(), captchaToken: await getCaptchaToken() };
+export async function otpExtras(): Promise<{ deviceId?: string; captchaToken?: string; acceptTerms?: boolean; marketingOptIn?: boolean }> {
+  return { deviceId: getDeviceId(), captchaToken: await getCaptchaToken(), ...getConsent() };
 }
 
 export function rememberOtpRequest(phone: string, data: any): void {

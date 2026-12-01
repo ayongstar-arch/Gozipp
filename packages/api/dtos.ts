@@ -201,6 +201,15 @@ export class PassengerRequestOtpDto {
   @IsString()
   @Length(8, 128)
   deviceId?: string;
+
+  /** PDPA: user ticked "accept terms and privacy policy". Required for REGISTER. */
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marketingOptIn?: boolean;
 }
 
 export class PassengerVerifyOtpDto {
@@ -250,6 +259,15 @@ export class PassengerRegisterDto {
   referralCode?: string; // Optional driver referral
 }
 export class FirebaseVerifyDto {
+  /** PDPA consent; required when the phone has no account yet. */
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marketingOptIn?: boolean;
+
   @IsString()
   @IsNotEmpty()
   idToken: string;

@@ -6,6 +6,11 @@ export interface OtpRequestContext {
   ip?: string;
   deviceId?: string;
   captchaToken?: string;
+  /** PDPA consent captured on the registration screen. */
+  acceptTerms?: boolean;
+  marketingOptIn?: boolean;
+  role?: string;
+  userAgent?: string;
 }
 
 const logger = new Logger('OtpGuard');
@@ -74,5 +79,9 @@ export function otpContextFrom(req: any, body: any): OtpRequestContext {
     ip: req?.ip,
     deviceId: (req?.headers?.['x-device-id'] as string | undefined) || body?.deviceId,
     captchaToken: body?.captchaToken,
+    acceptTerms: body?.acceptTerms === true,
+    marketingOptIn: body?.marketingOptIn === true,
+    role: body?.role,
+    userAgent: req?.headers?.['user-agent'],
   };
 }

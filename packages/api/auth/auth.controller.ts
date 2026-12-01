@@ -1,4 +1,6 @@
-import { Controller, Get, Post, Body, Req, Res, UseGuards, Query, Delete, Param, UnauthorizedException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, Res, UseGuards, Query, Delete, Param, UnauthorizedException, Optional } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { assertConsent, recordConsent } from '../common/consent';
 import { Response } from 'express';
 import { AuthGuard as PassportAuthGuard } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
@@ -16,6 +18,7 @@ export class AuthController {
         private authService: AuthService,
         private configService: ConfigService,
         private jwtService: JwtService,
+        @Optional() private dataSource?: DataSource,
     ) { }
 
     // --- GOOGLE ---
@@ -99,9 +102,18 @@ export class AuthController {
     ) {
         const role = body.role === 'DRIVER' ? 'DRIVER' : 'PASSENGER';
         const deviceMeta = this.getDeviceMeta(req);
+        // PDPA: a new account needs accepted terms + privacy policy before it is created.
+        const before = await this.authService.checkUserStatus(body.phoneNumber, role).catch(() => ({ exists: true }));
+        if (!before.exists) assertConsent({ acceptTerms: body.acceptTerms });
         const result = await this.authService.verifyFirebaseLogin(
             body.idToken, body.phoneNumber, body.name, role, deviceMeta, body.referralCode,
         );
+        if (!before.exists && body.acceptTerms && this.dataSource) {
+            await recordConsent((q, p) => this.dataSource!.query(q, p), (result as any).user?.phone || body.phoneNumber, {
+                acceptTerms: true, marketingOptIn: body.marketingOptIn, role, ip: req.ip,
+                userAgent: req.headers?.['user-agent'], source: 'FIREBASE',
+            }, true);
+        }
         setAuthCookies(res, result.accessToken, result.refreshToken);
         return {
             ...result,

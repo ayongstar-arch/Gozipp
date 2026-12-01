@@ -74,6 +74,13 @@ class MemoryRedis {
     return this.hset(key, obj);
   }
 
+  async hincrby(key, field, by) {
+    const h = this.hashes.get(key) || {};
+    h[field] = String(parseInt(h[field] || '0', 10) + by);
+    this.hashes.set(key, h);
+    return parseInt(h[field], 10);
+  }
+
   async hgetall(key) {
     return this.hashes.get(key) || {};
   }
@@ -121,6 +128,7 @@ function createHarness() {
   let deliveredOtp;
 
   const passengerRepo = {
+    manager: { query: async () => [] }, // PDPA consent rows (phase 2)
     async findOne({ where }) {
       return [...passengers.values()].find((p) =>
         Object.entries(where).every(([key, value]) => p[key] === value)
@@ -174,7 +182,7 @@ function createHarness() {
 test('registration requires the OTP delivered for the canonical phone number', async () => {
   const { service, passengers, getOtp } = createHarness();
 
-  await service.requestOtp('081-234-5678');
+  await service.requestOtp('081-234-5678', 'REGISTER', { acceptTerms: true });
   await assert.rejects(
     service.register({ phoneNumber: '0812345678', name: 'ผู้โดยสารใหม่', otp: '000000' }),
     /OTP/,
@@ -196,7 +204,7 @@ test('registration requires the OTP delivered for the canonical phone number', a
 
 test('a verified OTP is single-use', async () => {
   const { service, getOtp } = createHarness();
-  await service.requestOtp('0899999998');
+  await service.requestOtp('0899999998', 'REGISTER', { acceptTerms: true });
   const otp = getOtp();
 
   await service.verifyOtp('0899999998', otp);
@@ -207,7 +215,7 @@ test('SMS delivery failure leaves no usable OTP', async () => {
   const { service } = createHarness();
   service.smsService = { sendOtp: async () => false };
 
-  await assert.rejects(service.requestOtp('0861112233'), /ไม่สามารถส่ง OTP/);
+  await assert.rejects(service.requestOtp('0861112233', 'REGISTER', { acceptTerms: true }), /ไม่สามารถส่ง OTP/);
   await assert.rejects(service.verifyOtp('0861112233', '123456'), /OTP/);
 });
 

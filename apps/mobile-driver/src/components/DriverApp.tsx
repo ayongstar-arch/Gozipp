@@ -14,7 +14,8 @@ import ChatModal from './ChatModal';
 import SOSButton from './SOSButton';
 import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent } from '@/lib/otpClient';
+import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -60,6 +61,7 @@ const formatDist = (km: number): string =>
 
 const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, matchedRider: initialMatchedRider }) => {
     const [driverData, setDriverData] = useState<Driver | undefined>(initialDriverData);
+    const [acceptTerms, setAcceptTerms] = useState(false);
     const [matchedRider, setMatchedRider] = useState<Rider | undefined>(initialMatchedRider);
     const [authStep, setAuthStep] = useState<AuthStep>('ONBOARDING');
     const [pinCode, setPinCode] = useState(['', '', '', '']); 
@@ -482,6 +484,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     body: JSON.stringify({
                         idToken,
                         phoneNumber,
+                        ...getConsent(),
                         name: regForm.name.trim() || undefined,
                         role: 'DRIVER',
                         purpose: 'REGISTER',
@@ -1705,10 +1708,11 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 <div className="p-6 bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.03)]">
                     {regStep === 1 ? (
                         <div className="space-y-3">
+                            <ConsentCheckboxes theme="light" onChange={setAcceptTerms} />
                             <button 
                                 id="driver-send-otp-btn"
                                 onClick={handleRegisterAndRequestOtp}
-                                disabled={!phoneNumber || !regForm.name || !regForm.plate || isLoading}
+                                disabled={!phoneNumber || !regForm.name || !regForm.plate || isLoading || !acceptTerms}
                                 className="w-full bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] py-5 rounded-2xl font-black text-xl shadow-xl shadow-emerald-900/20 active:scale-95 transition-all disabled:opacity-30 font-kanit"
                             >
                                 {isLoading ? 'กำลังส่งรหัส OTP...' : '📲 ขอรหัส OTP เพื่อยืนยันเบอร์'}

@@ -5,7 +5,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
 import { useActivePromotion } from '../../hooks/useActivePromotion';
 import { motion } from 'framer-motion';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent } from '@/lib/otpClient';
+import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 
 const RegisterView: React.FC = () => {
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
@@ -35,6 +36,7 @@ const RegisterView: React.FC = () => {
   const [isResending, setIsResending] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [usedBackendFallback, setUsedBackendFallback] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   const isLoading = authLoading || firebaseLoading;
   const error = firebaseError || backendError;
@@ -280,6 +282,7 @@ const RegisterView: React.FC = () => {
             phoneNumber,
             name: formData.name.trim(),
             role: 'PASSENGER',
+            ...getConsent(),
             purpose: 'REGISTER',
             referralCode: referralCode.trim().toUpperCase() || undefined,
           }),
@@ -631,12 +634,18 @@ const RegisterView: React.FC = () => {
               </motion.div>
             )}
 
+            {!otpStep && (
+              <div className="mt-6">
+                <ConsentCheckboxes theme="dark" onChange={setAcceptTerms} />
+              </div>
+            )}
+
             <motion.button
               id="send-otp-btn"
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               type="submit"
-              disabled={isLoading || (otpStep && otpDigits.join('').length < 6)}
+              disabled={isLoading || (otpStep && otpDigits.join('').length < 6) || (!otpStep && !acceptTerms)}
               className="group relative w-full bg-[#A3FF3F] text-[#04070B] font-extrabold py-4 rounded-3xl text-lg transition-all disabled:opacity-50 overflow-hidden shadow-[0_0_20px_rgba(163,255,63,0.15)] hover:shadow-[0_0_30px_rgba(163,255,63,0.3)] mt-6"
             >
               <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out" />
