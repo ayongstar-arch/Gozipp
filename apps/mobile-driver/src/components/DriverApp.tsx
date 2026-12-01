@@ -1040,6 +1040,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         socket.on('TRIP_ERROR', handleTripError);
         socket.on('STATE_RESTORED', handleStateRestored);
         socket.on('TRIP_STATUS_UPDATE', handleTripStatusUpdate);
+        // Passenger or control-centre cancellation sent straight to this driver.
+        const handleTripCancelled = (data: any) => {
+            handleTripStatusUpdate({ ...data, status: 'CANCELLED' });
+            driverSoundManager.stopDispatchAlert();
+            alert(`งานถูกยกเลิก: ${data?.reason || 'ผู้โดยสารยกเลิกการเดินทาง'}`);
+        };
+        socket.on('TRIP_CANCELLED', handleTripCancelled);
         socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
         return () => {
@@ -1050,6 +1057,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             socket.off('TRIP_ERROR', handleTripError);
             socket.off('STATE_RESTORED', handleStateRestored);
             socket.off('TRIP_STATUS_UPDATE', handleTripStatusUpdate);
+            socket.off('TRIP_CANCELLED', handleTripCancelled);
             socket.off('TRIP_OFF_ROUTE', handleOffRoute);
         };
     }, []);

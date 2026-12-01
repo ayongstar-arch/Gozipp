@@ -872,6 +872,16 @@ export class PassengerService implements OnModuleInit {
       cancel_reason: 'PASSENGER_CANCELLED',
     });
     await this.redis.hset(`trip:${tripId}`, 'status', 'CANCELLED');
+    // Tell the driver (and the trip room) right away; the gateway relays this channel.
+    await this.redis.publish('admin:trip:intervention', JSON.stringify({
+      type: 'TRIP_CANCELLED',
+      status: 'CANCELLED',
+      tripId,
+      passengerId,
+      driverId: trip.driver_id || null,
+      cancelledBy: 'PASSENGER',
+      reason: 'ผู้โดยสารยกเลิกการเดินทาง',
+    })).catch((e: any) => this.logger.warn(`Cancel notify failed for ${tripId}: ${e?.message || e}`));
 
     if (trip.driver_id) {
       await this.redis.del(`driver:${trip.driver_id}:active_assignment`);

@@ -85,7 +85,7 @@ export default function TripSummaryModal({ trip, onClose }: { trip: CompletedTri
         {step === 'UNPAID' && (
           <>
             <h3 className="text-lg font-black">แจ้งผู้โดยสารไม่ชำระเงิน</h3>
-            <p className="mt-1 text-sm text-slate-400">ทีมงานจะติดต่อผู้โดยสารและติดตามให้ บัญชีที่ค้างชำระจะถูกระงับการเรียกรถ</p>
+            <p className="mt-1 text-sm text-slate-400">ทีมงานจะติดต่อผู้โดยสารและติดตามเรื่องให้</p>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3}
               placeholder="รายละเอียด เช่น ผู้โดยสารลงรถแล้วเดินหนี"
               className="mt-4 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-sm" />
