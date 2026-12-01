@@ -28,6 +28,7 @@ import {
 
 import KpiCard from './KpiCard';
 import LiveActivityFeed from './LiveActivityFeed';
+import OtpFunnelPanel from './OtpFunnelPanel';
 import { useAdminDashboard } from '@/hooks/useAdminDashboard';
 import { useAdminStore } from '@/stores/adminStore';
 
@@ -325,6 +326,7 @@ export default function OperationsDashboard() {
           )}
         </div>
       </div>
+      <OtpFunnelPanel />
     </div>
   );
 }

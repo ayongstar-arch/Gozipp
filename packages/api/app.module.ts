@@ -63,6 +63,7 @@ import { BroadcastService } from './broadcast.service';
 import { SupportGovernanceService } from './support-governance.service';
 import { RouteDeviationService } from './route-deviation.service';
 import { ConsentAdminController } from './common/consent.controller';
+import { OtpMetricsController } from './common/otp-metrics';
 
 @Global()
 @Module({
@@ -161,6 +162,7 @@ import { ConsentAdminController } from './common/consent.controller';
   ],
   controllers: [
     ConsentAdminController,
+    OtpMetricsController,
     DriverController,
     TripController,
     PassengerController,

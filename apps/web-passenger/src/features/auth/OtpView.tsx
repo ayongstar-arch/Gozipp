@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { motion } from 'framer-motion';
+import { listenForSmsOtp } from '@/lib/otpClient';
 
 const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: string }> = ({ 
   phoneNumber, 
@@ -15,6 +16,9 @@ const OtpView: React.FC<{ phoneNumber: string, isRegistering: boolean, name?: st
   const { verifyOtp, requestOtp, resetPinWithOtp, error, setError } = useAuth();
   
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
+
+  // Auto-fill the code from the SMS (WebOTP).
+  useEffect(() => listenForSmsOtp((code) => setOtpCode(code.split(''))), []);
   const [countdown, setCountdown] = useState(60);
   const [newPin, setNewPin] = useState('');
   const [isResending, setIsResending] = useState(false);

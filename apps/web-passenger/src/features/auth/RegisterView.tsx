@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
 import { useActivePromotion } from '../../hooks/useActivePromotion';
 import { motion } from 'framer-motion';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 
 const RegisterView: React.FC = () => {
@@ -37,6 +37,9 @@ const RegisterView: React.FC = () => {
   const [showHelp, setShowHelp] = useState(false);
   const [usedBackendFallback, setUsedBackendFallback] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
+
+  // Auto-fill the code from the SMS (WebOTP) while the OTP step is shown.
+  useEffect(() => (otpStep ? listenForSmsOtp((code) => setOtpDigits(code.split(''))) : undefined), [otpStep]);
 
   const isLoading = authLoading || firebaseLoading;
   const error = firebaseError || backendError;

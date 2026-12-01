@@ -14,7 +14,7 @@ import ChatModal from './ChatModal';
 import SOSButton from './SOSButton';
 import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
@@ -344,6 +344,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setPhoneNumber(phone);
             setOtpCode(['', '', '', '', '', '']);
             setOtpCountdown(60);
+            // Auto-fill the code from the SMS (WebOTP) when supported.
+            listenForSmsOtp((code) => setOtpCode(code.split('')));
             setAuthStep('OTP');
             return true;
         } catch (err: any) {

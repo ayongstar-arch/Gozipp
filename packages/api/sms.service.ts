@@ -3,6 +3,21 @@ import axios from 'axios';
 import { Buffer } from 'buffer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 
+/**
+ * Short OTP SMS that fits one Thai (UCS-2, 70-character) segment.
+ * OTP_WEBOTP_DOMAIN (e.g. gozipp.com) adds the WebOTP last line "@domain #code" so
+ * Chrome on Android fills the code automatically. OTP_ANDROID_APP_HASH adds the
+ * 11-character SMS Retriever hash for the native driver app.
+ */
+export function buildOtpMessage(otp: string): string {
+  const lines = [`รหัส GOZIPP ${otp} ใช้ได้ 5 นาที ห้ามบอกผู้อื่น`];
+  const hash = (process.env.OTP_ANDROID_APP_HASH || '').trim();
+  if (hash) lines.push(hash);
+  const domain = (process.env.OTP_WEBOTP_DOMAIN || '').trim();
+  if (domain) lines.push(`@${domain} #${otp}`);
+  return lines.join('\n');
+}
+
 @Injectable()
 export class SmsService {
   private readonly logger = new Logger(SmsService.name);
@@ -21,10 +36,16 @@ export class SmsService {
   async sendOtp(phoneNumber: string, otp: string): Promise<boolean> {
     const normalized = normalizeThaiMobileNumber(phoneNumber);
     const recipient = normalized ? `66${normalized.slice(1)}` : phoneNumber;
-    const message = `รหัส OTP ของคุณคือ ${otp} ใช้ได้ภายใน 5 นาที ห้ามบอกรหัสนี้แก่ผู้อื่น`;
+    const message = buildOtpMessage(otp);
 
     const hasKeys = !!(this.apiKey?.trim() && this.apiSecret?.trim());
     const isMock = process.env.MOCK_SMS === 'true' || !hasKeys;
+
+    // Production must never "send" by logging the code: fail instead.
+    if (isMock && process.env.NODE_ENV === 'production') {
+      this.logger.error('SMS provider keys missing or MOCK_SMS=true in production; OTP not sent');
+      return false;
+    }
 
     if (isMock) {
       this.logger.log(`[MOCK/DEV-MODE] SMS to ${recipient}: ${message}`);

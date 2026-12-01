@@ -19,6 +19,7 @@ import { hashPin } from './common/pin-crypto';
 import { randomInt, randomBytes, randomUUID } from 'crypto';
 import { enforceOtpRequestGuards, OtpRequestContext } from './common/otp-guard';
 import { assertConsent, recordConsent, markConsentVerified } from './common/consent';
+import { recordOtpEvent } from './common/otp-metrics';
 
 const TRIP_SHARE_TTL_SECONDS = 6 * 60 * 60; // share links live at most 6 hours
 const TRIP_SHARE_ACTIVE_STATUSES = ['SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
@@ -94,6 +95,7 @@ export class PassengerService implements OnModuleInit {
     // Per-IP / per-device limits, CAPTCHA and the daily SMS budget (anti SMS pumping).
     await enforceOtpRequestGuards(this.redis, ctx);
 
+    await recordOtpEvent(this.redis, 'requested');
     const otp = randomInt(100000, 1000000).toString();
     // Binds the OTP to this request; verify must echo it back (see verifyOtp).
     const otpRequestId = randomUUID();
@@ -120,6 +122,7 @@ export class PassengerService implements OnModuleInit {
     }
 
     const sent = await this.smsService.sendOtp(phoneNumber, otp);
+    await recordOtpEvent(this.redis, sent ? 'sent' : 'send_failed');
     if (!sent) {
       await this.redis.del(otpKey);
       throw new BadRequestException('ไม่สามารถส่ง OTP ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง');
@@ -169,6 +172,7 @@ export class PassengerService implements OnModuleInit {
       }
 
       const isValid = await argon2.verify(stored.otp_hash, otp);
+      await recordOtpEvent(this.redis, isValid ? 'verified' : 'verify_failed');
       if (!isValid) {
         if (attempts >= 5) {
           await this.redis.del(key);

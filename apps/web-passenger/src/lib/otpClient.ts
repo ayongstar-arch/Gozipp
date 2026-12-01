@@ -96,3 +96,17 @@ export function otpRequestIdFor(phone: string): string | undefined {
     return undefined;
   }
 }
+
+/**
+ * WebOTP: Chrome on Android reads the SMS (last line "@domain #123456") and fills the code.
+ * Returns a cancel function. No-op where the browser does not support it.
+ */
+export function listenForSmsOtp(onCode: (code: string) => void): () => void {
+  if (typeof window === 'undefined' || !('OTPCredential' in window)) return () => {};
+  const ac = new AbortController();
+  (navigator.credentials as any)
+    .get({ otp: { transport: ['sms'] }, signal: ac.signal })
+    .then((cred: any) => { if (cred?.code && /^\d{6}$/.test(cred.code)) onCode(cred.code); })
+    .catch(() => { /* user dismissed or unsupported */ });
+  return () => ac.abort();
+}
