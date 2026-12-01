@@ -65,6 +65,7 @@ import { RouteDeviationService } from './route-deviation.service';
 import { ConsentAdminController } from './common/consent.controller';
 import { OtpMetricsController } from './common/otp-metrics';
 import { ScheduledRideWorker } from './scheduled-ride.worker';
+import { RoleNameMigration } from './common/role-normalize';
 
 @Global()
 @Module({
@@ -176,6 +177,7 @@ import { ScheduledRideWorker } from './scheduled-ride.worker';
     UploadController // NEW
   ],
   providers: [
+    RoleNameMigration,
     ScheduledRideWorker,
     AppGateway,
     FairQueueService,

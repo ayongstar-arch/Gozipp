@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt'; // ADDED
 import { ROLES_KEY, PERMISSIONS_KEY } from './decorators';
 import { hasPermission } from './rbac.config';
+import { normalizeRole } from './role-normalize';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -24,8 +25,8 @@ export class AuthGuard implements CanActivate {
       request.user = { 
         sub: payload.sub,
         id: payload.sub, 
-        role: payload.role,
-        roles: [payload.role] 
+        role: normalizeRole(payload.role),
+        roles: [normalizeRole(payload.role)] 
       };
       
       return true;
@@ -63,8 +64,8 @@ export class RolesGuard implements CanActivate {
 
     const userRoles: string[] = user.roles || [];
 
-    // SUPER, SUPERADMIN, and SUPER_ADMIN bypass all role checks
-    if (userRoles.includes('SUPER') || userRoles.includes('SUPERADMIN') || userRoles.includes('SUPER_ADMIN')) {
+    // SUPER_ADMIN bypasses all role checks (legacy SUPER / SUPERADMIN are normalized to it).
+    if (userRoles.map(normalizeRole).includes('SUPER_ADMIN')) {
       return true;
     }
 
