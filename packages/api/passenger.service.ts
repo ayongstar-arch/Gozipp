@@ -16,7 +16,8 @@ import { FareEstimationService } from './fare-estimation.service';
 import { ServiceZoneService } from './service-zone.service';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
-import { randomInt, randomBytes } from 'crypto';
+import { randomInt, randomBytes, randomUUID } from 'crypto';
+import { enforceOtpRequestGuards, OtpRequestContext } from './common/otp-guard';
 
 const TRIP_SHARE_TTL_SECONDS = 6 * 60 * 60; // share links live at most 6 hours
 const TRIP_SHARE_ACTIVE_STATUSES = ['SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
@@ -70,7 +71,7 @@ export class PassengerService implements OnModuleInit {
    * Kept only as fallback when OTP_PROVIDER=thaibulksms.
    */
 
-  async requestOtp(phoneNumber: string, purpose: OtpPurpose = 'REGISTER') {
+  async requestOtp(phoneNumber: string, purpose: OtpPurpose = 'REGISTER', ctx: OtpRequestContext = {}) {
     phoneNumber = this.requirePhoneNumber(phoneNumber);
     const cooldownKey = `otp_cooldown:passenger:${phoneNumber}`;
     const rateLimitKey = `otp_limit:passenger:${phoneNumber}:${new Date().toISOString().slice(0, 13)}`;
@@ -86,7 +87,12 @@ export class PassengerService implements OnModuleInit {
       throw new BadRequestException('เบอร์นี้ขอ OTP ครบโควตาชั่วโมงนี้แล้ว กรุณาลองใหม่ภายหลัง');
     }
 
+    // Per-IP / per-device limits, CAPTCHA and the daily SMS budget (anti SMS pumping).
+    await enforceOtpRequestGuards(this.redis, ctx);
+
     const otp = randomInt(100000, 1000000).toString();
+    // Binds the OTP to this request; verify must echo it back (see verifyOtp).
+    const otpRequestId = randomUUID();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
     const otpHash = await argon2.hash(otp, { type: argon2.argon2id });
 
@@ -95,6 +101,7 @@ export class PassengerService implements OnModuleInit {
       .hmset(otpKey, {
         otp_hash: otpHash,
         purpose,
+        request_id: otpRequestId,
         attempt_count: '0',
         expires_at: expiresAt,
         created_at: new Date().toISOString(),
@@ -117,10 +124,11 @@ export class PassengerService implements OnModuleInit {
       expiresInSeconds: 300,
       resendAvailableInSeconds: 60,
       purpose,
+      otpRequestId,
     };
   }
 
-  async verifyOtp(phoneNumber: string, otp: string, purpose: OtpPurpose = 'REGISTER') {
+  async verifyOtp(phoneNumber: string, otp: string, purpose: OtpPurpose = 'REGISTER', otpRequestId?: string) {
     phoneNumber = this.requirePhoneNumber(phoneNumber);
     const key = `otp:passenger:${phoneNumber}`;
     const stored = await this.redis.hgetall(key);
@@ -136,17 +144,25 @@ export class PassengerService implements OnModuleInit {
         throw new BadRequestException('OTP นี้ยังไม่ตรงกับขั้นตอนที่คุณใช้งาน');
       }
 
-      const currentAttempts = parseInt(stored.attempt_count || '0', 10);
-      if (currentAttempts >= 5) {
+      // Request binding: when the client sends otpRequestId it must match the issued one.
+      // OTP_REQUIRE_REQUEST_ID=true makes it mandatory once all clients send it.
+      if (!otpRequestId && process.env.OTP_REQUIRE_REQUEST_ID === 'true') {
+        throw new BadRequestException('กรุณาขอรหัส OTP ใหม่');
+      }
+      if (otpRequestId && stored.request_id && otpRequestId !== stored.request_id) {
+        throw new BadRequestException('รหัส OTP นี้ไม่ตรงกับคำขอล่าสุด กรุณาใช้รหัสล่าสุด');
+      }
+
+      // Count the attempt atomically BEFORE checking, so parallel guesses cannot exceed the limit.
+      const attempts = await this.redis.hincrby(key, 'attempt_count', 1);
+      if (attempts > 5) {
         await this.redis.del(key);
         throw new BadRequestException('กรอกรหัส OTP ผิดครบจำนวนครั้งแล้ว กรุณาขอรหัสใหม่');
       }
 
       const isValid = await argon2.verify(stored.otp_hash, otp);
       if (!isValid) {
-        const failedAttempts = currentAttempts + 1;
-        await this.redis.hset(key, 'attempt_count', String(failedAttempts));
-        if (failedAttempts >= 5) {
+        if (attempts >= 5) {
           await this.redis.del(key);
           throw new BadRequestException('กรอกรหัส OTP ผิดเกินกำหนด กรุณาขอรหัสใหม่');
         }
@@ -178,7 +194,7 @@ export class PassengerService implements OnModuleInit {
 
     if (!allowRegistrationWithoutOtp) {
       if (!dto.otp) throw new BadRequestException('กรุณายืนยัน OTP สำหรับการสมัครครั้งแรก');
-      await this.verifyOtp(dto.phoneNumber, dto.otp, 'REGISTER');
+      await this.verifyOtp(dto.phoneNumber, dto.otp, 'REGISTER', (dto as any).otpRequestId);
     } else {
       this.logger.warn(`OTP bypass used for passenger registration ${dto.phoneNumber}`);
     }
@@ -229,13 +245,13 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
-  async requestPinResetOtp(phoneNumber: string) {
+  async requestPinResetOtp(phoneNumber: string, ctx: OtpRequestContext = {}) {
     phoneNumber = this.requirePhoneNumber(phoneNumber);
     const existing = await this.passengerRepo.findOne({ where: { phone: phoneNumber } });
     if (!existing) {
       throw new BadRequestException('ไม่พบบัญชีผู้โดยสารนี้');
     }
-    return this.requestOtp(phoneNumber, 'RESET_PIN');
+    return this.requestOtp(phoneNumber, 'RESET_PIN', ctx);
   }
 
   async resetPinWithOtp(phoneNumber: string, otp: string, newPin: string, deviceMeta: DeviceMetadata = {}) {

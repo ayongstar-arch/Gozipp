@@ -191,6 +191,16 @@ export class PassengerRequestOtpDto {
   @IsNotEmpty()
   @Matches(/^0[689]\d{8}$/, { message: 'phoneNumber must be a valid Thai mobile number' })
   phoneNumber: string;
+
+  /** Cloudflare Turnstile token; required when TURNSTILE_SECRET_KEY is set. */
+  @IsOptional()
+  @IsString()
+  captchaToken?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(8, 128)
+  deviceId?: string;
 }
 
 export class PassengerVerifyOtpDto {
@@ -204,9 +214,21 @@ export class PassengerVerifyOtpDto {
   @IsNotEmpty()
   @Matches(/^\d{6}$/, { message: 'otp must contain exactly 6 digits' })
   otp: string;
+
+  /** Echo of otpRequestId returned by request-otp. */
+  @IsOptional()
+  @IsString()
+  @Length(8, 64)
+  otpRequestId?: string;
 }
 
 export class PassengerRegisterDto {
+  /** Echo of otpRequestId returned by request-otp. */
+  @IsOptional()
+  @IsString()
+  @Length(8, 64)
+  otpRequestId?: string;
+
   @Transform(({ value }) => normalizeThaiMobileNumber(value) ?? value)
   @IsString()
   @IsNotEmpty()

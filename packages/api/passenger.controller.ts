@@ -12,6 +12,7 @@ import {
   FareEstimateDto
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
+import { otpContextFrom } from './common/otp-guard';
 import { Roles } from './common/decorators';
 import { setAuthCookies } from './common/cookie.util';
 
@@ -34,15 +35,16 @@ export class PassengerController {
   @Post('otp')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 900000 } }) // Max 3 OTPs per 15 minutes
-  async requestOtp(@Body() body: PassengerRequestOtpDto) {
-    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER');
+  async requestOtp(@Body() body: PassengerRequestOtpDto, @Req() req: any) {
+    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER', otpContextFrom(req, body));
   }
 
   /** POST /api/v1/passenger/request-otp (legacy alias) */
   @Post('request-otp')
   @HttpCode(HttpStatus.OK)
-  async requestOtpLegacy(@Body() body: PassengerRequestOtpDto) {
-    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER');
+  @Throttle({ default: { limit: 3, ttl: 900000 } })
+  async requestOtpLegacy(@Body() body: PassengerRequestOtpDto, @Req() req: any) {
+    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER', otpContextFrom(req, body));
   }
 
   /** POST /api/v1/passenger/login */

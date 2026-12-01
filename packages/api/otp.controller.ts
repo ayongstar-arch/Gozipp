@@ -1,4 +1,6 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { otpContextFrom } from './common/otp-guard';
 import { PassengerService } from './passenger.service';
 import { AuthService } from './auth/auth.service';
 import { PassengerRegisterDto, PassengerRequestOtpDto, PassengerVerifyOtpDto } from './dtos';
@@ -12,17 +14,19 @@ export class OtpController {
 
   @Post('request-otp')
   @HttpCode(HttpStatus.OK)
-  async requestOtp(@Body() body: PassengerRequestOtpDto & { purpose?: 'REGISTER' | 'RESET_PIN'; role?: 'PASSENGER' | 'DRIVER' }) {
+  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests / 15 min per IP
+  async requestOtp(@Body() body: PassengerRequestOtpDto & { purpose?: 'REGISTER' | 'RESET_PIN'; role?: 'PASSENGER' | 'DRIVER'; captchaToken?: string; deviceId?: string }, @Req() req: any) {
+    const ctx = otpContextFrom(req, body);
     const purpose = body.purpose || 'REGISTER';
     if (purpose === 'RESET_PIN') {
-      return this.passengerService.requestPinResetOtp(body.phoneNumber);
+      return this.passengerService.requestPinResetOtp(body.phoneNumber, ctx);
     }
-    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER');
+    return this.passengerService.requestOtp(body.phoneNumber, 'REGISTER', ctx);
   }
 
   @Post('verify-otp')
   @HttpCode(HttpStatus.OK)
-  async verifyOtp(@Body() body: PassengerVerifyOtpDto & { purpose?: 'REGISTER' | 'RESET_PIN'; name?: string; referralCode?: string; newPin?: string; role?: 'PASSENGER' | 'DRIVER' }) {
+  async verifyOtp(@Body() body: PassengerVerifyOtpDto & { otpRequestId?: string; purpose?: 'REGISTER' | 'RESET_PIN'; name?: string; referralCode?: string; newPin?: string; role?: 'PASSENGER' | 'DRIVER' }) {
     const purpose = body.purpose || 'REGISTER';
 
     if (purpose === 'RESET_PIN') {
@@ -36,7 +40,7 @@ export class OtpController {
     // Role-aware registration
     if (body.role === 'DRIVER') {
       // 1. Verify OTP with Redis
-      await this.passengerService.verifyOtp(body.phoneNumber, body.otp, 'REGISTER');
+      await this.passengerService.verifyOtp(body.phoneNumber, body.otp, 'REGISTER', body.otpRequestId);
 
       // 2. Register/Find Driver entity
       const driver = await this.authService.registerDriver({

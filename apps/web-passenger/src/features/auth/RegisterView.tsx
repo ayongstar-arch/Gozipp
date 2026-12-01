@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
 import { useActivePromotion } from '../../hooks/useActivePromotion';
 import { motion } from 'framer-motion';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 const RegisterView: React.FC = () => {
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
@@ -85,9 +86,10 @@ const RegisterView: React.FC = () => {
         const res = await fetch('/api/v1/auth/request-otp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phoneNumber, purpose: 'REGISTER' }),
+          body: JSON.stringify({ phoneNumber, purpose: 'REGISTER', ...(await otpExtras()) }),
         });
         const data = await res.json();
+        rememberOtpRequest(phoneNumber, data);
         if (res.ok && data.success) {
           success = true;
           setUsedBackendFallback(true);
@@ -132,9 +134,10 @@ const RegisterView: React.FC = () => {
           const res = await fetch('/api/v1/auth/request-otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneNumber, purpose: 'REGISTER' }),
+            body: JSON.stringify({ phoneNumber, purpose: 'REGISTER', ...(await otpExtras()) }),
           });
           const data = await res.json();
+          rememberOtpRequest(phoneNumber, data);
           if (res.ok && data.success) {
             sent = true;
             setUsedBackendFallback(true);
@@ -245,6 +248,7 @@ const RegisterView: React.FC = () => {
           body: JSON.stringify({
             phoneNumber,
             otp: code,
+            otpRequestId: otpRequestIdFor(phoneNumber),
             purpose: 'REGISTER',
             name: formData.name.trim(),
             referralCode: referralCode.trim().toUpperCase() || undefined,
@@ -301,6 +305,7 @@ const RegisterView: React.FC = () => {
           body: JSON.stringify({
             phoneNumber,
             otp: code,
+            otpRequestId: otpRequestIdFor(phoneNumber),
             purpose: 'REGISTER',
             name: formData.name.trim(),
             referralCode: referralCode.trim().toUpperCase() || undefined,

@@ -14,6 +14,7 @@ import ChatModal from './ChatModal';
 import SOSButton from './SOSButton';
 import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -324,9 +325,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     const res = await fetch(`${API_BASE_URL}/api/v1/auth/request-otp`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ phoneNumber: phone, purpose: 'REGISTER' })
+                        body: JSON.stringify({ phoneNumber: phone, purpose: 'REGISTER', ...(await otpExtras()) })
                     });
                     const data = await res.json().catch(() => ({}));
+                    rememberOtpRequest(phone, data);
                     if (res.ok && data.success) {
                         sent = true;
                     } else {
@@ -497,6 +499,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     body: JSON.stringify({
                         phoneNumber,
                         otp,
+                        otpRequestId: otpRequestIdFor(phoneNumber),
                         purpose: 'REGISTER',
                         role: 'DRIVER',
                         name: regForm.name.trim() || 'พาร์ทเนอร์คนขับ',

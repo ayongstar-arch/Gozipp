@@ -7,6 +7,7 @@ import { useState, useCallback } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
 import { API_BASE_URL } from '@/constants';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 // Internal helper: authenticated fetch with JWT
 const apiFetch = async (path: string, options: RequestInit = {}, token?: string | null) => {
@@ -39,10 +40,11 @@ export const useAuth = () => {
     setIsLoading(true);
     setError(null);
     try {
-      await apiFetch('/api/v1/passenger/otp', {
+      const otpRes = await apiFetch('/api/v1/passenger/otp', {
         method: 'POST',
-        body: JSON.stringify({ phoneNumber }),
+        body: JSON.stringify({ phoneNumber, ...(await otpExtras()) }),
       });
+      rememberOtpRequest(phoneNumber, otpRes);
       setUser({
         id: '',
         name: name || '',
@@ -79,7 +81,7 @@ export const useAuth = () => {
         // Registration flow: verify OTP + create account
         data = await apiFetch('/api/v1/passenger/register', {
           method: 'POST',
-          body: JSON.stringify({ phoneNumber, otp, name: name || 'ผู้ใช้ใหม่' }),
+          body: JSON.stringify({ phoneNumber, otp, otpRequestId: otpRequestIdFor(phoneNumber), name: name || 'ผู้ใช้ใหม่' }),
         });
       } else {
         // Login flow: verify OTP → check if user exists

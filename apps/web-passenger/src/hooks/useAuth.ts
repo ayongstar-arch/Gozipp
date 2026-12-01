@@ -6,6 +6,7 @@ import { useState, useCallback } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
 import { apiFetch } from '../services/api';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 export const useAuth = () => {
   const { setAuthStep, setUser, setOtpPurpose, user, logout: storeLogout } = useAuthStore();
@@ -26,10 +27,11 @@ export const useAuth = () => {
         throw new Error('OTP ใช้เฉพาะการสมัครครั้งแรกเท่านั้น');
       }
 
-      await apiFetch('/api/v1/auth/request-otp', {
+      const otpRes = await apiFetch('/api/v1/auth/request-otp', {
         method: 'POST',
-        body: JSON.stringify({ phoneNumber, purpose }),
+        body: JSON.stringify({ phoneNumber, purpose, ...(await otpExtras()) }),
       });
+      rememberOtpRequest(phoneNumber, otpRes);
 
       setUser({
         id: '',
@@ -71,6 +73,7 @@ export const useAuth = () => {
         body: JSON.stringify({
           phoneNumber,
           otp,
+          otpRequestId: otpRequestIdFor(phoneNumber),
           purpose: 'REGISTER',
           name: name || 'ผู้ใช้งานใหม่',
         }),
@@ -238,6 +241,7 @@ export const useAuth = () => {
         body: JSON.stringify({
           phoneNumber,
           otp,
+          otpRequestId: otpRequestIdFor(phoneNumber),
           purpose: 'RESET_PIN',
           newPin,
         }),

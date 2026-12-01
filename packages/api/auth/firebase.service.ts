@@ -106,7 +106,7 @@ export class FirebaseService {
       throw new ServiceUnavailableException('ระบบยืนยันตัวตนไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง');
     }
     try {
-      const decoded = await auth.verifyIdToken(idToken, true);
+      const decoded = await auth.verifyIdToken(idToken);
       return {
         uid: decoded.uid,
         phone_number: decoded.phone_number,
