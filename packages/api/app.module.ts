@@ -67,11 +67,13 @@ import { OtpMetricsController } from './common/otp-metrics';
 import { ScheduledRideWorker } from './scheduled-ride.worker';
 import { RoleNameMigration } from './common/role-normalize';
 import { PushService, PushTokenController } from './common/push.service';
+import { PublicPlatformModule } from './public-platform/public-platform.module';
 
 @Global()
 @Module({
   imports: [
     AuthModule, // NEW
+    PublicPlatformModule, // GOZIPP Public Foundation (additive; isolated from MOTO)
     // 1. Config Module
     ConfigModule.forRoot({
       isGlobal: true,
