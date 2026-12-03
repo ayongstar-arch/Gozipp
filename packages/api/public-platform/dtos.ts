@@ -129,3 +129,55 @@ export class CreateServiceAreaDto {
   @IsOptional()
   radiusM?: number;
 }
+
+export const DISPATCH_DOMAINS = ['RESIDENCE', 'HOSPITAL', 'COMMUNITY'] as const;
+
+export class CreateServiceRequestDto {
+  @IsEnum(DISPATCH_DOMAINS)
+  domain: string;
+
+  @IsUUID() @IsOptional()
+  serviceTypeId?: string;
+
+  @IsUUID() @IsOptional()
+  organizationId?: string;
+
+  @IsString() @IsNotEmpty() @Length(9, 20)
+  requesterPhone: string;
+
+  @IsNumber() @Min(-90) @Max(90) @IsOptional()
+  pickupLat?: number;
+
+  @IsNumber() @Min(-180) @Max(180) @IsOptional()
+  pickupLng?: number;
+
+  @IsString() @IsOptional()
+  needDescription?: string;
+
+  @IsString() @IsOptional()
+  scheduledFor?: string;
+
+  @IsEnum(['NORMAL', 'HIGH'])
+  @IsOptional()
+  urgency?: string;
+}
+
+export class AssignProviderDto {
+  @IsUUID()
+  providerId: string;
+}
+
+export class RespondToAssignmentDto {
+  @IsEnum(['ACCEPT', 'DECLINE'])
+  decision: 'ACCEPT' | 'DECLINE';
+}
+
+export class UpdateAssignmentProgressDto {
+  @IsEnum(['EN_ROUTE', 'IN_PROGRESS', 'COMPLETED'])
+  status: 'EN_ROUTE' | 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export class CancelRequestDto {
+  @IsString() @IsOptional()
+  reason?: string;
+}

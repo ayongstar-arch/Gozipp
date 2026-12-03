@@ -11,9 +11,10 @@ import { DataSource } from 'typeorm';
  * drivers, admins, trips): those links are kept as plain nullable id columns, per the Stage 0
  * Database ERD finding that existing rows were never validated against constraints.
  *
- * Rollback: `DROP TABLE IF EXISTS public_audit_logs, public_provider_verifications,
- * public_providers, public_service_areas, public_service_types, public_organization_members,
- * public_organizations CASCADE;` — safe at any time; no existing table depends on these.
+ * Rollback: `DROP TABLE IF EXISTS public_service_assignments, public_service_requests,
+ * public_audit_logs, public_provider_verifications, public_providers, public_service_areas,
+ * public_service_types, public_organization_members, public_organizations CASCADE;` — safe
+ * at any time; no existing table depends on these.
  */
 @Injectable()
 export class PublicPlatformMigrationService implements OnModuleInit {
@@ -141,6 +142,46 @@ export class PublicPlatformMigrationService implements OnModuleInit {
     `);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_audit_entity ON public_audit_logs(entity_type, entity_id);`);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_audit_created ON public_audit_logs(created_at);`);
+
+    // GOZIPP Public — Stage 3a: generic dispatch (Residence / Hospital / Community).
+    // EMERGENCY is intentionally not a valid value for public_service_requests.domain yet
+    // (open decisions D1/D3, Stage 1 blueprint section 10).
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS public_service_requests (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        domain VARCHAR(30) NOT NULL,
+        service_type_id UUID,
+        organization_id UUID,
+        requester_phone VARCHAR(20) NOT NULL,
+        pickup_lat DOUBLE PRECISION,
+        pickup_lng DOUBLE PRECISION,
+        need_description TEXT,
+        scheduled_for TIMESTAMPTZ,
+        urgency VARCHAR(10) NOT NULL DEFAULT 'NORMAL',
+        status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
+        cancel_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_requests_domain ON public_service_requests(domain);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_requests_org ON public_service_requests(organization_id);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_requests_status ON public_service_requests(status);`);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS public_service_assignments (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        request_id UUID NOT NULL REFERENCES public_service_requests(id) ON DELETE CASCADE,
+        provider_id UUID NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED',
+        accepted_at TIMESTAMPTZ,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_assignments_request ON public_service_assignments(request_id);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_assignments_provider ON public_service_assignments(provider_id);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_public_assignments_status ON public_service_assignments(status);`);
   }
 
   private async safeQuery(sql: string) {

@@ -8,6 +8,8 @@ import { PublicProviderVerificationEntity } from './entities/public-provider-ver
 import { PublicServiceTypeEntity } from './entities/public-service-type.entity';
 import { PublicServiceAreaEntity } from './entities/public-service-area.entity';
 import { PublicAuditLogEntity } from './entities/public-audit-log.entity';
+import { PublicServiceRequestEntity } from './entities/public-service-request.entity';
+import { PublicAssignmentEntity } from './entities/public-assignment.entity';
 
 import { PublicPlatformMigrationService } from './public-platform-migration.service';
 import { PublicAuditService } from './public-audit.service';
@@ -16,12 +18,14 @@ import { ProviderRegistryService } from './provider-registry.service';
 import { ProviderVerificationService } from './provider-verification.service';
 import { ServiceCatalogService } from './service-catalog.service';
 import { ServiceAreaService } from './service-area.service';
+import { DispatchService } from './dispatch.service';
 
 import { NetworkOrganizationController } from './organization.controller';
 import { NetworkProviderController } from './provider.controller';
 import { NetworkServiceCatalogController } from './service-catalog.controller';
 import { NetworkServiceAreaController } from './service-area.controller';
 import { NetworkAuditController } from './audit.controller';
+import { NetworkDispatchController } from './dispatch.controller';
 
 /**
  * GOZIPP Public — Foundation modules (Stage 2 of the master prompt): Organization Registry,
@@ -29,8 +33,10 @@ import { NetworkAuditController } from './audit.controller';
  *
  * Deliberately isolated from MOTO: no provider here is ever offered a MOTO/TAXI trip, and no
  * service here reads or writes FairQueueService, win:* Redis keys, trips, or the points wallet.
- * PublicDispatch, Emergency, Hospital, Residence, Community and Transit workflows are later
- * stages and are not implemented by this module.
+ * Stage 3a (this module, as of the dispatch addition) also implements generic dispatch
+ * (DispatchService / NetworkDispatchController) for RESIDENCE, HOSPITAL and COMMUNITY only.
+ * EMERGENCY dispatch is NOT implemented here — blocked pending open decisions D1/D3
+ * (Stage 1 Design Blueprint). TRANSIT remains read-only via Service Catalog/Service Area.
  */
 @Module({
   imports: [
@@ -42,6 +48,8 @@ import { NetworkAuditController } from './audit.controller';
       PublicServiceTypeEntity,
       PublicServiceAreaEntity,
       PublicAuditLogEntity,
+      PublicServiceRequestEntity,
+      PublicAssignmentEntity,
     ]),
   ],
   controllers: [
@@ -50,6 +58,7 @@ import { NetworkAuditController } from './audit.controller';
     NetworkServiceCatalogController,
     NetworkServiceAreaController,
     NetworkAuditController,
+    NetworkDispatchController,
   ],
   providers: [
     PublicPlatformMigrationService,
@@ -59,7 +68,8 @@ import { NetworkAuditController } from './audit.controller';
     ProviderVerificationService,
     ServiceCatalogService,
     ServiceAreaService,
+    DispatchService,
   ],
-  exports: [PublicAuditService, OrganizationRegistryService, ProviderRegistryService, ProviderVerificationService, ServiceCatalogService, ServiceAreaService],
+  exports: [PublicAuditService, OrganizationRegistryService, ProviderRegistryService, ProviderVerificationService, ServiceCatalogService, ServiceAreaService, DispatchService],
 })
 export class PublicPlatformModule {}
