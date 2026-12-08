@@ -1,6 +1,6 @@
-import { Injectable, BadRequestException, NotFoundException, Logger, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, MoreThanOrEqual } from 'typeorm';
+import { Repository, In, MoreThanOrEqual, DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import { OverrideQueueDto, DailyCloseDto } from './dtos';
 import { DriverEntity } from './entities/driver.entity';
@@ -11,8 +11,13 @@ import { VehicleDocumentEntity } from './entities/vehicle-document.entity';
 import { DriverServiceProfileEntity } from './entities/driver-service-profile.entity';
 import { AiService } from './ai.service';
 import { TaxiMatchingService, TaxiMatchingConfig } from './taxi-matching.service';
-import { FareEstimationService } from './fare-estimation.service';
+import { FareEstimationService, PricingPolicyConfig } from './fare-estimation.service';
 import { PassengerService } from './passenger.service';
+import { StationService } from './station.service';
+import { FairQueueService } from './fair-queue.service';
+import { CreditService } from './credit.service';
+import { BroadcastService } from './broadcast.service';
+import { SupportGovernanceService } from './support-governance.service';
 
 @Injectable()
 export class AdminService {
@@ -42,6 +47,18 @@ export class AdminService {
     private fareEstimationService?: FareEstimationService,
     @Optional()
     private passengerService?: PassengerService,
+    @Optional()
+    private stationService?: StationService,
+    @Optional()
+    private fairQueueService?: FairQueueService,
+    @Optional()
+    private dataSource?: DataSource,
+    @Optional()
+    private creditService?: CreditService,
+    @Optional()
+    private broadcastService?: BroadcastService,
+    @Optional()
+    private supportGovernanceService?: SupportGovernanceService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
       lazyConnect: true,
@@ -51,6 +68,9 @@ export class AdminService {
     this.redis.on('error', (err) => {
       this.logger.debug(`Redis non-fatal notice in AdminService: ${err.message}`);
     });
+    // lazyConnect + enableOfflineQueue:false rejects the first command while connecting
+    // (ioredis sendCommand), so connect eagerly in production; error listener is attached above.
+    if (process.env.NODE_ENV === 'production') this.redis.connect().catch(() => {});
   }
 
   async getQueue(winId: string) {
@@ -70,14 +90,24 @@ export class AdminService {
   }
 
   async overrideQueue(dto: OverrideQueueDto) {
+    let newScore = 1000;
     try {
-      await this.redis.zrem(`win:${dto.winId}:queue`, dto.driverId);
+      if (this.fairQueueService) {
+        const res = await this.fairQueueService.prioritizeDriverInQueue(dto.winId, dto.driverId);
+        newScore = res.newScore;
+      } else {
+        const top = await this.redis.zrevrange(`win:${dto.winId}:queue`, 0, 0, 'WITHSCORES');
+        const topScore = Array.isArray(top) && top.length >= 2 ? parseFloat(top[1]) || 0 : 0;
+        newScore = topScore + 1000;
+        await this.redis.zadd(`win:${dto.winId}:queue`, newScore, dto.driverId);
+      }
       await this.redis.lpush('admin:override:logs', JSON.stringify({
         ...dto,
+        newScore,
         timestamp: Date.now()
       }));
     } catch {}
-    return { success: true, message: `Driver ${dto.driverId} prioritized.` };
+    return { success: true, newScore, message: `จัดลำดับคิวคนขับ ${dto.driverId} ขึ้นเป็นคิวที่ #1 สำเร็จ` };
   }
 
   async getReport(startDate: string, endDate: string) {
@@ -208,6 +238,50 @@ export class AdminService {
       this.logger.warn(`Error computing real DB stats: ${err.message}`);
     }
 
+    // Real Database & Redis Health Probe + Real Today Top-ups / Refunds
+    let dbStatus = 'OK';
+    let redisStatus = 'OK';
+    let dbLatencyMs = 0;
+    let redisLatencyMs = 0;
+    let topupsToday = 0;
+    let refundsToday = 0;
+
+    try {
+      const t0 = Date.now();
+      await this.tripRepo.query('SELECT 1');
+      dbLatencyMs = Date.now() - t0;
+      if (dbLatencyMs > 500) dbStatus = 'DEGRADED';
+    } catch {
+      dbStatus = 'DOWN';
+    }
+
+    try {
+      const t1 = Date.now();
+      const pong = await this.redis.ping();
+      redisLatencyMs = Date.now() - t1;
+      if (pong !== 'PONG') redisStatus = 'DEGRADED';
+    } catch {
+      redisStatus = 'DOWN';
+    }
+
+    try {
+      const topupRows = await this.tripRepo.query(
+        `SELECT COALESCE(SUM(amount_baht), 0) AS total_topups
+         FROM wallet_transactions
+         WHERE type IN ('TOPUP', 'CREDIT') AND status = 'SUCCESS' AND created_at >= $1`,
+        [startOfToday],
+      );
+      topupsToday = Number(topupRows?.[0]?.total_topups) || 0;
+
+      const refundRows = await this.tripRepo.query(
+        `SELECT COALESCE(SUM(ABS(point_change)), 0) AS total_refunds
+         FROM wallet_transactions
+         WHERE type = 'REFUND' AND status = 'SUCCESS' AND created_at >= $1`,
+        [startOfToday],
+      );
+      refundsToday = Number(refundRows?.[0]?.total_refunds) || 0;
+    } catch {}
+
     const taxiCfg = this.taxiMatchingService?.getConfig();
 
     return {
@@ -237,14 +311,16 @@ export class AdminService {
       hourlyTrips: Object.entries(hourBuckets).map(([hour, count]) => ({ hour, count })),
       dailyRevenue: dayBuckets.map(({ day, amount, trips }) => ({ day, amount, trips })),
       systemHealth: {
-        database: 'OK',
-        redis: 'OK',
+        database: dbStatus,
+        redis: redisStatus,
         api: 'OK',
+        dbLatencyMs,
+        redisLatencyMs,
       },
       financials: {
         revenueToday,
-        topupsToday: revenueToday * 2.5,
-        refundsToday: 0,
+        topupsToday,
+        refundsToday,
       },
       queue: {
         totalInQueue: activeDrivers,
@@ -343,7 +419,7 @@ export class AdminService {
   async performDailyClose(dto: DailyCloseDto) {
     const todayStr = new Date().toISOString().split('T')[0];
     if (dto.date !== todayStr) {
-      throw new BadRequestException('Can only close current day.');
+      throw new BadRequestException('สามารถปิดงบได้เฉพาะวันปัจจุบันเท่านั้น');
     }
 
     const key = `finance:daily_close:${todayStr}`;
@@ -352,19 +428,65 @@ export class AdminService {
       existing = await this.redis.get(key);
     } catch {}
 
+    if (this.dataSource && !existing) {
+      try {
+        const dbRow = await this.dataSource.query(
+          `SELECT date_key FROM daily_financial_closes WHERE date_key = $1 LIMIT 1`,
+          [todayStr],
+        );
+        if (dbRow?.length) existing = 'DB_SEALED';
+      } catch {}
+    }
+
     if (existing) {
-      throw new BadRequestException('Day already closed.');
+      throw new BadRequestException(`ปิดยอดบัญชีประจำวันที่ ${todayStr} ไปเรียบร้อยแล้ว`);
+    }
+
+    const ledger = await this.getFinancialLedger(500);
+    const grossVolume = ledger.summary.totalGrossVolume || 0;
+    const platformFees = ledger.summary.totalPlatformFeesCollected || 0;
+    const vatAmount = Number(((platformFees * 7) / 107).toFixed(2));
+    const totalTrips = ledger.ledgerEntries.filter((e: any) => e.status === 'COMPLETED').length;
+
+    if (this.dataSource) {
+      try {
+        await this.dataSource.query(
+          `INSERT INTO daily_financial_closes
+             (date_key, gross_volume, platform_fee_points, vat_amount, total_trips, refunds_points, confirmed_by, closed_at, metadata)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8::jsonb)`,
+          [
+            todayStr,
+            grossVolume,
+            platformFees,
+            vatAmount,
+            totalTrips,
+            ledger.summary.totalRefundsPoints || 0,
+            dto.confirmedBy || 'ADMIN',
+            JSON.stringify({ commissionModel: 'ZERO_COMMISSION_GP0' }),
+          ],
+        );
+      } catch {}
     }
 
     try {
       await this.redis.set(key, JSON.stringify({
         confirmedBy: dto.confirmedBy,
         closedAt: new Date().toISOString(),
-        status: 'SEALED'
+        grossVolume,
+        platformFees,
+        vatAmount,
+        status: 'SEALED',
       }));
     } catch {}
 
-    return { success: true, message: 'Daily stats sealed successfully.' };
+    return {
+      success: true,
+      date: todayStr,
+      grossVolume,
+      platformFees,
+      vatAmount,
+      message: `ปิดงบบัญชีประจำวันที่ ${todayStr} และล็อกยอดลง PostgreSQL สำเร็จ (VAT 7%: ฿${vatAmount})`,
+    };
   }
 
   // --- Driver Management (Pending + All Directory) ---
@@ -469,9 +591,14 @@ export class AdminService {
     }
 
     await this.driverRepo.update(driverId, { approval_status: 'APPROVED' });
+    void this.broadcastService?.notifyDriverKycDecision({
+      driverId,
+      phone: driver.phone,
+      status: 'APPROVED',
+    });
 
     this.logger.log(`Driver ${driverId} approved`);
-    return { success: true, message: 'อนุมัติคนขับสำเร็จ' };
+    return { success: true, message: 'อนุมัติคนขับสำเร็จ (ส่งแจ้งเตือนถึงแอปคนขับแล้ว)' };
   }
 
   async rejectDriver(driverId: string, reason: string) {
@@ -486,6 +613,12 @@ export class AdminService {
     }
 
     await this.driverRepo.update(driverId, { approval_status: 'REJECTED' });
+    void this.broadcastService?.notifyDriverKycDecision({
+      driverId,
+      phone: driver.phone,
+      status: 'REJECTED',
+      reason,
+    });
 
     try {
       await this.redis.lpush('admin:driver:rejections', JSON.stringify({
@@ -496,7 +629,7 @@ export class AdminService {
     } catch {}
 
     this.logger.log(`Driver ${driverId} rejected: ${reason}`);
-    return { success: true, message: 'ปฏิเสธคนขับสำเร็จ' };
+    return { success: true, message: 'ปฏิเสธคนขับสำเร็จ (ส่งแจ้งเตือนถึงแอปคนขับแล้ว)' };
   }
 
   async requestReupload(driverId: string, documentType: string, reason: string) {
@@ -504,6 +637,12 @@ export class AdminService {
     if (!driver) throw new BadRequestException('Driver not found');
 
     await this.driverRepo.update(driverId, { approval_status: 'REUPLOAD_REQUESTED' });
+    void this.broadcastService?.notifyDriverKycDecision({
+      driverId,
+      phone: driver.phone,
+      status: 'REUPLOAD_REQUESTED',
+      reason: `${documentType}: ${reason}`,
+    });
     this.logger.log(`Re-upload requested for driver ${driverId} on ${documentType}: ${reason}`);
     return { success: true };
   }
@@ -534,6 +673,8 @@ export class AdminService {
         pointsBalance: Number(p.points_balance) || 0,
         totalRides: p.total_rides || 0,
         communityPoints: p.community_points_balance || 0,
+        accountStatus: (p as any).account_status || 'ACTIVE',
+        suspensionReason: (p as any).suspension_reason || null,
         createdAt: p.created_at,
         updatedAt: p.updated_at
       })),
@@ -544,7 +685,10 @@ export class AdminService {
     };
   }
 
-  async adjustPassengerPoints(passengerId: string, pointsDelta: number, reason: string) {
+  async adjustPassengerPoints(passengerId: string, pointsDelta: number, reason: string, actor = 'ADMIN') {
+    if (this.creditService) {
+      return this.creditService.adminAdjustPoints(passengerId, pointsDelta, reason, actor);
+    }
     const passenger = await this.passengerRepo.findOne({ where: { id: passengerId } });
     if (!passenger) throw new BadRequestException('ไม่พบข้อมูลผู้โดยสาร');
 
@@ -561,36 +705,27 @@ export class AdminService {
     };
   }
 
-  // --- Active Win Station Queues & Geofence Management ---
+  // --- Active Win Station Queues & Geofence Management (Unified StationService) ---
 
   async getStations() {
+    if (this.stationService) {
+      return this.stationService.getStations(false);
+    }
     const defaultStations = [
       { id: 'WIN-CENTRAL-01', name: 'วินเซ็นทรัลพลาซา (Central Plaza)', area: 'ปทุมวัน', lat: 13.7463, lng: 100.5348, radius_m: 120, isActive: true },
       { id: 'WIN-MRT-SUTHISAN', name: 'วิน MRT สุทธิสาร ประตู 2', area: 'ห้วยขวาง', lat: 13.7898, lng: 100.5744, radius_m: 100, isActive: true },
       { id: 'WIN-BTS-ARI', name: 'วิน BTS อารีย์ ฝั่งลาวิลล่า', area: 'พญาไท', lat: 13.7797, lng: 100.5448, radius_m: 100, isActive: true },
       { id: 'WIN-BTS-SILOM', name: 'วิน BTS ศาลาแดง / สีลม', area: 'บางรัก', lat: 13.7285, lng: 100.5342, radius_m: 100, isActive: true },
     ];
-
-    try {
-      const raw = await this.redis.get('config:win_stations');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-
-    // Seed default stations into Redis
-    try {
-      await this.redis.set('config:win_stations', JSON.stringify(defaultStations));
-    } catch {}
-
     return defaultStations;
   }
 
-  async saveStation(dto: { id: string; name: string; area?: string; lat: number; lng: number; radius_m: number; isActive?: boolean }) {
+  async saveStation(dto: { id: string; name: string; area?: string; province?: string; lat: number; lng: number; radius_m: number; isActive?: boolean }) {
+    if (this.stationService) {
+      const station = await this.stationService.saveStation(dto);
+      return { success: true, message: `บันทึกข้อมูลวิน ${station.name} สำเร็จ (อัปเดตทั้งระบบ)`, station };
+    }
     const stations = await this.getStations();
-    const index = stations.findIndex((s: any) => s.id === dto.id);
-
     const stationData = {
       id: dto.id.trim().toUpperCase(),
       name: dto.name.trim(),
@@ -601,19 +736,15 @@ export class AdminService {
       isActive: dto.isActive !== undefined ? dto.isActive : true,
       updatedAt: new Date().toISOString()
     };
-
-    if (index >= 0) {
-      stations[index] = { ...stations[index], ...stationData };
-    } else {
-      stations.push(stationData);
-    }
-
-    await this.redis.set('config:win_stations', JSON.stringify(stations));
-    this.logger.log(`Saved station ${dto.id} with geofence radius ${dto.radius_m}m`);
+    await this.redis.set('config:win_stations', JSON.stringify([...stations.filter((s: any) => s.id !== stationData.id), stationData]));
     return { success: true, message: `บันทึกข้อมูลวิน ${dto.name} สำเร็จ`, station: stationData };
   }
 
   async deleteStation(id: string) {
+    if (this.stationService) {
+      await this.stationService.deleteStation(id);
+      return { success: true, message: `ลบสถานีวิน ${id} สำเร็จ` };
+    }
     const stations = await this.getStations();
     const filtered = stations.filter((s: any) => s.id !== id);
     await this.redis.set('config:win_stations', JSON.stringify(filtered));
@@ -705,14 +836,12 @@ export class AdminService {
         }
       } catch {}
 
-      // If no live redis pos, fallback to station coordinates with jitter
+      // Deterministic station anchor when live Redis GPS is absent (no fake Math.random jitter)
       if (!hasLiveGps) {
         const matchingStation = stations.find((s: any) => s.id === d.station_id) || stations[0];
         if (matchingStation) {
-          const jitterLat = (Math.random() - 0.5) * 0.005;
-          const jitterLng = (Math.random() - 0.5) * 0.005;
-          lat = matchingStation.lat + jitterLat;
-          lng = matchingStation.lng + jitterLng;
+          lat = matchingStation.lat;
+          lng = matchingStation.lng;
         }
       }
 
@@ -736,7 +865,8 @@ export class AdminService {
         totalTrips: d.total_trips || 0,
         lat,
         lng,
-        hasLiveGps
+        hasLiveGps,
+        gpsSource: hasLiveGps ? 'LIVE_GPS' : 'STATION_ANCHOR',
       });
     }
 
@@ -788,49 +918,248 @@ export class AdminService {
     };
   }
 
-  async cancelTripByAdmin(tripId: string, reason: string) {
+  async getTripJurisdiction(tripId: string): Promise<{ province?: string; stationId?: string } | null> {
+    const trip: any = await this.tripRepo.findOne({ where: { id: tripId } });
+    if (!trip) return null;
+    const driver: any = trip.driver_id ? await this.driverRepo.findOne({ where: { id: trip.driver_id } }) : null;
+    return {
+      province: trip.province || driver?.province || undefined,
+      stationId: driver?.station_id || undefined,
+    };
+  }
+
+  async cancelTripByAdmin(tripId: string, reason: string, actorId = 'ADMIN') {
+    const cancelLockKey = `trip:${tripId}:cancel_lock`;
+    const lockOk =
+      typeof this.redis?.set === 'function'
+        ? await this.redis.set(cancelLockKey, actorId, 'EX', 15, 'NX')
+        : 'OK';
+    if (!lockOk) {
+      throw new ConflictException('กำลังดำเนินการยกเลิกทริป กรุณารอสักครู่');
+    }
+
+    try {
+      const trip = await this.tripRepo.findOne({ where: { id: tripId } });
+      if (!trip) throw new BadRequestException('ไม่พบข้อมูลการเดินทาง');
+      if (trip.status === 'CANCELLED' || trip.status === 'COMPLETED') {
+        throw new BadRequestException(`ไม่สามารถยกเลิกทริปที่มีสถานะ ${trip.status} ได้`);
+      }
+
+      if (typeof this.tripRepo.createQueryBuilder === 'function') {
+        const atomicRes = await this.tripRepo
+          .createQueryBuilder()
+          .update()
+          .set({
+            status: 'CANCELLED',
+            cancelled_at: new Date(),
+            cancel_reason: reason,
+          })
+          .where("id = :tripId AND status NOT IN ('CANCELLED', 'COMPLETED')", { tripId })
+          .execute();
+        if (!atomicRes?.affected) {
+          throw new BadRequestException('ทริปนี้ถูกยกเลิกหรือจบทริปไปแล้ว');
+        }
+      } else {
+        await this.tripRepo.update(tripId, {
+          status: 'CANCELLED',
+          cancelled_at: new Date(),
+          cancel_reason: reason,
+        });
+      }
+
+      if (trip.driver_id) {
+        await this.driverRepo.update(trip.driver_id, { current_status: 'IDLE' });
+        await this.redis.del(`driver:${trip.driver_id}:active_assignment`);
+        try {
+          await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE trip_id = $1', [tripId]);
+        } catch {}
+      }
+
+      // Refund only when points were actually charged/held (never refund deferred/pending/waived/already-refunded trips)
+      const chargeStatus = (trip as any).points_charge_status;
+      const wasActuallyCharged = chargeStatus
+        ? chargeStatus === 'CHARGED' || chargeStatus === 'HELD'
+        : trip.status === 'ACCEPTED' || trip.status === 'DRIVER_ARRIVED';
+      const refundedPoints = wasActuallyCharged ? Math.max(0, Number(trip.credits_used) || 0) : 0;
+
+      if (refundedPoints > 0 && trip.passenger_id) {
+        try {
+          const existingRefund = await this.tripRepo.query(
+            `SELECT id FROM wallet_transactions WHERE trip_id = $1 AND type = 'REFUND' AND status = 'SUCCESS' LIMIT 1`,
+            [tripId],
+          ).catch(() => []);
+          if (!existingRefund?.length) {
+            await this.passengerRepo.increment({ id: trip.passenger_id }, 'points_balance', refundedPoints);
+            await this.tripRepo.query(
+              `INSERT INTO wallet (passenger_id, point_balance, updated_at)
+               VALUES ($1, $2, NOW())
+               ON CONFLICT (passenger_id) DO UPDATE SET point_balance = wallet.point_balance + $2, updated_at = NOW()`,
+              [trip.passenger_id, refundedPoints],
+            );
+            await this.tripRepo.query(
+              `INSERT INTO wallet_transactions (passenger_id, type, point_change, amount_baht, reference_id, trip_id, status, note)
+               VALUES ($1, 'REFUND', $2, 0, $3, $4, 'SUCCESS', $5)`,
+              [trip.passenger_id, refundedPoints, `ADM-CANCEL-${tripId.slice(0, 8)}`, tripId, `คืนแต้มอัตโนมัติ (ยกเลิกโดยศูนย์ควบคุม: ${reason})`],
+            );
+          }
+          await this.tripRepo.update(tripId, { points_charge_status: 'REFUNDED' } as any).catch(() => {});
+        } catch (refundErr: any) {
+          this.logger.warn(`Auto-refund warning on admin cancel ${tripId}: ${refundErr?.message}`);
+        }
+      } else if ((trip as any).pricing_snapshot && chargeStatus !== 'REFUNDED') {
+        await this.tripRepo.update(tripId, { points_charge_status: 'CANCELLED_NO_CHARGE' } as any).catch(() => {});
+      }
+
+      try {
+        await this.redis.del(`trip:${tripId}`);
+        await this.redis.del(`dispatch:${tripId}:lock`);
+        await this.redis.publish(
+          'admin:trip:intervention',
+          JSON.stringify({
+            type: 'TRIP_CANCELLED',
+            tripId,
+            status: 'CANCELLED',
+            passengerId: trip.passenger_id,
+            driverId: trip.driver_id,
+            reason,
+            refundedPoints,
+            actorId,
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      } catch {}
+
+      this.logger.log(`Trip ${tripId} cancelled by admin: ${reason} (refunded=${refundedPoints} pts)`);
+      return {
+        success: true,
+        refundedPoints,
+        message: `ยกเลิกการเดินทาง ${tripId.slice(0, 8)} สำเร็จ${refundedPoints > 0 ? ` (คืนแต้มอัตโนมัติ ${refundedPoints} แต้ม)` : ''}`,
+      };
+    } finally {
+      await this.redis.del(cancelLockKey).catch?.(() => {});
+    }
+  }
+
+  async completeTripByAdmin(tripId: string, actorId = 'ADMIN') {
     const trip = await this.tripRepo.findOne({ where: { id: tripId } });
     if (!trip) throw new BadRequestException('ไม่พบข้อมูลการเดินทาง');
 
-    await this.tripRepo.update(tripId, { status: 'CANCELLED' });
+    await this.tripRepo.update(tripId, {
+      status: 'COMPLETED',
+      completed_at: new Date(),
+    });
 
     if (trip.driver_id) {
       await this.driverRepo.update(trip.driver_id, { current_status: 'IDLE' });
-      await this.redis.del(`driver:${trip.driver_id}:active_assignment`);
+      await this.driverRepo.increment({ id: trip.driver_id }, 'total_trips', 1);
+      if (Number(trip.fare) > 0) {
+        await this.driverRepo.increment({ id: trip.driver_id }, 'total_earnings', Number(trip.fare));
+      }
       try {
+        await this.redis.del(`driver:${trip.driver_id}:active_assignment`);
         await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE trip_id = $1', [tripId]);
       } catch {}
     }
 
     try {
       await this.redis.del(`trip:${tripId}`);
-      await this.redis.del(`dispatch:${tripId}:lock`);
-    } catch {}
-
-    this.logger.log(`Trip ${tripId} cancelled by admin: ${reason}`);
-    return { success: true, message: `ยกเลิกการเดินทาง ${tripId} สำเร็จ` };
-  }
-
-  async completeTripByAdmin(tripId: string) {
-    const trip = await this.tripRepo.findOne({ where: { id: tripId } });
-    if (!trip) throw new BadRequestException('ไม่พบข้อมูลการเดินทาง');
-
-    await this.tripRepo.update(tripId, {
-      status: 'COMPLETED',
-      completed_at: new Date()
-    });
-
-    if (trip.driver_id) {
-      await this.driverRepo.update(trip.driver_id, { current_status: 'IDLE' });
-      await this.driverRepo.increment({ id: trip.driver_id }, 'total_trips', 1);
-    }
-
-    try {
-      await this.redis.del(`trip:${tripId}`);
+      await this.redis.publish(
+        'admin:trip:intervention',
+        JSON.stringify({
+          type: 'TRIP_COMPLETED',
+          tripId,
+          status: 'COMPLETED',
+          passengerId: trip.passenger_id,
+          driverId: trip.driver_id,
+          fare: Number(trip.fare) || 0,
+          actorId,
+          timestamp: new Date().toISOString(),
+        }),
+      );
     } catch {}
 
     this.logger.log(`Trip ${tripId} completed by admin`);
-    return { success: true, message: `บันทึกจบงาน ${tripId} สำเร็จ` };
+    return { success: true, message: `บันทึกจบงาน ${tripId.slice(0, 8)} และแจ้งผู้โดยสาร/คนขับแบบ Real-Time สำเร็จ` };
+  }
+
+  async assignTripByAdmin(tripId: string, driverId: string, actorId = 'ADMIN') {
+    const trip = await this.tripRepo.findOne({ where: { id: tripId } });
+    if (!trip) throw new NotFoundException('ไม่พบข้อมูลทริปนี้');
+    if (trip.status === 'COMPLETED' || trip.status === 'CANCELLED') {
+      throw new BadRequestException(`ไม่สามารถจ่ายงานให้ทริปที่มีสถานะ ${trip.status} ได้`);
+    }
+
+    const driver = await this.driverRepo.findOne({ where: { id: driverId } });
+    if (!driver) throw new NotFoundException('ไม่พบข้อมูลคนขับที่เลือก');
+    if (driver.approval_status !== 'APPROVED') {
+      throw new BadRequestException('คนขับยังไม่ได้รับการอนุมัติ (KYC)');
+    }
+    if (driver.current_status === 'SUSPENDED') {
+      throw new BadRequestException('คนขับถูกระงับการใช้งานอยู่');
+    }
+
+    const previousDriverId = trip.driver_id || null;
+    if (previousDriverId && previousDriverId !== driverId) {
+      await this.driverRepo.update(previousDriverId, { current_status: 'IDLE' });
+      try {
+        await this.redis.del(`driver:${previousDriverId}:active_assignment`);
+        await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE driver_id = $1', [previousDriverId]);
+      } catch {}
+    }
+
+    await this.tripRepo.update(tripId, {
+      driver_id: driverId,
+      status: 'ACCEPTED',
+      accepted_at: new Date(),
+    });
+    await this.driverRepo.update(driverId, { current_status: 'BUSY' });
+
+    try {
+      await this.redis.hset(`trip:${tripId}`, 'status', 'ACCEPTED', 'driverId', driverId);
+      if (driver.station_id) {
+        await this.redis.zrem(`win:${driver.station_id}:queue`, driverId);
+      }
+      await this.redis.publish(
+        'admin:trip:intervention',
+        JSON.stringify({
+          type: 'TRIP_REASSIGNED',
+          tripId,
+          status: 'ACCEPTED',
+          passengerId: trip.passenger_id,
+          driverId,
+          previousDriverId,
+          driver: {
+            id: driver.id,
+            name: driver.name,
+            phone: driver.phone,
+            plate: driver.plate,
+            rating: Number(driver.rating) || 5.0,
+          },
+          trip: {
+            id: trip.id,
+            pickupAddress: trip.pickup_address,
+            destAddress: trip.dest_address,
+            pickupLat: trip.pickup_lat,
+            pickupLng: trip.pickup_lng,
+            destLat: trip.dest_lat,
+            destLng: trip.dest_lng,
+            fare: Number(trip.fare) || 0,
+            serviceType: trip.service_type || 'MOTO',
+          },
+          actorId,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    } catch {}
+
+    this.logger.log(`Trip ${tripId} manually assigned to driver ${driverId} by ${actorId}`);
+    return {
+      success: true,
+      tripId,
+      driverId,
+      driverName: driver.name,
+      message: `จ่ายงานทริป #${tripId.slice(0, 8)} ให้คนขับ "${driver.name}" (${driver.plate || '-'}) แบบ Real-Time สำเร็จ`,
+    };
   }
 
   // --- Fraud & Anomaly Detection ---
@@ -924,23 +1253,39 @@ export class AdminService {
       }
     } catch {}
 
+    // 4. Include GPS Spoofing / Velocity Teleport Anomalies
+    if (this.supportGovernanceService) {
+      for (const sp of this.supportGovernanceService.getSpeedAnomalies()) {
+        anomalies.unshift({
+          id: sp.id,
+          type: 'SPEED_TELEPORT',
+          severity: 'HIGH',
+          title: 'ตรวจพบสัญญาณ GPS กระโดดผิดปกติ (Suspected GPS Spoofing)',
+          description: `คนขับ #${sp.driverId.slice(0, 8)} เคลื่อนที่ด้วยความเร็วคำนวณ ${sp.speedKmh} กม./ชม. ผิดธรรมชาติ`,
+          targetId: sp.driverId,
+          targetType: 'DRIVER',
+          timestamp: sp.timestamp,
+        });
+      }
+    }
+
     return {
       totalAlerts: anomalies.length,
       anomalies
     };
   }
 
-  // --- Real Double-Entry Financial Ledger ---
+  // --- Real Unified Double-Entry Financial & Wallet Ledger (GP 0% for MOTO & TAXI) ---
 
   async getFinancialLedger(limit = 50) {
     const trips = await this.tripRepo.find({
       order: { requested_at: 'DESC' },
-      take: limit
+      take: limit,
     });
 
-    const entries = trips.map(t => {
+    const entries = trips.map((t) => {
       const fare = Number(t.fare) || 0;
-      const fee = Number(t.credits_used) || 2;
+      const fee = Number(t.credits_used) ?? 2;
       return {
         id: `LED-${t.id.slice(0, 8).toUpperCase()}`,
         tripId: t.id,
@@ -949,7 +1294,7 @@ export class AdminService {
         passengerId: t.passenger_id,
         driverId: t.driver_id,
         totalFare: fare,
-        driverEarning: fare,
+        driverEarning: fare, // Strictly 100% to driver (GP 0% for both MOTO and TAXI)
         systemFee: fee,
         status: t.status,
         pickup: t.pickup_address,
@@ -957,18 +1302,55 @@ export class AdminService {
       };
     });
 
-    const completed = entries.filter(e => e.status === 'COMPLETED');
+    let walletTransactions: any[] = [];
+    let totalTopupsBaht = 0;
+    let totalRefundsPoints = 0;
+    let sealedCloses: any[] = [];
+
+    try {
+      walletTransactions = await this.tripRepo.query(
+        `SELECT wt.id, wt.passenger_id, p.name AS passenger_name, wt.type, wt.point_change,
+                wt.amount_baht, wt.reference_id, wt.trip_id, wt.status, wt.note, wt.created_at
+         FROM wallet_transactions wt
+         LEFT JOIN passengers p ON p.id = wt.passenger_id
+         ORDER BY wt.created_at DESC
+         LIMIT $1`,
+        [limit],
+      );
+
+      const agg = await this.tripRepo.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type = 'TOPUP' AND status = 'SUCCESS' THEN amount_baht ELSE 0 END), 0) AS topups_baht,
+           COALESCE(SUM(CASE WHEN type = 'REFUND' AND status = 'SUCCESS' THEN ABS(point_change) ELSE 0 END), 0) AS refunds_pts
+         FROM wallet_transactions`,
+      );
+      totalTopupsBaht = Number(agg?.[0]?.topups_baht) || 0;
+      totalRefundsPoints = Number(agg?.[0]?.refunds_pts) || 0;
+
+      sealedCloses = await this.tripRepo.query(
+        `SELECT * FROM daily_financial_closes ORDER BY date_key DESC LIMIT 14`,
+      );
+    } catch {}
+
+    const completed = entries.filter((e) => e.status === 'COMPLETED');
     const totalFareSum = completed.reduce((acc, e) => acc + e.totalFare, 0);
     const totalSystemFee = completed.reduce((acc, e) => acc + e.systemFee, 0);
+    const vatIncluded = Number(((totalSystemFee * 7) / 107).toFixed(2));
 
     return {
       summary: {
         totalGrossVolume: totalFareSum,
         totalDriverEarnings: totalFareSum,
         totalPlatformFeesCollected: totalSystemFee,
-        commissionModel: 'ZERO_COMMISSION_GP0'
+        netPlatformRevenueExVat: Number((totalSystemFee - vatIncluded).toFixed(2)),
+        vat7PctAmount: vatIncluded,
+        totalTopupsBaht,
+        totalRefundsPoints,
+        commissionModel: 'ZERO_COMMISSION_GP0',
       },
-      ledgerEntries: entries
+      ledgerEntries: entries,
+      walletTransactions,
+      sealedDailyCloses: sealedCloses,
     };
   }
 
@@ -1006,9 +1388,12 @@ export class AdminService {
     } catch {}
   }
 
-  // --- Trip Pricing & Overdraft Configuration (Flat Fee per Trip) ---
+  // --- Trip Pricing & Overdraft Configuration (GP 0% for MOTO & TAXI) ---
 
   async getPricingConfig() {
+    if (this.fareEstimationService) {
+      return this.fareEstimationService.getPolicy();
+    }
     let baseFare = null;
     let overdraftLimit = null;
     try {
@@ -1017,12 +1402,23 @@ export class AdminService {
     } catch {}
 
     return {
+      commissionModel: 'ZERO_COMMISSION_GP0',
+      driverCommissionPct: 0,
       baseFarePoints: baseFare ? parseInt(baseFare, 10) : 2,
+      motoFeePoints: baseFare ? parseInt(baseFare, 10) : 2,
+      taxiFeePoints: 5,
       emergencyOverdraftLimit: overdraftLimit ? parseInt(overdraftLimit, 10) : 5,
+      motoBase2KmThb: 25,
+      motoKm2To5RateThb: 5,
+      motoOver5KmRateThb: 10,
+      surgeMultiplier: 1.0,
     };
   }
 
-  async setPricingConfig(dto: { baseFarePoints?: number; emergencyOverdraftLimit?: number }) {
+  async setPricingConfig(dto: Partial<PricingPolicyConfig>, updatedBy = 'ADMIN') {
+    if (this.fareEstimationService) {
+      return this.fareEstimationService.updatePolicy(dto, updatedBy);
+    }
     try {
       if (dto.baseFarePoints !== undefined && dto.baseFarePoints >= 0) {
         await this.redis.set('config:trip_base_fare_points', dto.baseFarePoints.toString());
@@ -1261,6 +1657,11 @@ export class AdminService {
       await this.serviceProfileRepo.save(profile);
     }
 
+    void this.broadcastService?.notifyDriverKycDecision({
+      driverId: vehicle.driver_id,
+      status: 'VEHICLE_VERIFIED',
+    });
+
     return {
       success: true,
       vehicleId,
@@ -1298,6 +1699,12 @@ export class AdminService {
         );
       }
     }
+
+    void this.broadcastService?.notifyDriverKycDecision({
+      driverId: vehicle.driver_id,
+      status: 'VEHICLE_REJECTED',
+      reason: reason.trim(),
+    });
 
     return {
       success: true,

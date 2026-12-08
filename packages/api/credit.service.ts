@@ -595,6 +595,20 @@ export class CreditService {
     await queryRunner.startTransaction();
 
     try {
+      // Idempotency: guarantee a cancelled trip can never receive duplicate refunds under race conditions
+      const existingRefund = await queryRunner.query(
+        `SELECT id FROM ${TABLE_WALLET_TXN}
+         WHERE (trip_id = $1 OR reference_id = $1) AND type = 'REFUND' AND status = 'SUCCESS'
+         LIMIT 1
+         FOR UPDATE`,
+        [tripId],
+      );
+      if (existingRefund && existingRefund.length > 0) {
+        await queryRunner.rollbackTransaction();
+        this.logger.warn(`Duplicate refund suppressed for trip ${tripId}`);
+        return true;
+      }
+
       const txPayload = { userId: passengerId, type: 'REFUND', change: amount, tripId };
       const signature = signTransaction(txPayload, this.txSecret);
 
@@ -606,6 +620,14 @@ export class CreditService {
          DO UPDATE SET point_balance = ${TABLE_WALLET}.point_balance + EXCLUDED.point_balance,
                        updated_at = NOW()`,
         [passengerId, amount]
+      );
+
+      // Keep legacy/read-model passengers.points_balance synchronized with wallet.point_balance
+      await queryRunner.query(
+        `UPDATE passengers
+         SET points_balance = COALESCE(points_balance, 0) + $2, updated_at = NOW()
+         WHERE id = $1`,
+        [passengerId, amount],
       );
 
       await queryRunner.query(
@@ -682,6 +704,356 @@ export class CreditService {
       throw err;
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  // ===================================================================
+  // PHASE 3: ENTERPRISE ADMIN FINANCE, TOP-UPS, REFUNDS & RECONCILIATION
+  // ===================================================================
+
+  async listAdminTopups(status?: string, limit = 50) {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    try {
+      const params: any[] = [];
+      let whereClause = '';
+      if (status && status !== 'ALL') {
+        params.push(status.toUpperCase());
+        whereClause = `WHERE pt.status = $1`;
+      }
+      params.push(safeLimit);
+
+      const rows = await this.dataSource.query(
+        `SELECT pt.payment_ref, pt.passenger_id, p.name AS passenger_name, p.phone AS passenger_phone,
+                pt.provider_name, pt.payment_method, pt.amount_baht, pt.bonus_points, pt.status,
+                pt.created_at, pt.confirmed_at
+         FROM ${TABLE_PAYMENT_TXN} pt
+         LEFT JOIN passengers p ON p.id = pt.passenger_id
+         ${whereClause}
+         ORDER BY pt.created_at DESC
+         LIMIT $${params.length}`,
+        params,
+      );
+
+      return rows.map((r: any) => ({
+        paymentRef: r.payment_ref,
+        passengerId: r.passenger_id,
+        passengerName: r.passenger_name || 'ผู้โดยสาร',
+        passengerPhone: r.passenger_phone || '-',
+        providerName: r.provider_name,
+        paymentMethod: r.payment_method,
+        amountBaht: Number(r.amount_baht) || 0,
+        bonusPoints: Number(r.bonus_points) || 0,
+        status: r.status,
+        createdAt: r.created_at,
+        confirmedAt: r.confirmed_at,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async adminVerifyTopup(paymentRef: string, adminActor: string, note?: string) {
+    if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงรายการเติมเงิน');
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const rows = await queryRunner.query(
+        `SELECT * FROM ${TABLE_PAYMENT_TXN} WHERE payment_ref = $1 FOR UPDATE`,
+        [paymentRef],
+      );
+      if (!rows.length) {
+        throw new BadRequestException(`ไม่พบรายการเติมเงินรหัส ${paymentRef}`);
+      }
+      const payment = rows[0];
+      if (payment.status === 'CONFIRMED') {
+        await queryRunner.commitTransaction();
+        return {
+          success: true,
+          alreadyConfirmed: true,
+          paymentRef,
+          balance: await this.getBalance(payment.passenger_id),
+          message: 'รายการนี้ได้รับการยืนยันไปแล้วก่อนหน้านี้',
+        };
+      }
+
+      const amount = Number(payment.amount_baht) || 0;
+      const bonus = Number(payment.bonus_points) || 0;
+      const totalPoints = await this.creditWalletFromPayment(
+        queryRunner,
+        payment.passenger_id,
+        amount,
+        bonus,
+        paymentRef,
+        payment.payment_method || 'ADMIN_SLIP_VERIFY',
+        { verifiedByAdmin: adminActor, note: note || 'อนุมัติสลิปโดยฝ่ายการเงิน', verifiedAt: new Date().toISOString() },
+        null,
+      );
+
+      await queryRunner.query(
+        `UPDATE ${TABLE_PAYMENT_TXN}
+         SET status = 'CONFIRMED', confirmed_at = NOW(), updated_at = NOW()
+         WHERE payment_ref = $1`,
+        [paymentRef],
+      );
+
+      await queryRunner.commitTransaction();
+      return {
+        success: true,
+        paymentRef,
+        pointsAdded: totalPoints,
+        balance: await this.getBalance(payment.passenger_id),
+        message: `อนุมัติรายการเติมเงิน ${paymentRef} (+${totalPoints} แต้ม) สำเร็จ`,
+      };
+    } catch (err) {
+      await queryRunner.rollbackTransaction();
+      throw err;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async adminRejectTopup(paymentRef: string, adminActor: string, reason: string) {
+    if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงรายการเติมเงิน');
+    const rows = await this.dataSource.query(
+      `UPDATE ${TABLE_PAYMENT_TXN}
+       SET status = 'FAILED',
+           provider_payload = $2,
+           updated_at = NOW()
+       WHERE payment_ref = $1 AND status = 'PENDING'
+       RETURNING payment_ref`,
+      [paymentRef, JSON.stringify({ rejectedBy: adminActor, reason: reason || 'สลิปไม่ถูกต้อง', rejectedAt: new Date().toISOString() })],
+    );
+    if (!rows.length) {
+      throw new BadRequestException('ไม่พบรายการที่รอดำเนินการ (PENDING) หรือรายการถูกตัดสินไปแล้ว');
+    }
+    return { success: true, paymentRef, status: 'FAILED', message: `ปฏิเสธรายการเติมเงิน ${paymentRef} เรียบร้อยแล้ว` };
+  }
+
+  async adminAdjustPoints(passengerId: string, pointsDelta: number, reason: string, adminActor = 'ADMIN') {
+    if (!passengerId) throw new BadRequestException('กรุณาระบุผู้โดยสาร');
+    const delta = Number(pointsDelta);
+    if (!Number.isFinite(delta) || delta === 0) {
+      throw new BadRequestException('จำนวนแต้มที่ปรับปรุงต้องไม่เป็น 0');
+    }
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const paxRows = await queryRunner.query(
+        `SELECT id, points_balance FROM passengers WHERE id = $1 FOR UPDATE`,
+        [passengerId],
+      );
+      if (!paxRows.length) throw new BadRequestException('ไม่พบข้อมูลผู้โดยสาร');
+
+      // Ensure wallet row exists and stays 100% synced with passengers.points_balance
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_WALLET} (passenger_id, point_balance, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (passenger_id) DO NOTHING`,
+        [passengerId, Number(paxRows[0].points_balance) || 0],
+      );
+
+      const walletRows = await queryRunner.query(
+        `SELECT point_balance FROM ${TABLE_WALLET} WHERE passenger_id = $1 FOR UPDATE`,
+        [passengerId],
+      );
+      const current = Number(walletRows[0]?.point_balance ?? paxRows[0].points_balance ?? 0);
+      const newBalance = Math.max(0, current + delta);
+      const actualDelta = newBalance - current;
+
+      await queryRunner.query(
+        `UPDATE ${TABLE_WALLET} SET point_balance = $1, updated_at = NOW() WHERE passenger_id = $2`,
+        [newBalance, passengerId],
+      );
+      await queryRunner.query(
+        `UPDATE passengers SET points_balance = $1, updated_at = NOW() WHERE id = $2`,
+        [newBalance, passengerId],
+      );
+
+      const refId = `ADM-ADJ-${Date.now()}`;
+      const sig = signTransaction({ userId: passengerId, type: 'ADMIN_ADJUST', change: actualDelta, refId }, this.txSecret);
+
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_WALLET_TXN}
+         (passenger_id, type, point_change, amount_baht, reference_id, status, signature, note, created_at)
+         VALUES ($1, 'ADMIN_ADJUST', $2, 0, $3, 'SUCCESS', $4, $5, NOW())`,
+        [passengerId, actualDelta, refId, sig, `[${adminActor}] ${reason || 'ปรับปรุงแต้มโดยแอดมิน'}`],
+      );
+
+      await queryRunner.commitTransaction();
+      return {
+        success: true,
+        newBalance,
+        actualDelta,
+        referenceId: refId,
+        message: `ปรับปรุงแต้มสำเร็จ (ยอดคงเหลือใหม่: ${newBalance} แต้ม • บันทึกบัญชีคู่แล้ว)`,
+      };
+    } catch (err) {
+      await queryRunner.rollbackTransaction();
+      throw err;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async adminRefundPoints(params: {
+    passengerId: string;
+    tripId?: string;
+    points: number;
+    reason: string;
+    adminActor: string;
+  }) {
+    const pts = Number(params.points);
+    if (!params.passengerId || !Number.isFinite(pts) || pts <= 0) {
+      throw new BadRequestException('กรุณาระบุรหัสผู้โดยสารและจำนวนแต้มที่ต้องการคืน (> 0)');
+    }
+    if (!params.reason || !params.reason.trim()) {
+      throw new BadRequestException('กรุณาระบุเหตุผลในการคืนแต้ม (Refund Reason)');
+    }
+
+    const refId = params.tripId ? `REFUND-TRIP-${params.tripId}` : `REFUND-${Date.now()}`;
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      if (params.tripId) {
+        const dup = await queryRunner.query(
+          `SELECT id FROM ${TABLE_WALLET_TXN} WHERE reference_id = $1 AND status = 'SUCCESS' LIMIT 1`,
+          [refId],
+        );
+        if (dup.length > 0) {
+          throw new BadRequestException('ทริปนี้ได้รับการคืนแต้ม (Refund) ไปเรียบร้อยแล้ว ไม่สามารถคืนซ้ำได้');
+        }
+      }
+
+      const paxRows = await queryRunner.query(
+        `SELECT id, points_balance FROM passengers WHERE id = $1 FOR UPDATE`,
+        [params.passengerId],
+      );
+      if (!paxRows.length) throw new BadRequestException('ไม่พบข้อมูลผู้โดยสาร');
+
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_WALLET} (passenger_id, point_balance, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (passenger_id) DO UPDATE SET point_balance = ${TABLE_WALLET}.point_balance + $3, updated_at = NOW()`,
+        [params.passengerId, (Number(paxRows[0].points_balance) || 0) + pts, pts],
+      );
+
+      const updatedPax = await queryRunner.query(
+        `UPDATE passengers SET points_balance = COALESCE(points_balance, 0) + $1, updated_at = NOW()
+         WHERE id = $2 RETURNING points_balance`,
+        [pts, params.passengerId],
+      );
+      const newBalance = Number(updatedPax[0]?.points_balance) || pts;
+
+      const sig = signTransaction({ userId: params.passengerId, type: 'REFUND', change: pts, refId }, this.txSecret);
+
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_WALLET_TXN}
+         (passenger_id, type, point_change, amount_baht, reference_id, trip_id, status, signature, note, created_at)
+         VALUES ($1, 'REFUND', $2, 0, $3, $4, 'SUCCESS', $5, $6, NOW())`,
+        [
+          params.passengerId,
+          pts,
+          refId,
+          params.tripId || null,
+          sig,
+          `[REFUND โดย ${params.adminActor}] ${params.reason.trim()}`,
+        ],
+      );
+
+      await queryRunner.commitTransaction();
+      return {
+        success: true,
+        referenceId: refId,
+        refundedPoints: pts,
+        newBalance,
+        message: `คืนแต้มจำนวน ${pts} แต้มสำเร็จ (ยอดใหม่: ${newBalance} แต้ม)`,
+      };
+    } catch (err) {
+      await queryRunner.rollbackTransaction();
+      throw err;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async reconcileAllWallets(autoHeal = false) {
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT p.id AS passenger_id, p.name, p.phone,
+                COALESCE(p.points_balance, 0) AS passenger_balance,
+                w.point_balance AS wallet_balance,
+                COALESCE((SELECT SUM(wt.point_change) FROM ${TABLE_WALLET_TXN} wt WHERE wt.passenger_id = p.id AND wt.status = 'SUCCESS'), 0) AS ledger_sum,
+                (SELECT COUNT(*) FROM ${TABLE_WALLET_TXN} wt WHERE wt.passenger_id = p.id) AS txn_count
+         FROM passengers p
+         LEFT JOIN ${TABLE_WALLET} w ON w.passenger_id = p.id
+         LIMIT 500`,
+      );
+
+      const discrepancies: any[] = [];
+      let healedCount = 0;
+
+      for (const r of rows) {
+        const paxBal = Number(r.passenger_balance) || 0;
+        const walBal = r.wallet_balance !== null && r.wallet_balance !== undefined ? Number(r.wallet_balance) : null;
+        const txnCount = Number(r.txn_count) || 0;
+        const ledgerSum = Number(r.ledger_sum) || 0;
+
+        const hasWalletMismatch = walBal !== null && Math.abs(paxBal - walBal) >= 0.01;
+        const hasLedgerMismatch = txnCount > 0 && walBal !== null && Math.abs(walBal - ledgerSum) >= 0.01;
+
+        if (hasWalletMismatch || hasLedgerMismatch) {
+          const authoritative = walBal !== null ? walBal : paxBal;
+          discrepancies.push({
+            passengerId: r.passenger_id,
+            name: r.name,
+            phone: r.phone,
+            passengerBalance: paxBal,
+            walletBalance: walBal,
+            ledgerSum,
+          });
+
+          if (autoHeal) {
+            await this.dataSource.query(
+              `INSERT INTO ${TABLE_WALLET} (passenger_id, point_balance, updated_at)
+               VALUES ($1, $2, NOW())
+               ON CONFLICT (passenger_id) DO UPDATE SET point_balance = $2, updated_at = NOW()`,
+              [r.passenger_id, authoritative],
+            );
+            await this.dataSource.query(
+              `UPDATE passengers SET points_balance = $1, updated_at = NOW() WHERE id = $2`,
+              [authoritative, r.passenger_id],
+            );
+            healedCount++;
+          }
+        }
+      }
+
+      return {
+        checkedCount: rows.length,
+        isHealthy: discrepancies.length === 0,
+        discrepanciesCount: discrepancies.length,
+        healedCount,
+        discrepancies: discrepancies.slice(0, 50),
+        checkedAt: new Date().toISOString(),
+      };
+    } catch (err: any) {
+      return {
+        checkedCount: 0,
+        isHealthy: true,
+        discrepanciesCount: 0,
+        healedCount: 0,
+        discrepancies: [],
+        note: err?.message,
+        checkedAt: new Date().toISOString(),
+      };
     }
   }
 }

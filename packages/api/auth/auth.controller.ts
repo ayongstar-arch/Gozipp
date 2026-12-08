@@ -119,6 +119,10 @@ export class AuthController {
             }, true);
         }
         setAuthCookies(res, result.accessToken, result.refreshToken);
+        if (String(req?.headers?.['x-client-platform'] || '').toLowerCase() === 'web') {
+            const { accessToken, refreshToken, ...rest } = result as any;
+            return rest;
+        }
         return {
             ...result,
             accessToken: result.accessToken,
@@ -131,7 +135,10 @@ export class AuthController {
         const deviceMeta = this.getDeviceMeta(req);
         const result = await this.authService.validatePinLogin(body.phoneNumber, body.pin, body.role, deviceMeta);
         setAuthCookies(res, result.accessToken, result.refreshToken);
-        
+        if (String(req?.headers?.['x-client-platform'] || '').toLowerCase() === 'web') {
+            const { accessToken, refreshToken, ...rest } = result as any;
+            return rest;
+        }
         return {
             ...result,
             accessToken: result.accessToken,
@@ -183,6 +190,12 @@ export class AuthController {
         const tokens = await this.authService.issueTokens(userId, role, this.getDeviceMeta(req));
         setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
 
+        if (String(req?.headers?.['x-client-platform'] || '').toLowerCase() === 'web') {
+            return {
+                ...result,
+                userId,
+            };
+        }
         return {
             ...result,
             ...tokens,

@@ -1,11 +1,14 @@
 import {
   Controller, Post, Get, Body, Query, Param,
   UseGuards, Req, HttpCode, HttpStatus, Logger,
-  Delete, Res, BadRequestException
+  Delete, Res, BadRequestException, Optional
 } from '@nestjs/common';
 import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { PassengerService } from './passenger.service';
+import { PromotionService } from './promotion.service';
+import { BroadcastService } from './broadcast.service';
+import { SupportGovernanceService } from './support-governance.service';
 import {
   RideRequestDto, PassengerRequestOtpDto,
   PassengerVerifyOtpDto, PassengerRegisterDto,
@@ -21,14 +24,48 @@ import { setAuthCookies } from './common/cookie.util';
 export class PassengerController {
   private readonly logger = new Logger(PassengerController.name);
 
-  constructor(private readonly passengerService: PassengerService) { }
+  constructor(
+    private readonly passengerService: PassengerService,
+    @Optional() private readonly promotionService?: PromotionService,
+    @Optional() private readonly broadcastService?: BroadcastService,
+    @Optional() private readonly supportService?: SupportGovernanceService,
+  ) { }
 
   // --- PUBLIC ENDPOINTS (No Auth Required) ---
 
   /** GET /api/v1/passenger/pricing-config */
   @Get('pricing-config')
-  async getPricingConfig() {
-    return this.passengerService.getPricingConfig();
+  async getPricingConfig(@Query('zoneId') zoneId?: string) {
+    return this.passengerService.getPricingConfig(zoneId);
+  }
+
+  /** GET /api/v1/passenger/stations — Live unified Win stations configured in Admin */
+  @Get('stations')
+  async getActiveStations() {
+    return this.passengerService.getActiveStations();
+  }
+
+  /** GET /api/v1/passenger/announcements — Active broadcast announcements */
+  @Get('announcements')
+  async getAnnouncements() {
+    return { announcements: (await this.broadcastService?.listBroadcasts(10)) || [] };
+  }
+
+  /** POST /api/v1/passenger/promotions/validate — Validate promo/voucher code */
+  @Post('promotions/validate')
+  @UseGuards(AuthGuard)
+  async validatePromoCode(
+    @Body() body: { code: string; serviceType?: string; zoneId?: string },
+    @Req() req: any,
+  ) {
+    if (!this.promotionService) throw new BadRequestException('ระบบโปรโมชันไม่พร้อมใช้งาน');
+    return this.promotionService.validateAndRedeemCode({
+      code: body.code,
+      passengerId: req.user?.sub || req.user?.id,
+      serviceType: body.serviceType,
+      zoneId: body.zoneId,
+      commitRedemption: false,
+    });
   }
 
   /** POST /api/v1/passenger/otp */
@@ -76,6 +113,24 @@ export class PassengerController {
 
   // --- PROTECTED ENDPOINTS (Auth Required) ---
 
+  /** POST /api/v1/passenger/support/tickets — Passenger submits CS issue / lost item / dispute */
+  @Post('support/tickets')
+  @UseGuards(AuthGuard)
+  async submitSupportTicket(
+    @Body() body: { tripId?: string; category?: string; subject: string; description?: string },
+    @Req() req: any,
+  ) {
+    if (!this.supportService) throw new BadRequestException('ระบบรับเรื่องร้องเรียนไม่พร้อมใช้งาน');
+    return this.supportService.createTicket({
+      reporterId: req.user?.sub || req.user?.id,
+      reporterRole: 'PASSENGER',
+      tripId: body.tripId,
+      category: body.category,
+      subject: body.subject,
+      description: body.description,
+    });
+  }
+
   /** GET /api/v1/passenger/me */
   @Get('me')
   @UseGuards(AuthGuard, RolesGuard)
@@ -122,18 +177,21 @@ export class PassengerController {
 
   /** GET /api/v1/passenger/drivers/search?q=... */
   @Get('drivers/search')
+  @UseGuards(AuthGuard)
   async searchDrivers(@Query('q') query: string) {
     return this.passengerService.lookupDrivers(query || '');
   }
 
   /** GET /api/v1/passenger/drivers/candidates?stationId=... */
   @Get('drivers/candidates')
+  @UseGuards(AuthGuard)
   async getFavoriteCandidates(@Query('stationId') stationId?: string) {
     return this.passengerService.getFavoriteCandidates(stationId);
   }
 
   /** GET /api/v1/passenger/nearby-drivers?lat=...&lng=...&radiusKm=5&serviceType=MOTO|TAXI */
   @Get('nearby-drivers')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   async getNearbyDrivers(
     @Query('lat') lat: string,
     @Query('lng') lng: string,
@@ -170,7 +228,12 @@ export class PassengerController {
 export class RideController {
   private readonly logger = new Logger(RideController.name);
 
-  constructor(private readonly passengerService: PassengerService) { }
+  constructor(
+    private readonly passengerService: PassengerService,
+    @Optional() private readonly promotionService?: PromotionService,
+    @Optional() private readonly broadcastService?: BroadcastService,
+    @Optional() private readonly supportService?: SupportGovernanceService,
+  ) { }
 
   /** POST /api/v1/passenger/ride/fare-estimate (Stage 4) */
   @Post('fare-estimate')
@@ -264,7 +327,12 @@ export class RideController {
 // ===== PUBLIC LIVE TRIP TRACKING (no login, share-token based) =====
 @Controller('public/track')
 export class PublicTrackController {
-  constructor(private readonly passengerService: PassengerService) { }
+  constructor(
+    private readonly passengerService: PassengerService,
+    @Optional() private readonly promotionService?: PromotionService,
+    @Optional() private readonly broadcastService?: BroadcastService,
+    @Optional() private readonly supportService?: SupportGovernanceService,
+  ) { }
 
   /** GET /api/v1/public/track/:token — read-only live trip view for family/friends */
   @Get(':token')

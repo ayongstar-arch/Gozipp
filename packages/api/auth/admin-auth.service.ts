@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, UnauthorizedException, HttpException, HttpStatus, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException, HttpException, HttpStatus, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -134,10 +134,14 @@ export class AdminAuthService implements OnModuleInit {
       this.logger.debug(`Ensure admins table check: ${e?.message}`);
     }
 
-    const username = (process.env.ADMIN_SEED_USERNAME || 'admin').trim();
-    const password = process.env.ADMIN_SEED_PASSWORD || 'GozippAdmin2026!';
-    if (password.length < 12) {
-      this.logger.error('ADMIN_SEED_PASSWORD must be at least 12 characters — seed skipped');
+    const username = (process.env.ADMIN_SEED_USERNAME || '').trim();
+    const password = process.env.ADMIN_SEED_PASSWORD || '';
+    if (!username || !password) {
+      this.logger.log('ADMIN_SEED_USERNAME/ADMIN_SEED_PASSWORD not configured — initial admin seed skipped');
+      return;
+    }
+    if (password.length < 12 || /GozippAdmin2026|change-me|changeme/i.test(password)) {
+      this.logger.error('ADMIN_SEED_PASSWORD must be a strong non-placeholder password (>= 12 chars) — seed skipped');
       return;
     }
 
@@ -214,29 +218,7 @@ export class AdminAuthService implements OnModuleInit {
       }
     }
 
-    const seedUser = (process.env.ADMIN_SEED_USERNAME || 'admin').trim();
-    const seedPass = process.env.ADMIN_SEED_PASSWORD || 'GozippAdmin2026!';
-
-    // On-demand auto-provisioning if admin record is not yet in DB:
-    if (!admin && name === seedUser) {
-      if (password === seedPass) {
-        try {
-          admin = await this.adminRepo.save({
-            username: seedUser,
-            passwordHash: await hashPin(seedPass),
-            role: 'SUPER_ADMIN',
-            mfaEnabled: false,
-            mfaSecret: null,
-            isActive: true,
-          });
-          this.logger.warn(`Auto-provisioned SUPER_ADMIN '${seedUser}' on demand.`);
-        } catch (provErr: any) {
-          this.logger.error(`Failed to auto-provision admin: ${provErr?.message}`);
-        }
-      }
-    }
-
-    // Uniform response: unknown user behaves like a bad password (no oracle).
+    // Uniform response: unknown user behaves like a bad password (no oracle, no seed-password backdoor).
     if (!admin || !admin.isActive) throw new UnauthorizedException('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
 
     if (await this.cacheExists(this.lockKey(admin.id))) {
@@ -248,24 +230,6 @@ export class AdminAuthService implements OnModuleInit {
       check = await verifyPin(admin.passwordHash, password);
     } catch (verErr: any) {
       this.logger.error(`verifyPin error: ${verErr?.message}`);
-    }
-
-    // If password check failed but matches current seed password, synchronize it!
-    if (check === 'no' && name === seedUser && password === seedPass) {
-      try {
-        const newHash = await hashPin(seedPass);
-        await this.adminRepo.update(admin.id, {
-          passwordHash: newHash,
-          isActive: true,
-          lockedUntil: null,
-          failedAttempts: 0,
-        } as any);
-        admin.passwordHash = newHash;
-        check = 'ok';
-        this.logger.log(`Resynchronized password for '${seedUser}' with seed credentials.`);
-      } catch (syncErr: any) {
-        this.logger.error(`Error syncing admin password: ${syncErr?.message}`);
-      }
     }
 
     if (check === 'no') {
@@ -344,7 +308,27 @@ export class AdminAuthService implements OnModuleInit {
   async me(adminId: string) {
     const admin = await this.adminRepo.findOne({ where: { id: adminId } });
     if (!admin || !admin.isActive) throw new UnauthorizedException('บัญชีไม่พร้อมใช้งาน');
-    return { id: admin.id, username: admin.username, role: admin.role, mfaEnabled: admin.mfaEnabled };
+    let jurisdiction = { assignedProvinces: [] as string[], assignedStationIds: [] as string[], displayName: '' };
+    try {
+      const rows = await this.adminRepo.query(
+        `SELECT display_name, assigned_provinces, assigned_station_ids FROM admins WHERE id = $1 LIMIT 1`,
+        [adminId],
+      );
+      if (rows?.length) {
+        jurisdiction = {
+          displayName: rows[0].display_name || admin.username,
+          assignedProvinces: Array.isArray(rows[0].assigned_provinces) ? rows[0].assigned_provinces : [],
+          assignedStationIds: Array.isArray(rows[0].assigned_station_ids) ? rows[0].assigned_station_ids : [],
+        };
+      }
+    } catch {}
+    return {
+      id: admin.id,
+      username: admin.username,
+      role: admin.role,
+      mfaEnabled: admin.mfaEnabled,
+      ...jurisdiction,
+    };
   }
 
   async changePassword(adminId: string, currentPassword: string, newPassword: string) {
@@ -358,5 +342,214 @@ export class AdminAuthService implements OnModuleInit {
     await this.adminRepo.update(admin.id, { passwordHash: await hashPin(newPassword) });
     await this.auditLog.log({ actorId: admin.id, actorRole: admin.role, action: 'ADMIN_PASSWORD_CHANGED' });
     return { success: true };
+  }
+
+  // ===================================================================
+  // PHASE 6: ENTERPRISE STAFF MANAGEMENT & JURISDICTION ENFORCEMENT
+  // ===================================================================
+
+  async listStaff() {
+    const rows = await this.adminRepo.query(
+      `SELECT id, username, display_name, role, mfa_enabled, is_active, failed_attempts,
+              locked_until, last_login_at, assigned_provinces, assigned_station_ids, created_at
+       FROM admins
+       ORDER BY created_at ASC`,
+    );
+    return rows.map((r: any) => ({
+      id: r.id,
+      username: r.username,
+      displayName: r.display_name || r.username,
+      role: r.role,
+      mfaEnabled: Boolean(r.mfa_enabled),
+      isActive: Boolean(r.is_active),
+      failedAttempts: Number(r.failed_attempts) || 0,
+      lockedUntil: r.locked_until,
+      lastLoginAt: r.last_login_at,
+      assignedProvinces: Array.isArray(r.assigned_provinces) ? r.assigned_provinces : [],
+      assignedStationIds: Array.isArray(r.assigned_station_ids) ? r.assigned_station_ids : [],
+      createdAt: r.created_at,
+    }));
+  }
+
+  async createStaff(dto: {
+    username: string;
+    displayName?: string;
+    password: string;
+    role: string;
+    assignedProvinces?: string[];
+    assignedStationIds?: string[];
+  }) {
+    const username = String(dto.username || '').trim().toLowerCase();
+    if (!username || username.length < 3) {
+      throw new BadRequestException('ชื่อผู้ใช้งาน (Username) ต้องมีอย่างน้อย 3 ตัวอักษร');
+    }
+    if (!dto.password || dto.password.length < 12) {
+      throw new BadRequestException('รหัสผ่านพนักงานต้องมีความยาวอย่างน้อย 12 ตัวอักษรตามมาตรฐานความปลอดภัย');
+    }
+    if (!ADMIN_ROLES.includes(dto.role)) {
+      throw new BadRequestException(`บทบาท ${dto.role} ไม่ถูกต้อง`);
+    }
+
+    const exists = await this.adminRepo.findOne({ where: { username } });
+    if (exists) {
+      throw new BadRequestException('มีชื่อผู้ใช้งานนี้ในระบบแล้ว');
+    }
+
+    const passwordHash = await hashPin(dto.password);
+    const saved = await this.adminRepo.save({
+      username,
+      passwordHash,
+      role: dto.role,
+      mfaEnabled: false,
+      mfaSecret: null,
+      isActive: true,
+    });
+
+    await this.adminRepo.query(
+      `UPDATE admins
+       SET display_name = $2,
+           assigned_provinces = $3::jsonb,
+           assigned_station_ids = $4::jsonb
+       WHERE id = $1`,
+      [
+        saved.id,
+        dto.displayName || username,
+        JSON.stringify(Array.isArray(dto.assignedProvinces) ? dto.assignedProvinces : []),
+        JSON.stringify(Array.isArray(dto.assignedStationIds) ? dto.assignedStationIds : []),
+      ],
+    );
+
+    return {
+      id: saved.id,
+      username: saved.username,
+      role: saved.role,
+      message: `สร้างบัญชีพนักงาน "${username}" (${dto.role}) สำเร็จ — บังคับผูก 2FA อัตโนมัติเมื่อล็อกอินครั้งแรก`,
+    };
+  }
+
+  async updateStaff(
+    staffId: string,
+    patch: {
+      role?: string;
+      isActive?: boolean;
+      displayName?: string;
+      newPassword?: string;
+      assignedProvinces?: string[];
+      assignedStationIds?: string[];
+    },
+  ) {
+    const target = await this.adminRepo.findOne({ where: { id: staffId } });
+    if (!target) throw new NotFoundException('ไม่พบบัญชีพนักงานนี้');
+
+    // Protect the last active SUPER_ADMIN from accidental lockout/demotion
+    if (
+      (target.role === 'SUPER_ADMIN' || target.role === 'SUPERADMIN') &&
+      (patch.isActive === false || (patch.role && patch.role !== 'SUPER_ADMIN'))
+    ) {
+      const activeSuperCount = await this.adminRepo.count({
+        where: { role: 'SUPER_ADMIN', isActive: true },
+      });
+      if (activeSuperCount <= 1) {
+        throw new BadRequestException('ไม่อนุญาตให้ปิดหรือลดสิทธิ์บัญชี SUPER_ADMIN คนสุดท้ายของระบบ');
+      }
+    }
+
+    if (patch.role) {
+      if (!ADMIN_ROLES.includes(patch.role)) throw new BadRequestException('บทบาทไม่ถูกต้อง');
+      target.role = patch.role;
+    }
+    if (typeof patch.isActive === 'boolean') {
+      target.isActive = patch.isActive;
+    }
+    if (patch.newPassword && patch.newPassword.trim()) {
+      if (patch.newPassword.length < 12) {
+        throw new BadRequestException('รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร');
+      }
+      target.passwordHash = await hashPin(patch.newPassword);
+    }
+
+    await this.adminRepo.save(target);
+
+    if (patch.displayName !== undefined || patch.assignedProvinces !== undefined || patch.assignedStationIds !== undefined) {
+      await this.adminRepo.query(
+        `UPDATE admins
+         SET display_name = COALESCE($2, display_name),
+             assigned_provinces = COALESCE($3::jsonb, assigned_provinces),
+             assigned_station_ids = COALESCE($4::jsonb, assigned_station_ids),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [
+          staffId,
+          patch.displayName ?? null,
+          patch.assignedProvinces ? JSON.stringify(patch.assignedProvinces) : null,
+          patch.assignedStationIds ? JSON.stringify(patch.assignedStationIds) : null,
+        ],
+      );
+    }
+
+    return { success: true, id: target.id, role: target.role, isActive: target.isActive };
+  }
+
+  async resetStaffMfaAndUnlock(staffId: string) {
+    const target = await this.adminRepo.findOne({ where: { id: staffId } });
+    if (!target) throw new NotFoundException('ไม่พบบัญชีพนักงานนี้');
+
+    await this.adminRepo.update(staffId, {
+      mfaEnabled: false,
+      mfaSecret: null,
+      failedAttempts: 0,
+      lockedUntil: null,
+    } as any);
+    await this.cacheDel(this.lockKey(staffId));
+    await this.cacheDel(this.failKey(staffId));
+
+    return {
+      success: true,
+      message: `ปลดล็อกบัญชีและรีเซ็ต 2FA ของ "${target.username}" เรียบร้อยแล้ว (พนักงานต้องสแกน QR ใหม่ในครั้งถัดไป)`,
+    };
+  }
+
+  async enforceJurisdiction(
+    actorId: string,
+    actorRole: string,
+    target: { province?: string; stationId?: string },
+  ) {
+    if (actorRole === 'SUPER_ADMIN' || actorRole === 'SUPERADMIN' || actorRole === 'SUPER' || actorRole === 'ADMIN') {
+      return;
+    }
+
+    if (actorRole === 'REGIONAL_ADMIN' && target.province) {
+      try {
+        const rows = await this.adminRepo.query(
+          `SELECT assigned_provinces FROM admins WHERE id = $1 LIMIT 1`,
+          [actorId],
+        );
+        const provinces: string[] = Array.isArray(rows?.[0]?.assigned_provinces) ? rows[0].assigned_provinces : [];
+        if (provinces.length > 0 && !provinces.includes(target.province.trim())) {
+          throw new ForbiddenException(
+            `สิทธิ์ผู้ดูแลระดับภูมิภาคของคุณจำกัดเฉพาะจังหวัด: ${provinces.join(', ')}`,
+          );
+        }
+      } catch (e) {
+        if (e instanceof ForbiddenException) throw e;
+      }
+    }
+
+    if (actorRole === 'WIN_LEADER' && target.stationId) {
+      try {
+        const rows = await this.adminRepo.query(
+          `SELECT assigned_station_ids FROM admins WHERE id = $1 LIMIT 1`,
+          [actorId],
+        );
+        const stationIds: string[] = Array.isArray(rows?.[0]?.assigned_station_ids) ? rows[0].assigned_station_ids : [];
+        if (stationIds.length > 0 && !stationIds.includes(target.stationId.trim().toUpperCase())) {
+          throw new ForbiddenException(
+            `สิทธิ์หัวหน้าวินของคุณจำกัดเฉพาะสถานีวิน: ${stationIds.join(', ')}`,
+          );
+        }
+      } catch (e) {
+        if (e instanceof ForbiddenException) throw e;
+      }
+    }
   }
 }

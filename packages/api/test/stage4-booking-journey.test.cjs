@@ -177,14 +177,16 @@ test('ST4-01 & ST4-06: Fare Estimation strictly separates MOTO (0% GP, 2 THB fee
   });
 
   assert.equal(motoEstimate.serviceType, 'MOTO');
-  assert.equal(motoEstimate.estimatedFare, 2.0);
+  assert.ok(motoEstimate.estimatedFare >= 25, 'MOTO rider cash fare follows DLT 25 THB base');
+  assert.equal(motoEstimate.driverEarnings, motoEstimate.estimatedFare);
+  assert.equal(motoEstimate.driverCommissionPct, 0);
   assert.equal(motoEstimate.currency, 'THB');
   assert.equal(motoEstimate.isQuotationConfirmed, true);
   assert.equal(motoEstimate.requiresPoints, 2);
   assert.equal(motoEstimate.breakdown.driverCommissionRate, 0.0);
-  assert.equal(motoEstimate.breakdown.passengerSystemFee, 2.0);
+  assert.equal(motoEstimate.breakdown.passengerSystemFeePoints, 2);
 
-  // Test 1.2: TAXI Fare Calculation (Simulation Staging Mode)
+  // Test 1.2: TAXI Fare Calculation (DLT 6-Tier Meter + GP 0%)
   const taxiEstimate = fareService.estimateFare({
     pickupLat: 13.7563,
     pickupLng: 100.5018,
@@ -195,10 +197,13 @@ test('ST4-01 & ST4-06: Fare Estimation strictly separates MOTO (0% GP, 2 THB fee
 
   assert.equal(taxiEstimate.serviceType, 'TAXI');
   assert.equal(taxiEstimate.currency, 'THB');
-  assert.equal(taxiEstimate.isQuotationConfirmed, false);
-  assert.equal(taxiEstimate.isTestingQuotation, true);
+  assert.equal(taxiEstimate.isQuotationConfirmed, true);
   assert.ok(taxiEstimate.estimatedFare >= 35.0, 'Base fare must start at 35 THB');
-  assert.ok(taxiEstimate.disclaimer.includes('staging certification'));
+  assert.equal(taxiEstimate.driverEarnings, taxiEstimate.estimatedFare);
+  assert.equal(taxiEstimate.driverCommissionPct, 0);
+  assert.equal(taxiEstimate.requiresPoints, 5);
+  assert.equal(taxiEstimate.breakdown.passengerSystemFeePoints, 5);
+  assert.ok(taxiEstimate.disclaimer.includes('กรมการขนส่งทางบก'));
 });
 
 // =========================================================================
@@ -758,17 +763,18 @@ test('ST4-12: Official DLT 6-Tier Taxi Meter calculation and statutory rounding 
   const mediumTrip = fareService.calculateOfficialThaiTaxiMeter(10.0, 20, false);
   assert.equal(mediumTrip.breakdown.baseFare, 35.0);
   assert.equal(mediumTrip.breakdown.distanceFare, 58.5);
-  assert.equal(mediumTrip.breakdown.tierBreakdown.length, 1);
-  assert.equal(mediumTrip.breakdown.tierBreakdown[0].ratePerKm, 6.50);
+  assert.equal(mediumTrip.breakdown.tierBreakdown.length, 2);
+  assert.equal(mediumTrip.breakdown.tierBreakdown[0].tier, '0 - 1 กม. แรก');
+  assert.equal(mediumTrip.breakdown.tierBreakdown[1].ratePerKm, 6.50);
 
   // Test 3: Long trip (50 km) crossing Tiers 1, 2, 3, 4
   const longTrip = fareService.calculateOfficialThaiTaxiMeter(50.0, 60, false);
   assert.equal(longTrip.breakdown.baseFare, 35.0);
   // 9*6.50 (58.5) + 10*7.00 (70) + 20*8.00 (160) + 10*8.50 (85) = 373.5
   assert.equal(longTrip.breakdown.distanceFare, 373.5);
-  assert.equal(longTrip.breakdown.tierBreakdown.length, 4);
-  assert.equal(longTrip.breakdown.tierBreakdown[3].tier, '40.1 - 60 กม.');
-  assert.equal(longTrip.breakdown.tierBreakdown[3].ratePerKm, 8.50);
+  assert.equal(longTrip.breakdown.tierBreakdown.length, 5);
+  assert.equal(longTrip.breakdown.tierBreakdown[4].tier, '40.1 - 60 กม.');
+  assert.equal(longTrip.breakdown.tierBreakdown[4].ratePerKm, 8.50);
 
   // Test 4: Large Taxi base fare (40 THB)
   const largeTaxi = fareService.calculateOfficialThaiTaxiMeter(10.0, 20, true);

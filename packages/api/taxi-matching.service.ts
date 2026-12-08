@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import { DriverEntity } from './entities/driver.entity';
 import { TripEntity } from './entities/trip.entity';
@@ -125,11 +125,61 @@ export class TaxiMatchingService implements OnModuleInit {
     private assignmentRepo: Repository<DriverActiveAssignmentEntity>,
     @Optional()
     redisClient?: Redis,
+    @Optional()
+    private dataSource?: DataSource,
   ) {
-    this.redis = redisClient || new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+    this.redis = redisClient || new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+    });
+    this.redis.on('error', () => {});
+    // lazyConnect + enableOfflineQueue:false rejects the first command while connecting
+    // (ioredis sendCommand), so connect eagerly in production; error listener is attached above.
+    if (process.env.NODE_ENV === 'production') this.redis.connect().catch(() => {});
   }
 
   async onModuleInit() {
+    // Load persisted TaxiMatchingConfig from PostgreSQL system_configs or Redis
+    let loaded = false;
+    if (this.dataSource) {
+      try {
+        const rows = await this.dataSource.query(
+          `SELECT value FROM system_configs WHERE key = 'taxi_matching_config' LIMIT 1`,
+        );
+        if (rows?.length && rows[0]?.value) {
+          const parsed = typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
+          Object.assign(this.config, parsed);
+          loaded = true;
+        }
+      } catch {}
+    }
+
+    if (!loaded) {
+      try {
+        const saved = await this.redis.get('admin:taxi:config');
+        if (saved) {
+          Object.assign(this.config, JSON.parse(saved));
+        }
+      } catch {}
+    }
+
+    try {
+      const savedTelemetry = await this.redis.lrange('taxi:telemetry:logs', 0, 199);
+      if (Array.isArray(savedTelemetry) && savedTelemetry.length > 0) {
+        this.telemetryLogs = savedTelemetry
+          .map((item) => {
+            try {
+              return JSON.parse(item);
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean)
+          .reverse();
+      }
+    } catch {}
+
     this.logger.log(
       `TaxiMatchingService initialized. [Flags: MATCHING=${this.config.matchingEnabled}, DISPATCH=${this.config.dispatchEnabled}, PUBLIC_BOOKING=${this.config.publicBookingEnabled}]`,
     );
@@ -141,8 +191,25 @@ export class TaxiMatchingService implements OnModuleInit {
     return { ...this.config };
   }
 
+  async persistConfig(updatedBy = 'ADMIN') {
+    if (this.dataSource) {
+      try {
+        await this.dataSource.query(
+          `INSERT INTO system_configs (key, value, updated_by, updated_at)
+           VALUES ('taxi_matching_config', $1::jsonb, $2, NOW())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+          [JSON.stringify(this.config), updatedBy],
+        );
+      } catch {}
+    }
+    try {
+      await this.redis.set('admin:taxi:config', JSON.stringify(this.config));
+    } catch {}
+  }
+
   updateConfig(partial: Partial<TaxiMatchingConfig>) {
     Object.assign(this.config, partial);
+    void this.persistConfig();
     this.logger.log(`TaxiMatchingConfig updated: ${JSON.stringify(this.config)}`);
     return this.config;
   }
@@ -548,6 +615,10 @@ export class TaxiMatchingService implements OnModuleInit {
   private recordTelemetry(telemetry: DispatchTelemetry) {
     this.telemetryLogs.push(telemetry);
     if (this.telemetryLogs.length > 500) this.telemetryLogs.shift(); // Keep latest 500 logs
+    try {
+      void this.redis.lpush('taxi:telemetry:logs', JSON.stringify(telemetry));
+      void this.redis.ltrim('taxi:telemetry:logs', 0, 499);
+    } catch {}
     this.logger.log(
       `[DISPATCH TELEMETRY] Trip: ${telemetry.tripId} | Rounds: ${telemetry.searchRoundsCount} | Candidates: ${telemetry.eligibleCandidatesCount} | Offers: ${telemetry.offersSentCount} | State: ${telemetry.finalState} | Duration: ${telemetry.durationMs}ms`,
     );

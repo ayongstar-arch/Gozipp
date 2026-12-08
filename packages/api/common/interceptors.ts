@@ -3,9 +3,12 @@ import { Observable, throwError } from 'rxjs';
 import { tap, catchError, retryWhen, scan, delay } from 'rxjs/operators';
 
 const SENSITIVE_LOG_KEYS = new Set([
-  'password', 'pin', 'newpin', 'oldpin', 'otp', 'secret',
-  'token', 'idtoken', 'refreshtoken', 'accesstoken', 'authorization',
-  'nationalid', 'idcard', 'cardnumber', 'cvv', 'cvc', 'pepper'
+  'password', 'currentpassword', 'newpassword',
+  'pin', 'newpin', 'oldpin', 'currentpin',
+  'otp', 'secret', 'totpsecret',
+  'token', 'idtoken', 'refreshtoken', 'accesstoken',
+  'challengetoken', 'setuptoken', 'initialsetuptoken', 'ticket',
+  'authorization', 'nationalid', 'idcard', 'cardnumber', 'cvv', 'cvc', 'pepper',
 ]);
 
 function sanitizeLogBody(data: any): any {

@@ -143,4 +143,17 @@ export class TripEntity {
 
   @Column({ nullable: true, type: 'text' })
   driver_note: string;
+
+  // Pricing & Revenue Management R1.0 (Immutable Trip Price Snapshot)
+  @Column({ type: 'uuid', nullable: true })
+  pricing_policy_id: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  pricing_policy_version: number | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  pricing_snapshot: Record<string, any> | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  points_charge_status: string | null;
 }

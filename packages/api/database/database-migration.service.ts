@@ -528,6 +528,214 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS arrival_gps_accuracy FLOAT;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS arrival_distance_meters FLOAT;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS arrival_verification_status VARCHAR(30) DEFAULT 'UNVERIFIED';`);
+
+    // ==========================================
+    // 16. STAGE 5: WORLD-CLASS ADMIN OPERATIONS & UNIFIED GOVERNANCE
+    // ==========================================
+
+    // 16.1 Unified Win Stations Geofence Coordinates
+    await this.safeQuery(`ALTER TABLE stations ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION DEFAULT 13.7463;`);
+    await this.safeQuery(`ALTER TABLE stations ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION DEFAULT 100.5348;`);
+    await this.safeQuery(`ALTER TABLE stations ADD COLUMN IF NOT EXISTS area VARCHAR(100) DEFAULT 'กรุงเทพมหานคร';`);
+    await this.safeQuery(`
+      INSERT INTO stations (id, name, district, area, lat, lng, radius_m, is_active) VALUES
+        ('WIN-CENTRAL-01', 'วินเซ็นทรัลพลาซา (Central Plaza)', 'ปทุมวัน', 'ปทุมวัน', 13.7463, 100.5348, 120, TRUE),
+        ('WIN-MRT-SUTHISAN', 'วิน MRT สุทธิสาร ประตู 2', 'ห้วยขวาง', 'ห้วยขวาง', 13.7898, 100.5744, 100, TRUE),
+        ('WIN-BTS-ARI', 'วิน BTS อารีย์ ฝั่งลาวิลล่า', 'พญาไท', 'พญาไท', 13.7797, 100.5448, 100, TRUE),
+        ('WIN-BTS-SILOM', 'วิน BTS ศาลาแดง / สีลม', 'บางรัก', 'บางรัก', 13.7285, 100.5342, 100, TRUE)
+      ON CONFLICT (id) DO NOTHING;
+    `);
+
+    // 16.2 Persistent System Configurations (Pricing GP 0%, Taxi Matching, Rollout)
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS system_configs (
+        key VARCHAR(100) PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_by VARCHAR(100),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    // 16.3 Polygon & Time-Windowed Service Zones
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS service_zones (
+        id VARCHAR(80) PRIMARY KEY,
+        name VARCHAR(200) NOT NULL,
+        province VARCHAR(100) NOT NULL DEFAULT 'สมุทรปราการ',
+        description TEXT,
+        shape_type VARCHAR(20) NOT NULL DEFAULT 'CIRCLE',
+        center_lat DOUBLE PRECISION NOT NULL,
+        center_lng DOUBLE PRECISION NOT NULL,
+        radius_km DOUBLE PRECISION NOT NULL DEFAULT 15,
+        polygon_coords JSONB,
+        open_time VARCHAR(10),
+        close_time VARCHAR(10),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        allow_moto BOOLEAN NOT NULL DEFAULT TRUE,
+        allow_taxi BOOLEAN NOT NULL DEFAULT TRUE,
+        is_pilot BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    // 16.4 Sealed Daily Financial Closes
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS daily_financial_closes (
+        date_key VARCHAR(20) PRIMARY KEY,
+        gross_volume NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        platform_fee_points NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        vat_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_trips INTEGER NOT NULL DEFAULT 0,
+        refunds_points NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        confirmed_by VARCHAR(100) NOT NULL,
+        closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        metadata JSONB
+      );
+    `);
+
+    // 16.5 Persistent Promotions & Redemptions
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS name VARCHAR(200);`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS type VARCHAR(50) DEFAULT 'PROMO_CODE';`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS description TEXT;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS bonus_points NUMERIC(10, 2) DEFAULT 0;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS is_free_ride BOOLEAN DEFAULT FALSE;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS service_types JSONB;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS zone_ids JSONB;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS max_usage_per_user INTEGER DEFAULT 1;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS max_budget_points NUMERIC(12, 2) DEFAULT 0;`);
+    await this.safeQuery(`ALTER TABLE promotions ADD COLUMN IF NOT EXISTS spent_budget_points NUMERIC(12, 2) DEFAULT 0;`);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS promotion_redemptions (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        promo_code VARCHAR(80) NOT NULL,
+        passenger_id VARCHAR(100) NOT NULL,
+        trip_id VARCHAR(100),
+        benefit_points NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user ON promotion_redemptions(promo_code, passenger_id);`);
+
+    // 16.6 Broadcast Announcements & In-App Notifications
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS broadcast_messages (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        title VARCHAR(200) NOT NULL,
+        body TEXT NOT NULL,
+        target_audience VARCHAR(50) NOT NULL DEFAULT 'ALL',
+        target_province VARCHAR(100),
+        channel VARCHAR(30) NOT NULL DEFAULT 'IN_APP',
+        is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+        sent_by VARCHAR(100),
+        recipient_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    // 16.7 CS Helpdesk Support Tickets & Disputes
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS support_tickets (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        ticket_no VARCHAR(40) UNIQUE NOT NULL,
+        reporter_id VARCHAR(100) NOT NULL,
+        reporter_role VARCHAR(20) NOT NULL DEFAULT 'PASSENGER',
+        trip_id UUID,
+        category VARCHAR(50) NOT NULL DEFAULT 'GENERAL',
+        priority VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+        subject VARCHAR(250) NOT NULL,
+        description TEXT,
+        status VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+        assigned_to VARCHAR(100),
+        resolution_note TEXT,
+        refunded_points NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(status, priority);`);
+
+    // 16.8 Passenger Account Governance & Admin Jurisdiction Scoping
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS account_status VARCHAR(30) DEFAULT 'ACTIVE';`);
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS suspension_reason TEXT;`);
+
+    await this.safeQuery(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS display_name VARCHAR(150);`);
+    await this.safeQuery(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS assigned_provinces JSONB;`);
+    await this.safeQuery(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS assigned_station_ids JSONB;`);
+
+    // ==========================================
+    // 17. SERVICE PRICING & REVENUE MANAGEMENT R1.0
+    // ==========================================
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS service_pricing_policies (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        policy_scope VARCHAR(30) NOT NULL CHECK (policy_scope IN ('MOTO_PRICING', 'TAXI_PRICING', 'PUBLIC_PRICING')),
+        service_zone_id VARCHAR(100),
+        version_no INTEGER NOT NULL,
+        fee_collection_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        fee_points_per_trip INTEGER NOT NULL DEFAULT 2,
+        point_unit_label VARCHAR(30) NOT NULL DEFAULT 'Points',
+        driver_commission_pct NUMERIC(5,2) NOT NULL DEFAULT 0.00,
+        promo_free_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        promo_starts_at TIMESTAMPTZ,
+        promo_ends_at TIMESTAMPTZ,
+        charge_trigger VARCHAR(40) NOT NULL DEFAULT 'ON_DRIVER_ACCEPT',
+        cancel_refund_rule VARCHAR(40) NOT NULL DEFAULT 'REFUND_BEFORE_ARRIVAL',
+        effective_from TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        effective_to TIMESTAMPTZ,
+        status VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+        change_summary TEXT,
+        created_by VARCHAR(100),
+        approved_by VARCHAR(100),
+        approved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_service_pricing_scope_zone_ver ON service_pricing_policies (policy_scope, COALESCE(service_zone_id, '__GLOBAL__'), version_no);`,
+    );
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS service_pricing_schedules (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        policy_scope VARCHAR(30) NOT NULL CHECK (policy_scope IN ('MOTO_PRICING', 'TAXI_PRICING')),
+        service_zone_id VARCHAR(100),
+        phase_order INTEGER NOT NULL DEFAULT 1,
+        phase_name VARCHAR(150) NOT NULL,
+        fee_points_per_trip INTEGER NOT NULL,
+        driver_commission_pct NUMERIC(5,2) NOT NULL DEFAULT 0.00,
+        starts_at TIMESTAMPTZ NOT NULL,
+        ends_at TIMESTAMPTZ,
+        approval_id UUID,
+        status VARCHAR(30) NOT NULL DEFAULT 'PENDING_APPROVAL',
+        created_by VARCHAR(100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS service_pricing_approvals (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        policy_id UUID,
+        policy_scope VARCHAR(30) NOT NULL CHECK (policy_scope IN ('MOTO_PRICING', 'TAXI_PRICING')),
+        service_zone_id VARCHAR(100),
+        change_type VARCHAR(40) NOT NULL,
+        before_snapshot JSONB,
+        after_snapshot JSONB NOT NULL,
+        request_reason TEXT NOT NULL,
+        requested_by VARCHAR(100) NOT NULL,
+        requested_role VARCHAR(50),
+        reviewed_by VARCHAR(100),
+        reviewed_role VARCHAR(50),
+        decision VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        review_note TEXT,
+        decided_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pricing_policy_id UUID;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pricing_policy_version INTEGER;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pricing_snapshot JSONB;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS points_charge_status VARCHAR(30);`);
   }
 
   private async safeQuery(sql: string) {

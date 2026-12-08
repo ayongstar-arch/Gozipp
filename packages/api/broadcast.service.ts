@@ -32,6 +32,9 @@ export class BroadcastService {
       enableOfflineQueue: false,
     });
     this.redis.on('error', () => {});
+    // lazyConnect + enableOfflineQueue:false rejects the first command while connecting
+    // (ioredis sendCommand), so connect eagerly in production; error listener is attached above.
+    if (process.env.NODE_ENV === 'production') this.redis.connect().catch(() => {});
   }
 
   async listBroadcasts(limit = 30): Promise<BroadcastAnnouncement[]> {

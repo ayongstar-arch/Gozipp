@@ -50,7 +50,10 @@ export class DriverController {
 
   @Post('register')
   async register(@Body() body: DriverRegisterDto) {
-    return this.driverService.register(body);
+    // DISABLED legacy unauthenticated registration endpoint (no OTP/Firebase proof).
+    // Drivers must register via verified OTP/Firebase session at POST /auth/driver-register.
+    void body;
+    throw new GoneException('ช่องทางนี้ปิดแล้ว กรุณาลงทะเบียนผ่าน OTP + PIN (/auth/driver-register)');
   }
 
   @Get('profile')

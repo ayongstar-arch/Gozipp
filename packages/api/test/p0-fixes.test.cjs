@@ -1,4 +1,5 @@
 // P0-1 set-pin / driver-register takeover, P0-2 free top-up, P0-3 points vs cash fare.
+require('reflect-metadata');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
@@ -6,6 +7,9 @@ const { verifyOmiseWebhookSignature } = require('../dist/payments/omise.js');
 const { CreditService } = require('../dist/credit.service.js');
 const { AuthController } = require('../dist/auth/auth.controller.js');
 const { DriverService } = require('../dist/driver.service.js');
+const { PassengerController } = require('../dist/passenger.controller.js');
+const { PassengerService } = require('../dist/passenger.service.js');
+const { AuthGuard } = require('../dist/common/guards.js');
 
 const status = (e) => (typeof e.getStatus === 'function' ? e.getStatus() : 0);
 
@@ -74,4 +78,42 @@ test('P0-3: accepting a trip charges credits_used points, not the cash fare', as
   d.creditService = { deductForRide: async (p, t, amount) => { charged = amount; return false; } };
   await assert.rejects(d.acceptTrip({ driverId: 'd1', tripId: 't1' }));
   assert.equal(charged, 5);
+});
+
+test('S1: passenger driver search and candidates require AuthGuard and strip phone numbers', async () => {
+  const searchGuards = Reflect.getMetadata('__guards__', PassengerController.prototype.searchDrivers) || [];
+  const candidateGuards = Reflect.getMetadata('__guards__', PassengerController.prototype.getFavoriteCandidates) || [];
+  assert.equal(searchGuards.includes(AuthGuard), true);
+  assert.equal(candidateGuards.includes(AuthGuard), true);
+
+  const andWhereClauses = [];
+  const sampleDriver = {
+    id: 'drv-1',
+    name: 'สมชาย ใจดี',
+    nickname: 'สมชาย',
+    plate: '1กข 1234',
+    phone: '0812345678',
+    rating: '4.9',
+    station_id: 'WIN-01',
+    total_trips: 42,
+  };
+  const makeQb = () => ({
+    where() { return this; },
+    andWhere(sql) { andWhereClauses.push(sql); return this; },
+    orderBy() { return this; },
+    take() { return this; },
+    async getMany() { return [sampleDriver]; },
+  });
+
+  const svc = Object.create(PassengerService.prototype);
+  svc.driverRepo = { createQueryBuilder: makeQb };
+
+  const searchRes = await svc.lookupDrivers('สมชาย');
+  assert.equal(searchRes.length, 1);
+  assert.equal('phone' in searchRes[0], false);
+  assert.equal(andWhereClauses.some((sql) => sql.includes('driver.phone')), false);
+
+  const candRes = await svc.getFavoriteCandidates('WIN-01');
+  assert.equal(candRes.length, 1);
+  assert.equal('phone' in candRes[0], false);
 });

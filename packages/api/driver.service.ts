@@ -17,6 +17,7 @@ import { DriverVehicleEntity } from './entities/driver-vehicle.entity';
 import { VehicleDocumentEntity } from './entities/vehicle-document.entity';
 import { DriverServiceProfileEntity } from './entities/driver-service-profile.entity';
 import { DriverActiveAssignmentEntity } from './entities/driver-active-assignment.entity';
+import { StationService } from './station.service';
 import {
   UpdateDriverProfileDto,
   UploadDriverDocumentDto,
@@ -68,10 +69,12 @@ export class DriverService implements OnModuleInit {
     @Optional()
     @InjectRepository(DriverActiveAssignmentEntity)
     private assignmentRepo?: Repository<DriverActiveAssignmentEntity>,
+    @Optional()
+    private stationService?: StationService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
-    // Seed Stations (Example)
+    // Fallback Stations (used only when StationService is not injected in isolated unit tests)
     this.stations.set('WIN-CENTRAL-01', { id: 'WIN-CENTRAL-01', name: 'วินตลาดกลาง', lat: 13.7563, lng: 100.5018, radius: 100 });
     this.stations.set('WIN-TECH-PARK', { id: 'WIN-TECH-PARK', name: 'วินเทคพาร์ค', lat: 13.7663, lng: 100.5118, radius: 100 });
 
@@ -82,11 +85,19 @@ export class DriverService implements OnModuleInit {
       type: 'STATION',
       maxUses: 100,
       usedCount: 0,
-      expiresAt: '2025-12-31T23:59:59Z',
+      expiresAt: '2029-12-31T23:59:59Z',
       note: 'Default code',
       createdBy: 'ADMIN',
       isActive: true
     });
+  }
+
+  private getStationMeta(winId: string): { id: string; name: string; lat: number; lng: number; radius: number } | undefined {
+    const live = this.stationService?.getStationById(winId);
+    if (live) {
+      return { id: live.id, name: live.name, lat: live.lat, lng: live.lng, radius: live.radius_m };
+    }
+    return this.stations.get(winId);
   }
 
   async onModuleInit() {
@@ -109,8 +120,11 @@ export class DriverService implements OnModuleInit {
     }
   }
 
-  // --- Invite Code Management ---
-  createInviteCode(dto: CreateInviteCodeDto) {
+  // --- Invite Code Management (Delegated to Unified StationService when available) ---
+  async createInviteCode(dto: CreateInviteCodeDto) {
+    if (this.stationService) {
+      return this.stationService.createInviteCode(dto);
+    }
     if (this.inviteCodes.has(dto.code)) {
       throw new BadRequestException('Code already exists');
     }
@@ -120,15 +134,22 @@ export class DriverService implements OnModuleInit {
   }
 
   getAllInviteCodes() {
+    if (this.stationService) {
+      return this.stationService.getAllInviteCodes();
+    }
     return Array.from(this.inviteCodes.values());
   }
 
-  // --- CORE LOGIC: Resolve Station by Location ---
+  // --- CORE LOGIC: Resolve Station by Location (Unified StationService) ---
   private findNearestStation(lat: number, lng: number): string | null {
-    const THRESHOLD_METERS = 100; // 100m Radius
+    if (this.stationService) {
+      const matched = this.stationService.findNearestStationWithinGeofence(lat, lng);
+      return matched ? matched.id : null;
+    }
+    const THRESHOLD_METERS = 100;
     for (const station of this.stations.values()) {
       const dist = this.calculateDistanceMeters(lat, lng, station.lat, station.lng);
-      if (dist <= THRESHOLD_METERS) return station.id;
+      if (dist <= (station.radius || THRESHOLD_METERS)) return station.id;
     }
     return null;
   }
@@ -257,7 +278,7 @@ export class DriverService implements OnModuleInit {
 
     if (nearestWinId) {
       await this.fairQueueService.joinQueue(nearestWinId, driverId, lat, lng);
-      return { status: 'QUEUED', winId: nearestWinId, message: `เข้าคิววิน: ${this.stations.get(nearestWinId)?.name}` };
+      return { status: 'QUEUED', winId: nearestWinId, message: `เข้าคิววิน: ${this.getStationMeta(nearestWinId)?.name || nearestWinId}` };
     } else {
       return { status: 'ROAMING', message: 'อยู่นอกเขตวิน (กำลังวิ่งรับงานอิสระ)' };
     }
@@ -287,7 +308,7 @@ export class DriverService implements OnModuleInit {
     const winId = await this.redis.hget(`driver:${driverId}:stats`, 'currentWin');
     if (!winId) {
       const driver = await this.driverRepo.findOne({ where: { id: driverId } });
-      const station = driver?.station_id ? this.stations.get(driver.station_id) : null;
+      const station = driver?.station_id ? this.getStationMeta(driver.station_id) : null;
       return {
         status: 'ROAMING',
         winId: driver?.station_id || null,
@@ -301,7 +322,7 @@ export class DriverService implements OnModuleInit {
     const rank = await this.redis.zrevrank(`win:${winId}:queue`, driverId);
     const score = await this.redis.zscore(`win:${winId}:queue`, driverId);
     const totalDrivers = await this.redis.zcard(`win:${winId}:queue`);
-    const station = this.stations.get(winId);
+    const station = this.getStationMeta(winId);
 
     return {
       status: 'QUEUED',
@@ -342,11 +363,24 @@ export class DriverService implements OnModuleInit {
     }
 
     const passengerId = await this.redis.hget(`trip:${dto.tripId}`, 'passengerId');
-    // Charge the platform fee in points (trip.credits_used), never the cash fare paid to the driver (P0-3).
+    // Charge the platform fee in points (trip.credits_used), honoring Trip Price Snapshot billing trigger (P0-3 + Pricing R1.0).
+    const snapshot = (trip as any).pricing_snapshot;
+    const chargeTrigger = snapshot?.chargeTrigger || 'ON_DRIVER_ACCEPT';
     const pointsToCharge = Math.max(0, Number(trip.credits_used) || 0);
-    const shouldCharge = pointsToCharge > 0;
+    const shouldChargeNow = pointsToCharge > 0 && chargeTrigger !== 'ON_TRIP_COMPLETED';
     const isEmergency = (await this.redis.hget(`trip:${dto.tripId}`, 'isEmergency')) === 'true';
-    const deductionSuccess = shouldCharge ? await this.creditService.deductForRide(passengerId, dto.tripId, pointsToCharge, isEmergency) : true;
+    const deductionSuccess = shouldChargeNow
+      ? await this.creditService.deductForRide(passengerId, dto.tripId, pointsToCharge, isEmergency)
+      : true;
+    const nextChargeStatus = snapshot
+      ? pointsToCharge === 0
+        ? 'WAIVED'
+        : chargeTrigger === 'ON_TRIP_COMPLETED'
+          ? 'DEFERRED_TO_COMPLETION'
+          : chargeTrigger === 'HOLD_ON_ACCEPT_SETTLE_ON_COMPLETE'
+            ? 'HELD'
+            : 'CHARGED'
+      : undefined;
 
     if (!deductionSuccess) {
       await this.redis.del(lockKey);
@@ -398,6 +432,7 @@ export class DriverService implements OnModuleInit {
         status: 'ACCEPTED',
         vehicle_id: vehicleId || undefined,
         accepted_at: new Date(),
+        ...(nextChargeStatus ? { points_charge_status: nextChargeStatus } : {}),
       });
 
       const winId = await this.redis.hget(`driver:${dto.driverId}:stats`, 'currentWin');
@@ -421,7 +456,7 @@ export class DriverService implements OnModuleInit {
         } : null),
       };
     } catch (error) {
-      if (deductionSuccess && shouldCharge) {
+      if (deductionSuccess && shouldChargeNow) {
         await this.creditService.refundForRide(passengerId, dto.tripId, pointsToCharge, 'Ride acceptance rolled back');
       }
       await this.redis.del(lockKey);
@@ -612,17 +647,50 @@ export class DriverService implements OnModuleInit {
       await this.assignmentRepo.delete({ trip_id: dto.tripId });
     }
 
+    // Revoke any public share link as soon as the trip completes
+    if (typeof this.redis?.get === 'function' && typeof this.redis?.del === 'function') {
+      try {
+        const shareTok = await this.redis.get(`trip-share-by-trip:${dto.tripId}`);
+        if (shareTok) {
+          await this.redis.del(`trip-share:${shareTok}`);
+          await this.redis.del(`trip-share-by-trip:${dto.tripId}`);
+        }
+      } catch {}
+    }
+
+    const snapshot = (trip as any).pricing_snapshot;
+    const chargeStatus = (trip as any).points_charge_status;
+    const pointsToSettle = Math.max(0, Number(trip.credits_used) || 0);
+    let settledChargeStatus: string | undefined;
+    if (snapshot?.chargeTrigger === 'ON_TRIP_COMPLETED' && chargeStatus !== 'CHARGED' && pointsToSettle > 0) {
+      const settled =
+        typeof this.creditService?.deductForRide === 'function'
+          ? await this.creditService.deductForRide(trip.passenger_id, dto.tripId, pointsToSettle, true)
+          : true;
+      if (settled === false) {
+        this.logger.warn(`Deferred completion point settlement failed for trip ${dto.tripId} (passenger ${trip.passenger_id})`);
+        settledChargeStatus = 'COLLECTION_FAILED';
+      } else {
+        settledChargeStatus = 'CHARGED';
+      }
+    } else if (chargeStatus === 'HELD') {
+      settledChargeStatus = 'CHARGED';
+    }
+
     await this.tripRepo.update(dto.tripId, {
       status: 'COMPLETED',
       completed_at: new Date(),
       started_at: trip.started_at || new Date(),
+      ...(settledChargeStatus ? { points_charge_status: settledChargeStatus } : {}),
     });
     await this.driverRepo.update(dto.driverId, { current_status: 'IDLE' });
     await this.driverRepo.increment({ id: dto.driverId }, 'total_trips', 1);
 
     const tripFare = Number(trip.fare) || 0;
-    if (tripFare > 0) {
-      await this.driverRepo.increment({ id: dto.driverId }, 'total_earnings', tripFare);
+    const commissionPct = Math.max(0, Number(snapshot?.driverCommissionPct || 0));
+    const driverNetEarnings = Math.round(tripFare * (1 - commissionPct / 100));
+    if (driverNetEarnings > 0) {
+      await this.driverRepo.increment({ id: dto.driverId }, 'total_earnings', driverNetEarnings);
     }
 
     // Passenger Referral Logic (Award points on first trip)
@@ -686,7 +754,7 @@ export class DriverService implements OnModuleInit {
 
     let stationName = driver.station_id || '';
     if (driver.station_id) {
-      const station = this.stations.get(driver.station_id);
+      const station = this.getStationMeta(driver.station_id);
       if (station) stationName = station.name;
     }
 

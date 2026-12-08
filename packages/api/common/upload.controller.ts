@@ -1,12 +1,23 @@
-import { Controller, Post, Get, Param, Query, UseInterceptors, UploadedFile, BadRequestException, Body, UseGuards, Res, NotFoundException } from '@nestjs/common';
+import { Controller, Post, Get, Param, Query, UseInterceptors, UploadedFile, BadRequestException, Body, UseGuards, Res, NotFoundException, Req, ForbiddenException } from '@nestjs/common';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { readFileSync, existsSync } from 'fs';
 import { Throttle } from '@nestjs/throttler';
 import { S3Service } from './s3.service';
-import { AuthGuard } from './guards';
+import { AuthGuard, RolesGuard } from './guards';
+import { Roles } from './decorators';
 import { sniffFile, SafeFileKind } from './file-validation';
+
+const KYC_VIEWER_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'OPERATIONS',
+  'SAFETY',
+  'SECURITY',
+  'REGIONAL_ADMIN',
+  'WIN_LEADER',
+];
 
 const IMAGE_KINDS: SafeFileKind[] = ['jpg', 'png', 'gif', 'webp'];
 const DOC_KINDS: SafeFileKind[] = ['jpg', 'png', 'gif', 'webp', 'pdf'];
@@ -70,7 +81,8 @@ export class UploadController {
      * Generates a time-limited (15-min) Presigned URL for admins to inspect driver documents
      */
     @Get('presigned')
-    @UseGuards(AuthGuard)
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(...KYC_VIEWER_ROLES)
     async getPresignedDocUrl(@Query('key') key: string) {
         if (!key) throw new BadRequestException('File key or URI is required');
         const presignedUrl = await this.s3Service.getPresignedUrl(key, 900);
@@ -82,12 +94,20 @@ export class UploadController {
 
     /**
      * Authenticated file serving — replaces the old public /uploads static mount.
-     * Key shape is strictly validated (uuid + safe ext); anything else 404s,
-     * which also blocks path traversal.
+     * Key shape is strictly validated (uuid + safe ext); non-public folders (e.g. onboarding KYC)
+     * are restricted strictly to authorized KYC admin reviewers under PDPA.
      */
     @Get('file/:folder/:name')
     @UseGuards(AuthGuard)
-    async serveFile(@Param('folder') folder: string, @Param('name') name: string, @Res({ passthrough: true }) res: Response) {
+    async serveFile(
+      @Param('folder') folder: string,
+      @Param('name') name: string,
+      @Req() req: any,
+      @Res({ passthrough: true }) res: Response,
+    ) {
+        if (folder !== 'profiles' && !KYC_VIEWER_ROLES.includes(req.user?.role)) {
+            throw new ForbiddenException('ไม่มีสิทธิ์เข้าถึงเอกสาร KYC ส่วนบุคคล');
+        }
         const storedKey = `/uploads/${folder}/${name}`;
         const localPath = this.s3Service.resolveLocalPath(storedKey);
         if (!localPath || !existsSync(localPath)) throw new NotFoundException('File not found');

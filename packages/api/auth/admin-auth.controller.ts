@@ -3,8 +3,14 @@ import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuthService, ADMIN_ROLES } from './admin-auth.service';
 import { setAuthCookies, clearAuthCookies } from '../common/cookie.util';
-import { AuthGuard as ApiAuthGuard } from '../common/guards';
+import { AuthGuard as ApiAuthGuard, RolesGuard } from '../common/guards';
 import { Roles } from '../common/decorators';
+import {
+  AdminLoginDto,
+  AdminMfaActivateDto,
+  AdminMfaVerifyDto,
+  AdminChangePasswordDto,
+} from '../dtos';
 
 /**
  * Admin authentication — public login/MFA, guarded self-service.
@@ -24,14 +30,14 @@ export class AdminAuthController {
 
   @Post('login')
   @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5/15min per IP + per-account lockout
-  async login(@Body() body: { username: string, password: string }, @Req() req: any) {
+  async login(@Body() body: AdminLoginDto, @Req() req: any) {
     return this.adminAuth.login(body.username, body.password, this.getDeviceMeta(req));
   }
 
   @Post('mfa/activate')
   @Throttle({ default: { limit: 10, ttl: 600000 } })
   async activateMfa(
-    @Body() body: { setupToken: string, code: string },
+    @Body() body: AdminMfaActivateDto,
     @Req() req: any,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -44,7 +50,7 @@ export class AdminAuthController {
   @Post('mfa/verify')
   @Throttle({ default: { limit: 10, ttl: 600000 } })
   async verifyMfa(
-    @Body() body: { challengeToken: string, code: string },
+    @Body() body: AdminMfaVerifyDto,
     @Req() req: any,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -61,16 +67,16 @@ export class AdminAuthController {
   }
 
   @Get('me')
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, RolesGuard)
   @Roles(...ADMIN_ROLES)
   async me(@Req() req: any) {
     return this.adminAuth.me(req.user.sub);
   }
 
   @Post('change-password')
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, RolesGuard)
   @Roles(...ADMIN_ROLES)
-  async changePassword(@Body() body: { currentPassword: string, newPassword: string }, @Req() req: any) {
+  async changePassword(@Body() body: AdminChangePasswordDto, @Req() req: any) {
     return this.adminAuth.changePassword(req.user.sub, body.currentPassword, body.newPassword);
   }
 }

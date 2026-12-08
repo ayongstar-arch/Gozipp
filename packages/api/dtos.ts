@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length } from 'class-validator';
+import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, IsIn } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 
@@ -418,13 +418,52 @@ export class AdminRefundDto {
   @IsNotEmpty()
   passengerId: string;
 
+  @IsString()
+  @IsOptional()
+  tripId?: string;
+
   @IsNumber()
   @Min(1)
+  @Max(1000)
   points: number;
 
   @IsString()
   @IsNotEmpty()
   reason: string;
+}
+
+export class AdminAdjustPointsDto {
+  @IsString()
+  @IsNotEmpty()
+  passengerId: string;
+
+  @IsNumber()
+  @Min(-500)
+  @Max(500)
+  pointsDelta: number;
+
+  @IsString()
+  @IsNotEmpty()
+  reason: string;
+}
+
+export class UpdatePassengerStatusDto {
+  @IsString()
+  @IsNotEmpty()
+  passengerId: string;
+
+  @IsIn(['ACTIVE', 'SUSPENDED', 'BANNED'])
+  status: 'ACTIVE' | 'SUSPENDED' | 'BANNED';
+
+  @IsString()
+  @IsOptional()
+  reason?: string;
+}
+
+export class ConfirmTopupDto {
+  @IsString()
+  @IsNotEmpty()
+  paymentRef: string;
 }
 
 // --- Promotion Engine DTOs ---
@@ -653,4 +692,120 @@ export class RatePassengerDto {
   @IsOptional()
   @Length(0, 500)
   note?: string;
+}
+
+export class ResolveSupportTicketDto {
+  @IsIn(['REJECTED', 'RESOLVED', 'INVESTIGATING'])
+  status: 'REJECTED' | 'RESOLVED' | 'INVESTIGATING';
+
+  @IsString()
+  @IsOptional()
+  @Length(0, 1000)
+  resolutionNote?: string;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(500)
+  refundPoints?: number;
+}
+
+export class CreateAdminStaffDto {
+  @IsString()
+  @IsNotEmpty()
+  @Length(3, 64)
+  username: string;
+
+  @IsString()
+  @IsOptional()
+  displayName?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(12, 128)
+  password: string;
+
+  @IsString()
+  @IsNotEmpty()
+  role: string;
+
+  @IsArray()
+  @IsOptional()
+  assignedProvinces?: string[];
+
+  @IsArray()
+  @IsOptional()
+  assignedStationIds?: string[];
+}
+
+export class UpdateAdminStaffDto {
+  @IsString()
+  @IsOptional()
+  role?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
+
+  @IsString()
+  @IsOptional()
+  displayName?: string;
+
+  @IsString()
+  @IsOptional()
+  @Length(12, 128)
+  newPassword?: string;
+
+  @IsArray()
+  @IsOptional()
+  assignedProvinces?: string[];
+
+  @IsArray()
+  @IsOptional()
+  assignedStationIds?: string[];
+}
+
+export class AdminLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  @Length(2, 64)
+  username: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 128)
+  password: string;
+}
+
+export class AdminMfaActivateDto {
+  @IsString()
+  @IsNotEmpty()
+  setupToken: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(6, 12)
+  code: string;
+}
+
+export class AdminMfaVerifyDto {
+  @IsString()
+  @IsNotEmpty()
+  challengeToken: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(6, 12)
+  code: string;
+}
+
+export class AdminChangePasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  currentPassword: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(12, 128)
+  newPassword: string;
 }

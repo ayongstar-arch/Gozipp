@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import Redis from 'ioredis';
+import { StationService } from './station.service';
 
 // Weights config
 const WEIGHTS = {
@@ -14,15 +15,31 @@ export class FairQueueService {
   private readonly redis: Redis;
   private readonly logger = new Logger(FairQueueService.name);
 
-  // Seeded station geofence coordinates
-  private readonly stations = {
+  // Fallback station geofence coordinates (when StationService is not injected in isolated tests)
+  private readonly stations: Record<string, { name: string; lat: number; lng: number; radius: number }> = {
     'WIN-CENTRAL-01': { name: 'วินตลาดกลาง', lat: 13.7563, lng: 100.5018, radius: 100 },
     'WIN-TECH-PARK': { name: 'วินเทคพาร์ค', lat: 13.7663, lng: 100.5118, radius: 100 },
     'WIN-SUBURB-A': { name: 'วินหมู่บ้าน A', lat: 13.7200, lng: 100.5600, radius: 100 },
   };
 
-  constructor() {
-    this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+  constructor(@Optional() private readonly stationService?: StationService) {
+    this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+    });
+    this.redis.on('error', () => {});
+    // lazyConnect + enableOfflineQueue:false rejects the first command while connecting
+    // (ioredis sendCommand), so connect eagerly in production; error listener is attached above.
+    if (process.env.NODE_ENV === 'production') this.redis.connect().catch(() => {});
+  }
+
+  private resolveStation(winId: string): { name: string; lat: number; lng: number; radius: number } | undefined {
+    const live = this.stationService?.getStationById(winId);
+    if (live && live.isActive) {
+      return { name: live.name, lat: live.lat, lng: live.lng, radius: live.radius_m };
+    }
+    return this.stations[winId];
   }
 
   private calculateDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -37,6 +54,9 @@ export class FairQueueService {
   }
 
   rankStationsByDistance(lat: number, lng: number): string[] {
+    if (this.stationService) {
+      return this.stationService.rankStationsByDistance(lat, lng);
+    }
     return Object.entries(this.stations)
       .map(([id, station]) => ({
         id,
@@ -47,12 +67,32 @@ export class FairQueueService {
   }
 
   /**
+   * Admin Override: Promotes a driver to #1 in the specified Win Queue
+   * (Replaces legacy bug where zrem removed the driver from queue instead of prioritizing).
+   */
+  async prioritizeDriverInQueue(winId: string, driverId: string): Promise<{ newScore: number }> {
+    const queueKey = `win:${winId}:queue`;
+    let topScore = 0;
+    try {
+      const top = await this.redis.zrevrange(queueKey, 0, 0, 'WITHSCORES');
+      if (Array.isArray(top) && top.length >= 2) {
+        topScore = parseFloat(top[1]) || 0;
+      }
+    } catch {}
+    const newScore = topScore + 1000;
+    await this.redis.zadd(queueKey, newScore, driverId);
+    await this.redis.hset(`driver:${driverId}:stats`, 'currentWin', winId);
+    this.logger.log(`Prioritized driver ${driverId} to #1 in Win ${winId} (score=${newScore})`);
+    return { newScore };
+  }
+
+  /**
    * Main entry point: Driver enters the geofence of a Win
    * Uses LUA script to ensure atomicity of checks and score calculation
    */
   async joinQueue(winId: string, driverId: string, lat: number, lng: number) {
-    // Proximity cheat check
-    const station = this.stations[winId];
+    // Proximity cheat check against unified StationService geofence
+    const station = this.resolveStation(winId);
     if (lat !== 0 && lng !== 0 && station) {
       const distance = this.calculateDistanceMeters(lat, lng, station.lat, station.lng);
       if (distance > station.radius) {

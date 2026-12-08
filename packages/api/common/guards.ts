@@ -20,13 +20,29 @@ export class AuthGuard implements CanActivate {
     try {
       // 1. Verify Real JWT
       const payload = await this.jwtService.verifyAsync(token);
-      
+
+      // 1b. Block short-lived challenge/setup/recovery tokens and refresh tokens on API session routes
+      const blockedPurposes = new Set(['ADMIN_CHALLENGE', 'ADMIN_SETUP', 'DRIVER_REGISTER', 'PIN_RECOVERY']);
+      const tokenFamily = String(payload?.tokenFamily || '');
+      if (
+        (payload?.purpose && blockedPurposes.has(String(payload.purpose))) ||
+        blockedPurposes.has(String(payload?.role || '')) ||
+        tokenFamily.endsWith('_REFRESH') ||
+        payload?.type === 'refresh'
+      ) {
+        throw new UnauthorizedException('Token type cannot be used as an access session');
+      }
+
       // 2. Attach user to request object
-      request.user = { 
+      request.user = {
         sub: payload.sub,
-        id: payload.sub, 
+        id: payload.sub,
         role: normalizeRole(payload.role),
-        roles: [normalizeRole(payload.role)] 
+        roles: [normalizeRole(payload.role)],
+        tokenFamily: tokenFamily || undefined,
+        orgId: payload.orgId || undefined,
+        jti: payload.jti || undefined,
+        mfa: payload.mfa,
       };
       
       return true;

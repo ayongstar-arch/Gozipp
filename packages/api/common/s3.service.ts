@@ -1,4 +1,4 @@
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, Logger, InternalServerErrorException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -132,7 +132,12 @@ export class S3Service {
 
     if (keyOrUrl.startsWith('s3://')) {
       const parts = keyOrUrl.replace('s3://', '').split('/');
-      targetBucket = parts[0];
+      const requestedBucket = parts[0];
+      const allowedBuckets = [this.bucketName, this.privateBucketName].filter(Boolean);
+      if (allowedBuckets.length > 0 && !allowedBuckets.includes(requestedBucket)) {
+        throw new BadRequestException('Unauthorized S3 bucket target');
+      }
+      targetBucket = requestedBucket;
       key = parts.slice(1).join('/');
     } else if (keyOrUrl.startsWith('http://') || keyOrUrl.startsWith('https://')) {
       try {

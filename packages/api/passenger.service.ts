@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import Redis from 'ioredis';
@@ -14,6 +14,9 @@ import { AuthService, DeviceMetadata } from './auth/auth.service';
 import { OutboxService } from './common/outbox.service';
 import { FareEstimationService } from './fare-estimation.service';
 import { ServiceZoneService } from './service-zone.service';
+import { StationService } from './station.service';
+import { TaxiMatchingService } from './taxi-matching.service';
+import { ServicePricingService, TripPricingSnapshot } from './pricing/service-pricing.service';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
 import { randomInt, randomBytes, randomUUID } from 'crypto';
@@ -48,6 +51,12 @@ export class PassengerService implements OnModuleInit {
     private fareService?: FareEstimationService,
     @Optional()
     private serviceZoneService?: ServiceZoneService,
+    @Optional()
+    private stationService?: StationService,
+    @Optional()
+    private taxiMatchingService?: TaxiMatchingService,
+    @Optional()
+    private servicePricingService?: ServicePricingService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
   }
@@ -416,13 +425,100 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
-  async getPricingConfig() {
-    const baseFare = await this.redis.get('config:trip_base_fare_points');
-    const overdraftLimit = await this.redis.get('config:emergency_overdraft_limit');
+  async getPricingConfig(zoneId?: string) {
+    const legacy = this.fareService
+      ? this.fareService.getPolicy()
+      : await (async () => {
+          const baseFare = await this.redis.get('config:trip_base_fare_points');
+          const taxiFee = await this.redis.get('config:taxi_fee_points');
+          const overdraftLimit = await this.redis.get('config:emergency_overdraft_limit');
+          return {
+            commissionModel: 'ZERO_COMMISSION_GP0',
+            driverCommissionPct: 0,
+            baseFarePoints: baseFare ? parseInt(baseFare, 10) : 2,
+            motoFeePoints: baseFare ? parseInt(baseFare, 10) : 2,
+            taxiFeePoints: taxiFee ? parseInt(taxiFee, 10) : 5,
+            emergencyOverdraftLimit: overdraftLimit ? parseInt(overdraftLimit, 10) : 5,
+            motoBase2KmThb: 25,
+            motoKm2To5RateThb: 5,
+            motoOver5KmRateThb: 10,
+            surgeMultiplier: 1.0,
+          };
+        })();
+
+    const cleanZone = zoneId?.trim() || null;
+    const motoResolved = this.servicePricingService
+      ? this.servicePricingService.resolveEffectiveSync('MOTO_PRICING', { zoneId: cleanZone })
+      : null;
+    const taxiResolved = this.servicePricingService
+      ? this.servicePricingService.resolveEffectiveSync('TAXI_PRICING', { zoneId: cleanZone })
+      : null;
+    const publicResolved = this.servicePricingService
+      ? this.servicePricingService.resolveEffectiveSync('PUBLIC_PRICING')
+      : null;
+
+    const motoPoints = motoResolved ? motoResolved.effectiveFeePoints : legacy.motoFeePoints;
+    const taxiPoints = taxiResolved ? taxiResolved.effectiveFeePoints : legacy.taxiFeePoints;
+
     return {
-      baseFarePoints: baseFare ? parseInt(baseFare, 10) : 2,
-      emergencyOverdraftLimit: overdraftLimit ? parseInt(overdraftLimit, 10) : 5,
+      ...legacy,
+      baseFarePoints: motoPoints,
+      motoFeePoints: motoPoints,
+      taxiFeePoints: taxiPoints,
+      driverCommissionPct: motoResolved ? motoResolved.driverCommissionPct : legacy.driverCommissionPct,
+      zoneId: cleanZone,
+      services: {
+        MOTO: motoResolved || {
+          policyScope: 'MOTO_PRICING',
+          effectiveFeePoints: motoPoints,
+          baseFeePoints: motoPoints,
+          pointUnitLabel: 'Points',
+          driverCommissionPct: legacy.driverCommissionPct,
+          promoFreeApplied: false,
+          feeCollectionEnabled: true,
+          chargeTrigger: 'ON_DRIVER_ACCEPT',
+          cancelRefundRule: 'REFUND_BEFORE_ARRIVAL',
+          appliedSchedulePhase: null,
+          appliedReason: 'ACTIVE_POLICY',
+          readOnly: false,
+        },
+        TAXI: taxiResolved || {
+          policyScope: 'TAXI_PRICING',
+          effectiveFeePoints: taxiPoints,
+          baseFeePoints: taxiPoints,
+          pointUnitLabel: 'Points',
+          driverCommissionPct: 0,
+          promoFreeApplied: false,
+          feeCollectionEnabled: true,
+          chargeTrigger: 'ON_DRIVER_ACCEPT',
+          cancelRefundRule: 'REFUND_BEFORE_ARRIVAL',
+          appliedSchedulePhase: null,
+          appliedReason: 'ACTIVE_POLICY',
+          readOnly: false,
+        },
+        PUBLIC: publicResolved || {
+          policyScope: 'PUBLIC_PRICING',
+          effectiveFeePoints: 0,
+          baseFeePoints: 0,
+          pointUnitLabel: 'Points',
+          driverCommissionPct: 0,
+          promoFreeApplied: false,
+          feeCollectionEnabled: false,
+          chargeTrigger: 'NEVER_CITIZEN_FREE',
+          cancelRefundRule: 'NO_DEDUCTION',
+          appliedSchedulePhase: null,
+          appliedReason: 'PUBLIC_SPONSORED_FREE',
+          readOnly: true,
+        },
+      },
     };
+  }
+
+  async getActiveStations() {
+    if (this.stationService) {
+      return this.stationService.getStations(true);
+    }
+    return [];
   }
 
   // --- RIDE OPERATIONS ---
@@ -491,6 +587,10 @@ export class PassengerService implements OnModuleInit {
         }
       }
 
+      if (passenger && ((passenger as any).account_status === 'BANNED' || (passenger as any).account_status === 'SUSPENDED')) {
+        throw new BadRequestException(`บัญชีของคุณถูกระงับการใช้งานชั่วคราว${(passenger as any).suspension_reason ? `: ${(passenger as any).suspension_reason}` : ''}`);
+      }
+
       dto.passengerId = passengerId || (passenger ? passenger.id : crypto.randomUUID());
 
       // 2. Map route
@@ -499,9 +599,41 @@ export class PassengerService implements OnModuleInit {
         dto.destLat, dto.destLng
       );
 
-      // 3. Pricing & Balance
+      const serviceType = (dto.serviceType || 'MOTO').toUpperCase();
+
+      // Geo-Fenced Rollout Check (evaluated before pricing so zone-specific pricing overrides apply)
+      let matchedZoneId: string | null = null;
+      if (this.serviceZoneService) {
+        const geoCheck = this.serviceZoneService.checkAvailability(dto.pickupLat, dto.pickupLng, serviceType);
+        matchedZoneId = geoCheck?.matchedZone?.id || null;
+        if (!geoCheck.available) {
+          await this.serviceZoneService.recordOutOfZoneDemand(
+            dto.pickupLat,
+            dto.pickupLng,
+            serviceType,
+            dto.pickupAddress,
+          );
+          throw new BadRequestException(geoCheck.message);
+        }
+      }
+
+      // 3. Pricing & Balance (reads isolated ServicePricingService when wired, else legacy policy)
       const pricing = await this.getPricingConfig();
-      const pointsRequired = pricing.baseFarePoints;
+      const promoDiscountPts = Math.max(0, Number((dto as any).promoDiscountPoints) || 0);
+      const hasFreeRides = (passenger?.free_rides_remaining ?? 0) > 0;
+      const pricingSnapshot: TripPricingSnapshot | null = this.servicePricingService
+        ? this.servicePricingService.buildTripPricingSnapshot(serviceType, {
+            zoneId: matchedZoneId,
+            promoDiscountPoints: promoDiscountPts,
+            hasFreeRides,
+          })
+        : null;
+
+      const pointsRequired = pricingSnapshot
+        ? pricingSnapshot.baseFeePoints
+        : serviceType === 'TAXI'
+          ? (pricing.taxiFeePoints ?? pricing.baseFarePoints)
+          : (pricing.motoFeePoints ?? pricing.baseFarePoints);
 
       let balance = 0;
       try {
@@ -511,8 +643,7 @@ export class PassengerService implements OnModuleInit {
         balance = passenger ? Number(passenger.points_balance) : 60;
       }
 
-      const hasFreeRides = (passenger?.free_rides_remaining ?? 0) > 0;
-      const canAfford = hasFreeRides || balance >= pointsRequired;
+      const canAfford = hasFreeRides || pointsRequired === 0 || balance >= pointsRequired;
 
       if (!canAfford) {
         if (dto.isEmergency) {
@@ -537,33 +668,38 @@ export class PassengerService implements OnModuleInit {
       }
 
       const tripId = crypto.randomUUID();
-      const serviceType = (dto.serviceType || 'MOTO').toUpperCase();
-
-      // Geo-Fenced Rollout Check (Server-Authoritative Pilot Zone Gating)
-      if (this.serviceZoneService) {
-        const geoCheck = this.serviceZoneService.checkAvailability(dto.pickupLat, dto.pickupLng, serviceType);
-        if (!geoCheck.available) {
-          await this.serviceZoneService.recordOutOfZoneDemand(
-            dto.pickupLat,
-            dto.pickupLng,
-            serviceType,
-            dto.pickupAddress,
-          );
-          throw new BadRequestException(geoCheck.message);
-        }
-      }
 
       // Feature Flag Check: Staging isolation — public TAXI booking blocked if disabled
       if (serviceType === 'TAXI') {
-        const publicBooking = process.env.TAXI_PUBLIC_BOOKING_ENABLED === 'true';
+        const publicBooking = this.taxiMatchingService
+          ? this.taxiMatchingService.getConfig().publicBookingEnabled
+          : process.env.TAXI_PUBLIC_BOOKING_ENABLED === 'true';
         if (!publicBooking) {
-          throw new BadRequestException('บริการ GOZIPP TAXI ยังไม่เปิดให้บริการสาธารณะในขณะนี้ (อยู่ระหว่างการทดสอบระบบ)');
+          throw new BadRequestException('บริการ GOZIPP TAXI ยังไม่เปิดให้บริการสาธารณะในขณะนี้ (สามารถเปิดได้จากศูนย์ควบคุม Admin)');
         }
       }
 
-      const tripFare = serviceType === 'TAXI'
-        ? (this.fareService ? this.fareService.estimateFare({ pickupLat: dto.pickupLat, pickupLng: dto.pickupLng, destLat: dto.destLat, destLng: dto.destLng, serviceType: 'TAXI', distanceKm: route.distanceKm }).estimatedFare : 60)
-        : (hasFreeRides ? 0 : pointsRequired);
+      const estimatedRide = this.fareService
+        ? this.fareService.estimateFare({
+          pickupLat: dto.pickupLat,
+          pickupLng: dto.pickupLng,
+          destLat: dto.destLat,
+          destLng: dto.destLng,
+          serviceType,
+          distanceKm: route.distanceKm,
+        })
+        : null;
+      const tripFare = estimatedRide
+        ? estimatedRide.estimatedFare
+        : serviceType === 'TAXI'
+          ? 60
+          : 25;
+      // promoDiscountPoints is set by the controller after server-side coupon validation, never by the client.
+      const creditsUsed = pricingSnapshot
+        ? pricingSnapshot.netFeePoints
+        : hasFreeRides
+          ? 0
+          : Math.max(0, pointsRequired - promoDiscountPts);
 
       const correlationId = `corr-${tripId}-${Date.now()}`;
 
@@ -581,14 +717,21 @@ export class PassengerService implements OnModuleInit {
           dest_address: dto.destAddress,
           distance_km: route.distanceKm,
           fare: tripFare,
-          // Platform fee in points (GP 0%): this, not the cash fare, is what the wallet is charged.
-          credits_used: hasFreeRides ? 0 : Math.max(0, pointsRequired - Math.max(0, Number((dto as any).promoDiscountPoints) || 0)),
+          credits_used: creditsUsed,
           status: tripStatus,
           scheduled_at: scheduledDate || undefined,
           preferred_driver_id: dto.preferredDriverId || undefined,
           idempotency_key: dto.idempotencyKey || undefined,
           arrival_verified: false,
           arrival_verification_status: 'UNVERIFIED',
+          ...(pricingSnapshot
+            ? {
+                pricing_policy_id: pricingSnapshot.policyId,
+                pricing_policy_version: pricingSnapshot.versionNo,
+                pricing_snapshot: pricingSnapshot,
+                points_charge_status: creditsUsed === 0 ? 'WAIVED' : 'PENDING',
+              }
+            : {}),
         });
       } catch (dbErr: any) {
         this.logger.warn(`tripRepo.save encountered error (${dbErr.message}), attempting fallback insert`);
@@ -596,7 +739,7 @@ export class PassengerService implements OnModuleInit {
           await this.tripRepo.query(
             `INSERT INTO trips (id, passenger_id, service_type, pickup_address, dest_address, distance_km, fare, credits_used, status, scheduled_at, preferred_driver_id, idempotency_key, arrival_verified, arrival_verification_status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, (hasFreeRides ? 0 : Math.max(0, pointsRequired - Math.max(0, Number((dto as any).promoDiscountPoints) || 0))), tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
+            [tripId, dto.passengerId, serviceType, dto.pickupAddress, dto.destAddress, route.distanceKm, tripFare, creditsUsed, tripStatus, scheduledDate || null, dto.preferredDriverId || null, dto.idempotencyKey || null, false, 'UNVERIFIED']
           );
         } catch (fbErr: any) {
           this.logger.error(`Fallback trip insert failed: ${fbErr.message}`);
@@ -668,6 +811,9 @@ export class PassengerService implements OnModuleInit {
         tripId,
         status: tripStatus,
         fare: tripFare,
+        creditsUsed,
+        pointsChargeStatus: pricingSnapshot ? (creditsUsed === 0 ? 'WAIVED' : 'PENDING') : undefined,
+        pricingSnapshot: pricingSnapshot || undefined,
         isFreeRide: hasFreeRides,
         distance: route.distanceKm.toFixed(1) + ' กม.',
         eta: route.durationMins + ' นาที',
@@ -860,51 +1006,121 @@ export class PassengerService implements OnModuleInit {
   }
 
   async cancelRide(tripId: string, passengerId: string) {
-    const trip = await this.tripRepo.findOne({ where: { id: tripId, passenger_id: passengerId } });
-    if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
-    // Cancel is allowed until the trip starts. After the driver has arrived the system-fee
-    // points are kept (no refund); the cash fare is never involved (GP 0%).
-    if (!['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'].includes(trip.status)) {
-      throw new BadRequestException('ไม่สามารถยกเลิกในสถานะนี้ได้');
+    const cancelLockKey = `trip:${tripId}:cancel_lock`;
+    const lockOk =
+      typeof this.redis?.set === 'function'
+        ? await this.redis.set(cancelLockKey, passengerId, 'EX', 15, 'NX')
+        : 'OK';
+    if (!lockOk) {
+      throw new ConflictException('กำลังดำเนินการยกเลิกทริป กรุณารอสักครู่');
     }
 
-    await this.tripRepo.update(tripId, {
-      status: 'CANCELLED',
-      cancelled_at: new Date(),
-      cancel_reason: 'PASSENGER_CANCELLED',
-    });
-    await this.redis.hset(`trip:${tripId}`, 'status', 'CANCELLED');
-    // Tell the driver (and the trip room) right away; the gateway relays this channel.
-    await this.redis.publish('admin:trip:intervention', JSON.stringify({
-      type: 'TRIP_CANCELLED',
-      status: 'CANCELLED',
-      tripId,
-      passengerId,
-      driverId: trip.driver_id || null,
-      cancelledBy: 'PASSENGER',
-      reason: 'ผู้โดยสารยกเลิกการเดินทาง',
-    })).catch((e: any) => this.logger.warn(`Cancel notify failed for ${tripId}: ${e?.message || e}`));
+    try {
+      const trip = await this.tripRepo.findOne({ where: { id: tripId, passenger_id: passengerId } });
+      if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
+      // Cancel is allowed until the trip starts. After the driver has arrived the system-fee
+      // points are kept (no refund); the cash fare is never involved (GP 0%).
+      if (!['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'].includes(trip.status)) {
+        throw new BadRequestException('ไม่สามารถยกเลิกในสถานะนี้ได้');
+      }
 
-    if (trip.driver_id) {
-      await this.redis.del(`driver:${trip.driver_id}:active_assignment`);
-      await this.driverRepo.update(trip.driver_id, { current_status: 'IDLE' });
-      await this.redis.hset(`driver:${trip.driver_id}:stats`, 'status', 'IDLE');
-      try {
-        await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE trip_id = $1', [tripId]);
-      } catch {}
+      if (typeof this.tripRepo.createQueryBuilder === 'function') {
+        const atomicRes = await this.tripRepo
+          .createQueryBuilder()
+          .update()
+          .set({
+            status: 'CANCELLED',
+            cancelled_at: new Date(),
+            cancel_reason: 'PASSENGER_CANCELLED',
+          })
+          .where('id = :tripId AND passenger_id = :passengerId AND status IN (:...allowed)', {
+            tripId,
+            passengerId,
+            allowed: ['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'],
+          })
+          .execute();
+        if (!atomicRes?.affected) {
+          throw new BadRequestException('ไม่สามารถยกเลิกในสถานะนี้ได้');
+        }
+      } else {
+        await this.tripRepo.update(tripId, {
+          status: 'CANCELLED',
+          cancelled_at: new Date(),
+          cancel_reason: 'PASSENGER_CANCELLED',
+        });
+      }
+
+      await this.redis.hset(`trip:${tripId}`, 'status', 'CANCELLED');
+      // Tell the driver (and the trip room) right away; the gateway relays this channel.
+      await this.redis.publish('admin:trip:intervention', JSON.stringify({
+        type: 'TRIP_CANCELLED',
+        status: 'CANCELLED',
+        tripId,
+        passengerId,
+        driverId: trip.driver_id || null,
+        cancelledBy: 'PASSENGER',
+        reason: 'ผู้โดยสารยกเลิกการเดินทาง',
+      })).catch((e: any) => this.logger.warn(`Cancel notify failed for ${tripId}: ${e?.message || e}`));
+
+      if (trip.driver_id) {
+        await this.redis.del(`driver:${trip.driver_id}:active_assignment`);
+        await this.driverRepo.update(trip.driver_id, { current_status: 'IDLE' });
+        await this.redis.hset(`driver:${trip.driver_id}:stats`, 'status', 'IDLE');
+        try {
+          await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE trip_id = $1', [tripId]);
+        } catch {}
+      }
+
+      // Immediately revoke any public live-tracking share link when trip ends
+      if (typeof this.redis?.get === 'function' && typeof this.redis?.del === 'function') {
+        try {
+          const shareTok = await this.redis.get(`trip-share-by-trip:${tripId}`);
+          if (shareTok) {
+            await this.redis.del(`trip-share:${shareTok}`);
+            await this.redis.del(`trip-share-by-trip:${tripId}`);
+          }
+        } catch {}
+      }
+
+      const snapshot = (trip as any).pricing_snapshot;
+      const chargeStatus = (trip as any).points_charge_status;
+      const cancelRule = snapshot?.cancelRefundRule || 'REFUND_BEFORE_ARRIVAL';
+      const pointsAmount = Math.max(0, Number(trip.credits_used) || 0);
+      const wasChargedOrHeld = chargeStatus
+        ? chargeStatus === 'CHARGED' || chargeStatus === 'HELD'
+        : trip.status === 'ACCEPTED' || trip.status === 'DRIVER_ARRIVED';
+
+      let feeKept = 0;
+      if (wasChargedOrHeld && pointsAmount > 0 && chargeStatus !== 'REFUNDED') {
+        const shouldRefund =
+          cancelRule === 'NO_DEDUCTION' ||
+          cancelRule === 'ALWAYS_REFUND' ||
+          (cancelRule === 'REFUND_BEFORE_ARRIVAL' && trip.status === 'ACCEPTED');
+        if (shouldRefund) {
+          const refunded = await this.creditService.refundForRide(
+            passengerId,
+            tripId,
+            pointsAmount,
+            'Trip cancelled under policy refund rule',
+          );
+          if (snapshot && refunded !== false) {
+            await this.tripRepo.update(tripId, { points_charge_status: 'REFUNDED' }).catch(() => {});
+          }
+        } else {
+          feeKept = pointsAmount;
+        }
+      } else if (snapshot && chargeStatus !== 'REFUNDED') {
+        await this.tripRepo.update(tripId, { points_charge_status: 'CANCELLED_NO_CHARGE' }).catch(() => {});
+      }
+
+      return {
+        success: true,
+        message: feeKept ? 'ยกเลิกแล้ว (ไม่คืนแต้มค่าบริการเนื่องจากคนขับมาถึงจุดรับแล้ว)' : 'Ride cancelled successfully',
+        pointsKept: feeKept,
+      };
+    } finally {
+      await this.redis.del(cancelLockKey).catch?.(() => {});
     }
-
-    // Refund the points that were charged (credits_used), never the cash fare (P0-3).
-    if (trip.status === 'ACCEPTED' && Number(trip.credits_used) > 0) {
-      await this.creditService.refundForRide(passengerId, tripId, Number(trip.credits_used), 'Trip cancelled before departure');
-    }
-
-    const feeKept = trip.status === 'DRIVER_ARRIVED' ? Number(trip.credits_used) || 0 : 0;
-    return {
-      success: true,
-      message: feeKept ? 'ยกเลิกแล้ว (ไม่คืนแต้มค่าบริการเนื่องจากคนขับมาถึงจุดรับแล้ว)' : 'Ride cancelled successfully',
-      pointsKept: feeKept,
-    };
   }
 
   async rateRide(tripId: string, passengerId: string, rating: number, note?: string) {
@@ -1006,7 +1222,7 @@ export class PassengerService implements OnModuleInit {
       qb.andWhere('driver.id = :id', { id: clean });
     } else {
       qb.andWhere(
-        '(driver.name ILIKE :q OR driver.nickname ILIKE :q OR driver.plate ILIKE :q OR driver.phone ILIKE :q)',
+        '(driver.name ILIKE :q OR driver.nickname ILIKE :q OR driver.plate ILIKE :q)',
         { q: `%${clean}%` }
       );
     }
@@ -1017,7 +1233,6 @@ export class PassengerService implements OnModuleInit {
       name: d.name,
       nickname: d.nickname || d.name,
       plate: d.plate,
-      phone: d.phone,
       rating: Number(d.rating || 5),
       stationId: d.station_id,
       totalTrips: d.total_trips,
@@ -1036,7 +1251,6 @@ export class PassengerService implements OnModuleInit {
       name: d.name,
       nickname: d.nickname || d.name,
       plate: d.plate,
-      phone: d.phone,
       rating: Number(d.rating || 5),
       stationId: d.station_id,
       totalTrips: d.total_trips,
@@ -1063,8 +1277,6 @@ export class PassengerService implements OnModuleInit {
 
     const results: Array<{
       id: string;
-      name: string;
-      plate: string;
       rating: number;
       lat: number;
       lng: number;
@@ -1121,13 +1333,12 @@ export class PassengerService implements OnModuleInit {
           : `${distKm.toFixed(1)} กม.`;
       const etaMins = Math.max(1, Math.round((distKm / 30) * 60));
 
+      // Do not expose raw driver IDs, names, or license plates on public nearby radar
       results.push({
-        id: d.id,
-        name: d.name,
-        plate: d.plate,
+        id: `nearby-${results.length + 1}`,
         rating: Number(d.rating) || 5.0,
-        lat: dLat,
-        lng: dLng,
+        lat: Number(dLat.toFixed(4)),
+        lng: Number(dLng.toFixed(4)),
         distanceKm: Number(distKm.toFixed(2)),
         distanceText,
         etaMins,

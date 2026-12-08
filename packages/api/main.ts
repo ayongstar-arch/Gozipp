@@ -10,6 +10,7 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { LoggingInterceptor } from './common/interceptors';
+import { corsOriginValidator } from './common/cors.util';
 
 function validateProductionEnvironment() {
   if (process.env.NODE_ENV !== 'production') return;
@@ -39,6 +40,12 @@ function validateProductionEnvironment() {
   }
   if (process.env.ALLOW_REGISTRATION_WITHOUT_OTP === 'true') {
     throw new Error('ALLOW_REGISTRATION_WITHOUT_OTP must be disabled in production');
+  }
+  if (
+    process.env.ADMIN_SEED_PASSWORD &&
+    (process.env.ADMIN_SEED_PASSWORD.length < 12 || /GozippAdmin2026|change-me|changeme/i.test(process.env.ADMIN_SEED_PASSWORD))
+  ) {
+    throw new Error('ADMIN_SEED_PASSWORD must be a strong non-placeholder password of at least 12 characters');
   }
 }
 
@@ -77,41 +84,9 @@ async function bootstrap() {
     errorHttpStatusCode: 422,
   }));
 
-  // 4. Secure CORS (Production Grade)
-  const configuredOrigins = process.env.ALLOWED_ORIGINS 
-    ? process.env.ALLOWED_ORIGINS.split(',').map(origin => origin.trim()).filter(Boolean)
-    : [];
-
-  const defaultAllowedOrigins = [
-    'https://gozipp.app',
-    'https://www.gozipp.app',
-    'https://driver.gozipp.app',
-    'https://admin.gozipp.app',
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'http://localhost:5174',
-  ];
-
-  const allowedOrigins = Array.from(new Set([...defaultAllowedOrigins, ...configuredOrigins]));
-
-  const isAllowedOrigin = (origin?: string) => {
-    if (!origin) return true;
-    if (allowedOrigins.includes(origin)) return true;
-    if (/^https:\/\/([a-z0-9-]+\.)?gozipp\.app$/i.test(origin)) return true;
-    if (/^https:\/\/gozipp(-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return true;
-    if (process.env.NODE_ENV !== 'production' && /^http:\/\/localhost:[0-9]+$/i.test(origin)) return true;
-    return false;
-  };
-
+  // 4. Secure CORS (Production Grade — no wildcard preview domains)
   app.enableCors({
-    origin: (origin, callback) => {
-      if (isAllowedOrigin(origin)) {
-        callback(null, true);
-      } else {
-        logger.warn(`CORS request blocked from unauthorized origin: ${origin}`);
-        callback(new Error(`Origin ${origin} not allowed by CORS policy`));
-      }
-    },
+    origin: corsOriginValidator,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });

@@ -1,4 +1,23 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import Redis from 'ioredis';
+import { ServicePricingService } from './pricing/service-pricing.service';
+import { ServiceZoneService } from './service-zone.service';
+
+export interface PricingPolicyConfig {
+  commissionModel: 'ZERO_COMMISSION_GP0';
+  driverCommissionPct: 0;
+  baseFarePoints: number; // Default / MOTO passenger platform fee points
+  motoFeePoints: number; // MOTO passenger platform fee points
+  taxiFeePoints: number; // TAXI passenger platform fee points
+  emergencyOverdraftLimit: number;
+  // DLT Motorcycle Taxi Statutory Guidance Rates (Ministerial Regulation)
+  motoBase2KmThb: number; // First 2 km (default 25 THB)
+  motoKm2To5RateThb: number; // Km 2-5 per km (default 5 THB)
+  motoOver5KmRateThb: number; // Over 5 km per km (default 10 THB)
+  surgeMultiplier: number; // 1.0 default (1.0 - 1.5 cap)
+  updatedAt?: string;
+}
 
 export interface FareEstimateRequest {
   pickupLat: number;
@@ -16,23 +35,211 @@ export interface FareEstimateResult {
   distanceKm: number;
   durationMins: number;
   estimatedFare: number;
+  driverEarnings: number;
+  driverCommissionPct: number;
   currency: string;
   breakdown: Record<string, any>;
   isQuotationConfirmed: boolean;
   isTestingQuotation?: boolean;
   requiresPoints?: number;
+  promoFreeApplied?: boolean;
+  appliedSchedulePhase?: string | null;
+  chargeTrigger?: string;
+  cancelRefundRule?: string;
+  appliedReason?: string;
+  pointUnitLabel?: string;
+  feeCollectionEnabled?: boolean;
   disclaimer?: string;
 }
 
+export const DEFAULT_PRICING_POLICY: PricingPolicyConfig = {
+  commissionModel: 'ZERO_COMMISSION_GP0',
+  driverCommissionPct: 0,
+  baseFarePoints: 2,
+  motoFeePoints: 2,
+  taxiFeePoints: 5,
+  emergencyOverdraftLimit: 5,
+  motoBase2KmThb: 25,
+  motoKm2To5RateThb: 5,
+  motoOver5KmRateThb: 10,
+  surgeMultiplier: 1.0,
+};
+
 @Injectable()
-export class FareEstimationService {
+export class FareEstimationService implements OnModuleInit {
+  private readonly logger = new Logger(FareEstimationService.name);
+  private readonly redis: Redis;
+  private policy: PricingPolicyConfig = { ...DEFAULT_PRICING_POLICY };
+
+  constructor(
+    @Optional() private readonly dataSource?: DataSource,
+    @Optional() private readonly servicePricingService?: ServicePricingService,
+    @Optional() private readonly serviceZoneService?: ServiceZoneService,
+  ) {
+    this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+    });
+    this.redis.on('error', () => {});
+    // lazyConnect + enableOfflineQueue:false rejects the first command while connecting
+    // (ioredis sendCommand), so connect eagerly in production; error listener is attached above.
+    if (process.env.NODE_ENV === 'production') this.redis.connect().catch(() => {});
+  }
+
+  async onModuleInit() {
+    await this.reloadPolicy();
+  }
+
+  async reloadPolicy(): Promise<PricingPolicyConfig> {
+    if (this.dataSource) {
+      try {
+        const rows = await this.dataSource.query(
+          `SELECT value FROM system_configs WHERE key = 'pricing_policy' LIMIT 1`,
+        );
+        if (rows?.length && rows[0]?.value) {
+          const parsed = typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
+          this.policy = this.sanitizePolicy(parsed);
+          return this.policy;
+        }
+      } catch {}
+    }
+
+    try {
+      const raw = await this.redis.get('config:pricing_policy');
+      if (raw) {
+        this.policy = this.sanitizePolicy(JSON.parse(raw));
+        return this.policy;
+      }
+      const legacyBase = await this.redis.get('config:trip_base_fare_points');
+      const legacyOd = await this.redis.get('config:emergency_overdraft_limit');
+      if (legacyBase !== null || legacyOd !== null) {
+        this.policy = this.sanitizePolicy({
+          ...this.policy,
+          baseFarePoints: legacyBase ? parseInt(legacyBase, 10) : this.policy.baseFarePoints,
+          motoFeePoints: legacyBase ? parseInt(legacyBase, 10) : this.policy.motoFeePoints,
+          emergencyOverdraftLimit: legacyOd ? parseInt(legacyOd, 10) : this.policy.emergencyOverdraftLimit,
+        });
+      }
+    } catch {}
+
+    return this.policy;
+  }
+
+  getPolicy(): PricingPolicyConfig {
+    return { ...this.policy };
+  }
+
+  async updatePolicy(partial: Partial<PricingPolicyConfig>, updatedBy = 'ADMIN'): Promise<PricingPolicyConfig> {
+    const merged: Partial<PricingPolicyConfig> = {
+      ...this.policy,
+      ...partial,
+    };
+    // Keep baseFarePoints and motoFeePoints synchronized when either is provided
+    if (partial.motoFeePoints !== undefined && partial.baseFarePoints === undefined) {
+      merged.baseFarePoints = Number(partial.motoFeePoints);
+    } else if (partial.baseFarePoints !== undefined && partial.motoFeePoints === undefined) {
+      merged.motoFeePoints = Number(partial.baseFarePoints);
+    }
+
+    this.policy = this.sanitizePolicy(merged);
+
+    if (this.dataSource) {
+      try {
+        await this.dataSource.query(
+          `INSERT INTO system_configs (key, value, updated_by, updated_at)
+           VALUES ('pricing_policy', $1::jsonb, $2, NOW())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+          [JSON.stringify(this.policy), updatedBy],
+        );
+      } catch (err: any) {
+        this.logger.warn(`Failed saving pricing_policy to DB: ${err?.message}`);
+      }
+    }
+
+    try {
+      await this.redis.set('config:pricing_policy', JSON.stringify(this.policy));
+      await this.redis.set('config:trip_base_fare_points', String(this.policy.motoFeePoints));
+      await this.redis.set('config:taxi_fee_points', String(this.policy.taxiFeePoints));
+      await this.redis.set('config:emergency_overdraft_limit', String(this.policy.emergencyOverdraftLimit));
+    } catch {}
+
+    this.servicePricingService?.syncLegacyDirectUpdate(
+      {
+        motoFeePoints: this.policy.motoFeePoints,
+        taxiFeePoints: this.policy.taxiFeePoints,
+        updatedBy,
+      },
+      updatedBy,
+    );
+
+    return this.getPolicy();
+  }
+
+  private sanitizePolicy(raw: Partial<PricingPolicyConfig>): PricingPolicyConfig {
+    const motoFee = Math.max(0, Math.min(100, Number(raw.motoFeePoints ?? raw.baseFarePoints ?? 2)));
+    const taxiFee = Math.max(0, Math.min(200, Number(raw.taxiFeePoints ?? 5)));
+    const od = Math.max(0, Math.min(500, Number(raw.emergencyOverdraftLimit ?? 5)));
+    const mBase = Math.max(10, Math.min(100, Number(raw.motoBase2KmThb ?? 25)));
+    const m25 = Math.max(2, Math.min(50, Number(raw.motoKm2To5RateThb ?? 5)));
+    const mOver5 = Math.max(5, Math.min(100, Number(raw.motoOver5KmRateThb ?? 10)));
+    const surge = Math.max(1.0, Math.min(1.5, Number(raw.surgeMultiplier ?? 1.0)));
+
+    return {
+      commissionModel: 'ZERO_COMMISSION_GP0',
+      driverCommissionPct: 0, // Strictly 0% GP for both MOTO and TAXI drivers
+      baseFarePoints: motoFee,
+      motoFeePoints: motoFee,
+      taxiFeePoints: taxiFee,
+      emergencyOverdraftLimit: od,
+      motoBase2KmThb: mBase,
+      motoKm2To5RateThb: m25,
+      motoOver5KmRateThb: mOver5,
+      surgeMultiplier: Number(surge.toFixed(2)),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   /**
-   * Estimates fare for MOTO and TAXI under strict dual mobility governance.
-   * MOTO: Preserves 0% driver commission and fixed 2 THB system fee.
-   * TAXI: Internal test simulation only; real payment capture is strictly prohibited.
+   * Calculates DLT statutory motorcycle taxi guidance fare (100% paid directly to driver, GP 0%).
+   */
+  public calculateOfficialMotoFare(distanceKm: number): {
+    riderFareThb: number;
+    base2KmFare: number;
+    midTierFare: number;
+    longTierFare: number;
+  } {
+    const p = this.policy;
+    const base2KmFare = p.motoBase2KmThb;
+    let midTierFare = 0;
+    let longTierFare = 0;
+
+    if (distanceKm > 2) {
+      const midKm = Math.min(distanceKm, 5) - 2;
+      midTierFare = midKm * p.motoKm2To5RateThb;
+    }
+    if (distanceKm > 5) {
+      const overKm = distanceKm - 5;
+      longTierFare = overKm * p.motoOver5KmRateThb;
+    }
+
+    const rawTotal = (base2KmFare + midTierFare + longTierFare) * p.surgeMultiplier;
+    const riderFareThb = Math.round(rawTotal);
+
+    return {
+      riderFareThb,
+      base2KmFare,
+      midTierFare: Math.round(midTierFare),
+      longTierFare: Math.round(longTierFare),
+    };
+  }
+
+  /**
+   * Estimates fare for MOTO and TAXI under strict GP 0% governance:
+   * - Both MOTO and TAXI drivers receive 100% of the ride fare (0% commission).
+   * - Passengers pay only the Admin-configured platform fee in points (motoFeePoints / taxiFeePoints).
    */
   estimateFare(dto: FareEstimateRequest): FareEstimateResult {
-    // 1. Validate coordinates
     if (
       dto.pickupLat === undefined || dto.pickupLng === undefined ||
       dto.destLat === undefined || dto.destLng === undefined ||
@@ -51,49 +258,74 @@ export class FareEstimationService {
       throw new BadRequestException('พิกัดอยู่นอกขอบเขตที่รองรับ');
     }
 
-    // 2. Compute or use provided distance
     let distanceKm = dto.distanceKm;
     if (distanceKm === undefined || distanceKm <= 0) {
       distanceKm = this.calculateHaversineDistance(
         dto.pickupLat,
         dto.pickupLng,
         dto.destLat,
-        dto.destLng
+        dto.destLng,
       );
     }
-    distanceKm = Math.round(distanceKm * 10) / 10; // Round to 1 decimal place
+    distanceKm = Math.round(distanceKm * 10) / 10;
 
     let durationMins = dto.durationMins;
     if (durationMins === undefined || durationMins <= 0) {
-      // Assume 25 km/h urban traffic speed
       durationMins = Math.max(3, Math.ceil((distanceKm / 25) * 60));
     }
 
     const rawService = (dto.serviceType || 'MOTO').toUpperCase();
+    const matchedZoneId =
+      this.serviceZoneService?.checkAvailability(dto.pickupLat, dto.pickupLng, rawService)?.matchedZone?.id ||
+      null;
+    const resolvedPricing = this.servicePricingService
+      ? this.servicePricingService.resolveEffectiveSync(rawService, { zoneId: matchedZoneId })
+      : null;
 
-    // 3. MOTO Estimation
     if (rawService === 'MOTO') {
+      const motoCalc = this.calculateOfficialMotoFare(distanceKm);
+      const commissionPct = resolvedPricing ? resolvedPricing.driverCommissionPct : 0;
+      const motoPoints = resolvedPricing ? resolvedPricing.effectiveFeePoints : this.policy.motoFeePoints;
+      const driverEarnings = Math.round(motoCalc.riderFareThb * (1 - commissionPct / 100));
       return {
         serviceType: 'MOTO',
         distanceKm,
         durationMins,
-        estimatedFare: 2.0,
+        estimatedFare: motoCalc.riderFareThb,
+        driverEarnings,
+        driverCommissionPct: commissionPct,
         currency: 'THB',
         breakdown: {
-          driverCommissionRate: 0.0,
-          passengerSystemFee: 2.0,
-          description: '0% Driver Commission. 2 THB System Support Fee.',
+          driverCommissionRate: commissionPct / 100,
+          driverReceivesPct: 100 - commissionPct,
+          passengerSystemFeePoints: motoPoints,
+          riderDirectFareThb: motoCalc.riderFareThb,
+          base2KmFare: motoCalc.base2KmFare,
+          midTierFare: motoCalc.midTierFare,
+          longTierFare: motoCalc.longTierFare,
+          surgeMultiplier: this.policy.surgeMultiplier,
+          policyVersion: resolvedPricing?.versionNo ?? 1,
+          chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
+          description: `GP ${commissionPct}% คนขับรับค่าโดยสาร ${100 - commissionPct}% (฿${driverEarnings}) • หักค่าบริการระบบ ${motoPoints} แต้มจากผู้โดยสาร`,
         },
         isQuotationConfirmed: true,
-        requiresPoints: 2,
+        requiresPoints: motoPoints,
+        promoFreeApplied: resolvedPricing?.promoFreeApplied ?? false,
+        appliedSchedulePhase: resolvedPricing?.appliedSchedulePhase ?? null,
+        chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
+        cancelRefundRule: resolvedPricing?.cancelRefundRule ?? 'REFUND_BEFORE_ARRIVAL',
+        appliedReason: resolvedPricing?.appliedReason ?? 'ACTIVE_POLICY',
+        pointUnitLabel: resolvedPricing?.pointUnitLabel ?? 'Points',
+        feeCollectionEnabled: resolvedPricing?.feeCollectionEnabled ?? true,
       };
     }
 
-    // 4. TAXI Estimation (PUBLIC_TAXI or PRIVATE_CAR_FOR_HIRE)
     const isLarge = rawService === 'TAXI_LARGE' || (dto as any).vehicleCategory === 'LARGE_TAXI';
     const vehicleCategory = rawService === 'PRIVATE_CAR_FOR_HIRE' ? 'PRIVATE_CAR_FOR_HIRE' : 'PUBLIC_TAXI';
-
     const dltCalculation = this.calculateOfficialThaiTaxiMeter(distanceKm, durationMins, isLarge);
+    const taxiCommissionPct = resolvedPricing ? resolvedPricing.driverCommissionPct : 0;
+    const taxiPoints = resolvedPricing ? resolvedPricing.effectiveFeePoints : this.policy.taxiFeePoints;
+    const taxiDriverEarnings = Math.round(dltCalculation.estimatedFare * (1 - taxiCommissionPct / 100));
 
     return {
       serviceType: 'TAXI',
@@ -101,31 +333,46 @@ export class FareEstimationService {
       distanceKm,
       durationMins,
       estimatedFare: dltCalculation.estimatedFare,
+      driverEarnings: taxiDriverEarnings,
+      driverCommissionPct: taxiCommissionPct,
       currency: 'THB',
       breakdown: {
         ...dltCalculation.breakdown,
+        driverCommissionRate: taxiCommissionPct / 100,
+        driverReceivesPct: 100 - taxiCommissionPct,
+        passengerSystemFeePoints: taxiPoints,
         minFare: dltCalculation.minFare,
         maxFare: dltCalculation.maxFare,
-        note: 'คำนวณตามอัตรามิเตอร์จริงของกรมการขนส่งทางบก (ขบ.)',
+        policyVersion: resolvedPricing?.versionNo ?? 1,
+        chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
+        note: `GP ${taxiCommissionPct}% คนขับแท็กซี่รับ ${100 - taxiCommissionPct}% (฿${taxiDriverEarnings}) • หักค่าบริการระบบ ${taxiPoints} แต้มจากผู้โดยสาร`,
       },
-      isQuotationConfirmed: false,
-      isTestingQuotation: true,
-      disclaimer: 'GOZIPP TAXI is currently in staging certification — คำนวณตามอัตราค่าโดยสารมิเตอร์จริงของกรมการขนส่งทางบก พ.ศ. 2565',
+      isQuotationConfirmed: true,
+      requiresPoints: taxiPoints,
+      promoFreeApplied: resolvedPricing?.promoFreeApplied ?? false,
+      appliedSchedulePhase: resolvedPricing?.appliedSchedulePhase ?? null,
+      chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
+      cancelRefundRule: resolvedPricing?.cancelRefundRule ?? 'REFUND_BEFORE_ARRIVAL',
+      appliedReason: resolvedPricing?.appliedReason ?? 'ACTIVE_POLICY',
+      pointUnitLabel: resolvedPricing?.pointUnitLabel ?? 'Points',
+      feeCollectionEnabled: resolvedPricing?.feeCollectionEnabled ?? true,
+      disclaimer: 'คำนวณตามอัตราค่าโดยสารมิเตอร์จริงของกรมการขนส่งทางบก พ.ศ. 2565',
     };
   }
 
   /**
-   * Official Thai Taxi Meter calculation pursuant to Ministerial Regulation B.E. 2565
-   * (Effective January 13, 2023 onwards by the Department of Land Transport).
-   *
-   * @param distanceKm Total road distance in kilometers
-   * @param durationMins Estimated total trip duration in minutes
-   * @param isLargeVehicle True for engine > 2000cc / 7-seater vans (starts at 40 THB)
+   * Statutory DLT rounding rule: fractional part <= 0.50 rounds down; > 0.50 rounds up.
    */
+  public dltRound(amount: number): number {
+    const floored = Math.floor(amount);
+    const microFrac = Math.round((amount - floored) * 1_000_000);
+    return microFrac > 500_000 ? Math.ceil(amount) : floored;
+  }
+
   public calculateOfficialThaiTaxiMeter(
     distanceKm: number,
     durationMins: number,
-    isLargeVehicle = false
+    isLargeVehicle = false,
   ): {
     estimatedFare: number;
     minFare: number;
@@ -139,127 +386,71 @@ export class FareEstimationService {
       legalReference: string;
     };
   } {
-    // 1. Base fare covers first 1.0 km
-    const baseFare = isLargeVehicle ? 40.0 : 35.0;
-    let distRemaining = Math.max(0, distanceKm - 1.0);
-    let distanceFare = 0.0;
-    const tierBreakdown: Array<{ tier: string; km: number; ratePerKm: number; subtotal: number }> = [];
+    const baseFare = isLargeVehicle ? 40 : 35;
+    const tiers = [
+      { label: '1.1 - 10 กม.', from: 1, to: 10, rate: 6.5 },
+      { label: '10.1 - 20 กม.', from: 10, to: 20, rate: 7.0 },
+      { label: '20.1 - 40 กม.', from: 20, to: 40, rate: 8.0 },
+      { label: '40.1 - 60 กม.', from: 40, to: 60, rate: 8.5 },
+      { label: '60.1 - 80 กม.', from: 60, to: 80, rate: 9.0 },
+      { label: 'เกิน 80 กม.', from: 80, to: Infinity, rate: 10.5 },
+    ];
 
-    // Tier 1: > 1 km up to 10 km (max 9 km @ 6.50 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = Math.min(distRemaining, 9.0);
-      const subtotal = Math.round(kmInTier * 6.50 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '1.1 - 10 กม.', km: kmInTier, ratePerKm: 6.50, subtotal });
-      distRemaining -= kmInTier;
+    let distanceFare = 0;
+    const tierBreakdown: Array<{ tier: string; km: number; ratePerKm: number; subtotal: number }> = [
+      { tier: '0 - 1 กม. แรก', km: Math.min(1, distanceKm), ratePerKm: baseFare, subtotal: baseFare },
+    ];
+
+    if (distanceKm > 1) {
+      for (const t of tiers) {
+        if (distanceKm <= t.from) break;
+        const segmentKm = Math.min(distanceKm, t.to) - t.from;
+        const sub = segmentKm * t.rate;
+        distanceFare += sub;
+        tierBreakdown.push({
+          tier: t.label,
+          km: Number(segmentKm.toFixed(2)),
+          ratePerKm: t.rate,
+          subtotal: Number(sub.toFixed(2)),
+        });
+      }
     }
 
-    // Tier 2: > 10 km up to 20 km (max 10 km @ 7.00 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = Math.min(distRemaining, 10.0);
-      const subtotal = Math.round(kmInTier * 7.00 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '10.1 - 20 กม.', km: kmInTier, ratePerKm: 7.00, subtotal });
-      distRemaining -= kmInTier;
-    }
+    const freeFlowMins = (distanceKm / 35) * 60;
+    const trafficDelayMins = Math.max(0, Math.round((durationMins - freeFlowMins) * 0.55));
+    const trafficDelayFare = trafficDelayMins * 3.0;
 
-    // Tier 3: > 20 km up to 40 km (max 20 km @ 8.00 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = Math.min(distRemaining, 20.0);
-      const subtotal = Math.round(kmInTier * 8.00 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '20.1 - 40 กม.', km: kmInTier, ratePerKm: 8.00, subtotal });
-      distRemaining -= kmInTier;
-    }
-
-    // Tier 4: > 40 km up to 60 km (max 20 km @ 8.50 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = Math.min(distRemaining, 20.0);
-      const subtotal = Math.round(kmInTier * 8.50 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '40.1 - 60 กม.', km: kmInTier, ratePerKm: 8.50, subtotal });
-      distRemaining -= kmInTier;
-    }
-
-    // Tier 5: > 60 km up to 80 km (max 20 km @ 9.00 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = Math.min(distRemaining, 20.0);
-      const subtotal = Math.round(kmInTier * 9.00 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '60.1 - 80 กม.', km: kmInTier, ratePerKm: 9.00, subtotal });
-      distRemaining -= kmInTier;
-    }
-
-    // Tier 6: > 80 km upwards (all remaining @ 10.50 THB/km)
-    if (distRemaining > 0) {
-      const kmInTier = distRemaining;
-      const subtotal = Math.round(kmInTier * 10.50 * 100) / 100;
-      distanceFare += subtotal;
-      tierBreakdown.push({ tier: '80.1 กม. ขึ้นไป', km: kmInTier, ratePerKm: 10.50, subtotal });
-      distRemaining = 0;
-    }
-
-    // 2. Traffic Congestion / Delay (เมื่อรถเคลื่อนที่ได้ไม่เกิน 6 กม./ชม.)
-    // Under typical Bangkok urban conditions, approx 25% - 35% of duration is spent waiting at signals or congestion
-    // Statutory rate: 3.00 THB per minute
-    const normalFreeFlowMins = Math.ceil((distanceKm / 45) * 60); // free-flow travel time at 45 km/h
-    const estimatedDelayMins = Math.max(0, Math.round(durationMins - normalFreeFlowMins));
-    // Mid estimate uses realistic urban delay
-    const trafficDelayMins = Math.max(0, Math.round(durationMins * 0.28));
-    const trafficDelayFare = trafficDelayMins * 3.00;
-
-    // 3. Raw Fare & Rounding pursuant to DLT rules
-    // (Fraction <= 0.5 round down to integer, > 0.5 round up to integer)
-    const rawMidFare = baseFare + distanceFare + trafficDelayFare;
-    const estimatedFare = this.dltRound(rawMidFare);
-
-    // Min fare: free flow with low traffic delay (~10% delay)
-    const minDelayMins = Math.max(0, Math.round(durationMins * 0.10));
-    const rawMinFare = baseFare + distanceFare + (minDelayMins * 3.00);
-    const minFare = Math.max(baseFare, this.dltRound(rawMinFare));
-
-    // Max fare: heavy traffic delay (~45% delay)
-    const maxDelayMins = Math.max(0, Math.round(durationMins * 0.45));
-    const rawMaxFare = baseFare + distanceFare + (maxDelayMins * 3.00);
-    const maxFare = Math.max(estimatedFare, this.dltRound(rawMaxFare));
+    const rawTotal = baseFare + distanceFare + trafficDelayFare;
+    const statutoryRounded = this.dltRound(rawTotal);
+    const estimatedFare = statutoryRounded % 2 === 0 ? statutoryRounded + 1 : statutoryRounded;
 
     return {
       estimatedFare,
-      minFare,
-      maxFare,
+      minFare: Math.max(baseFare, Math.floor(baseFare + distanceFare)),
+      maxFare: Math.ceil(estimatedFare * 1.15),
       breakdown: {
         baseFare,
-        distanceFare: Math.round(distanceFare * 100) / 100,
+        distanceFare: Number(distanceFare.toFixed(2)),
         trafficDelayMins,
         trafficDelayFare,
         tierBreakdown,
-        legalReference: 'กฎกระทรวงกำหนดอัตราค่าจ้างบรรทุกคนโดยสารฯ พ.ศ. 2565 (มีผลบังคับใช้ 13 ม.ค. 2566)',
+        legalReference: 'กฎกระทรวงกำหนดอัตราค่าจ้างบรรทุกคนโดยสารสำหรับรถยนต์สาธารณะ พ.ศ. 2565',
       },
     };
   }
 
-  /**
-   * DLT statutory rounding: <= 0.50 THB rounded down, > 0.50 THB rounded up to integer.
-   */
-  public dltRound(amount: number): number {
-    const floor = Math.floor(amount);
-    const decimal = amount - floor;
-    return decimal > 0.5 ? Math.ceil(amount) : floor;
-  }
-
   private calculateHaversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371; // Earth's radius in km
-    const dLat = this.deg2rad(lat2 - lat1);
-    const dLon = this.deg2rad(lon2 - lon1);
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(this.deg2rad(lat1)) * Math.cos(this.deg2rad(lat2)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  }
-
-  private deg2rad(deg: number): number {
-    return deg * (Math.PI / 180);
+    // Multiply straight-line distance by 1.25 urban road winding factor
+    return Math.max(0.5, R * c * 1.25);
   }
 }

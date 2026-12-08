@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, FindOptionsWhere, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { appendFileSync, mkdirSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
+import { createHmac } from 'crypto';
 import { AuditLogEntity } from '../entities/audit-log.entity';
 
 /**
@@ -20,7 +21,35 @@ export const AdminAction = {
   ROLE_CHANGED: 'ROLE_CHANGED',
   WALLET_ADJUSTMENT: 'WALLET_ADJUSTMENT',
   PIN_RECOVERY_ISSUED: 'PIN_RECOVERY_ISSUED',
+  PRICING_APPROVED: 'PRICING_APPROVED',
+  SECURITY_ALERT: 'SECURITY_ALERT',
 } as const;
+
+const HIGH_RISK_SIEM_ACTIONS = new Set([
+  'TOKEN_REUSE_DETECTED',
+  'DRIVER_SUSPENDED',
+  'ROLE_CHANGED',
+  'WALLET_ADJUSTMENT',
+  'POINT_ADJUSTMENT',
+  'PIN_RECOVERY_ISSUED',
+  'PRICING_APPROVED',
+  'SECURITY_ALERT',
+]);
+
+const SIEM_SENSITIVE_KEY_RE = /^(password|currentpassword|newpassword|pin|currentpin|newpin|otp|secret|totpsecret|token|accesstoken|refreshtoken|challengetoken|setuptoken|ticket)$/i;
+
+function sanitizeSiemValue(val: any): any {
+  if (val === null || val === undefined) return val;
+  if (Array.isArray(val)) return val.map(sanitizeSiemValue);
+  if (typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = SIEM_SENSITIVE_KEY_RE.test(k) ? '[REDACTED]' : sanitizeSiemValue(v);
+    }
+    return out;
+  }
+  return val;
+}
 
 export type AdminActionType = typeof AdminAction[keyof typeof AdminAction];
 
@@ -55,7 +84,7 @@ export class AuditLogService {
     action: string;
     resourceType?: string;
     resourceId?: string;
-    metadata?: any;
+    metadata?: Record<string, any>;
     ipAddress?: string;
   }, opts: { failClosed?: boolean } = {}) {
     try {
@@ -63,6 +92,9 @@ export class AuditLogService {
       await this.auditRepo.save(entry);
 
       this.logger.log(`Audit Log: ${data.action} - ${data.actorId || 'System'}`);
+      if (HIGH_RISK_SIEM_ACTIONS.has(data.action) || data.metadata?.severity === 'CRITICAL' || data.metadata?.severity === 'HIGH') {
+        void this.dispatchSecurityAlert(data);
+      }
     } catch (err) {
       this.preserveFallback(data, err);
       if (opts.failClosed) {
@@ -100,6 +132,9 @@ export class AuditLogService {
       this.logger.log(
         `Admin Action: ${params.action} by ${params.actorId} (${params.actorRole}) on ${params.resourceType}:${params.resourceId}`,
       );
+      if (HIGH_RISK_SIEM_ACTIONS.has(params.action)) {
+        void this.dispatchSecurityAlert(params);
+      }
     } catch (err) {
       // Never throw from audit logging — it must not break the main operation
       this.preserveFallback(
@@ -131,6 +166,56 @@ export class AuditLogService {
       this.logger.error('Audit fallback file write failed', fileErr);
     }
     this.logger.error('Audit DB write failed — event preserved to logs/audit-fallback.log', err);
+  }
+
+  /**
+   * Non-blocking SIEM / Security Webhook dispatcher for high-severity events.
+   * Signs payloads with HMAC-SHA256 when SECURITY_ALERT_HMAC_SECRET is configured.
+   */
+  async dispatchSecurityAlert(event: {
+    actorId?: string;
+    actorRole?: string;
+    action: string;
+    resourceType?: string;
+    resourceId?: string;
+    metadata?: Record<string, any>;
+    ipAddress?: string | null;
+  }): Promise<boolean> {
+    const webhookUrl = process.env.SECURITY_ALERT_WEBHOOK_URL?.trim();
+    if (!webhookUrl || typeof fetch !== 'function') return false;
+
+    const payload = JSON.stringify({
+      source: 'gozipp-api',
+      timestamp: new Date().toISOString(),
+      action: event.action,
+      actorId: event.actorId || 'system',
+      actorRole: event.actorRole || 'UNKNOWN',
+      resourceType: event.resourceType || null,
+      resourceId: event.resourceId || null,
+      ipAddress: event.ipAddress || null,
+      metadata: sanitizeSiemValue(event.metadata || {}),
+    });
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const hmacSecret = process.env.SECURITY_ALERT_HMAC_SECRET?.trim();
+    if (hmacSecret) {
+      headers['X-Gozipp-Signature'] = `sha256=${createHmac('sha256', hmacSecret).update(payload).digest('hex')}`;
+    }
+
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers,
+        body: payload,
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(3000) : undefined,
+      });
+      return res.ok;
+    } catch (err: any) {
+      this.logger.warn(`SIEM security webhook dispatch failed: ${err?.message || 'unknown error'}`);
+      return false;
+    }
   }
 
   /**

@@ -1,6 +1,6 @@
 import { Controller, Post, Get, Body, Query, UseGuards, Req, Logger, Headers, Param, HttpCode } from '@nestjs/common';
 import { CreditService } from './credit.service';
-import { CreateTopupIntentDto } from './dtos';
+import { CreateTopupIntentDto, ConfirmTopupDto } from './dtos';
 import { AuthGuard } from './common/guards';
 
 @Controller('credit')
@@ -36,7 +36,7 @@ export class CreditController {
 
   @Post('topup/confirm')
   @UseGuards(AuthGuard)
-  async confirmTopup(@Req() req: any, @Body() body: { paymentRef: string }) {
+  async confirmTopup(@Req() req: any, @Body() body: ConfirmTopupDto) {
     return this.creditService.confirmTopup(req.user.sub, body.paymentRef);
   }
 

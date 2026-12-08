@@ -7,6 +7,26 @@ class FakeRedis {
     this.hashes = new Map();
     this.keys = new Map();
     this.sets = new Map();
+    this.lists = new Map();
+  }
+  on() { return this; }
+  disconnect() {}
+  async quit() { return 'OK'; }
+  async publish() { return 1; }
+  async lpush(key, ...vals) {
+    const arr = this.lists.get(key) || [];
+    for (const v of vals) arr.unshift(String(v));
+    this.lists.set(key, arr);
+    return arr.length;
+  }
+  async ltrim(key, start, stop) {
+    const arr = this.lists.get(key) || [];
+    this.lists.set(key, arr.slice(start, stop + 1));
+    return 'OK';
+  }
+  async lrange(key, start, stop) {
+    const arr = this.lists.get(key) || [];
+    return arr.slice(start, stop + 1);
   }
   async hset(key, ...args) {
     let hash = this.hashes.get(key) || {};
@@ -32,6 +52,9 @@ class FakeRedis {
     return 1;
   }
   async set(key, value, ...options) {
+    if (options.includes('NX') && this.keys.has(key)) {
+      return null;
+    }
     this.keys.set(key, String(value));
     return 'OK';
   }

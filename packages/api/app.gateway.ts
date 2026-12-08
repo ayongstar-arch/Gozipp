@@ -13,11 +13,14 @@ import { TripActionDto } from './dtos';
 import { FairQueueService } from './fair-queue.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import { RouteDeviationService } from './route-deviation.service';
+import { normalizeRole } from './common/role-normalize';
+import { corsOriginValidator } from './common/cors.util';
 import Redis from 'ioredis';
 
 @WebSocketGateway({
   cors: {
-    origin: process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:3000', 'http://localhost:5173'],
+    origin: corsOriginValidator,
+    methods: ['GET', 'POST'],
     credentials: true,
   },
 })
@@ -43,7 +46,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   ) { }
 
   async onModuleInit() {
-    await this.subscriber.subscribe('ride:requested', 'ride:scheduled');
+    await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'admin:trip:intervention', 'admin:broadcast');
     this.subscriber.on('message', (channel, data) => {
       if (channel === 'ride:requested') {
         void this.offerTripToNextDriver(data);
@@ -53,6 +56,52 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
           if (payload.preferredDriverId) {
             this.server.to(`user:${payload.preferredDriverId}`).emit('RIDE_SCHEDULED', payload);
           }
+          this.server.to('admin').emit('ADMIN_TRIP_UPDATED', payload);
+        } catch {}
+      } else if (channel === 'admin:trip:intervention') {
+        try {
+          const evt = JSON.parse(data);
+          this.server.to('admin').emit('ADMIN_TRIP_UPDATED', evt);
+          if (evt.tripId) {
+            this.server.to(`trip:${evt.tripId}`).emit('TRIP_STATUS_UPDATE', evt);
+          }
+          if (evt.type === 'TRIP_CANCELLED') {
+            if (evt.passengerId) this.server.to(`user:${evt.passengerId}`).emit('TRIP_CANCELLED', evt);
+            if (evt.driverId) this.server.to(`user:${evt.driverId}`).emit('TRIP_CANCELLED', evt);
+            if (evt.previousDriverId) this.server.to(`user:${evt.previousDriverId}`).emit('TRIP_CANCELLED', evt);
+          } else if (evt.type === 'TRIP_COMPLETED') {
+            if (evt.passengerId) this.server.to(`user:${evt.passengerId}`).emit('TRIP_COMPLETED', evt);
+            if (evt.driverId) this.server.to(`user:${evt.driverId}`).emit('TRIP_COMPLETED', evt);
+          } else if (evt.type === 'TRIP_REASSIGNED') {
+            if (evt.previousDriverId && evt.previousDriverId !== evt.driverId) {
+              this.server.to(`user:${evt.previousDriverId}`).emit('TRIP_CANCELLED', {
+                tripId: evt.tripId,
+                reason: 'ศูนย์ควบคุมโอนย้ายงานให้คนขับคันอื่น',
+              });
+            }
+            if (evt.driverId) {
+              this.server.to(`user:${evt.driverId}`).emit('ADMIN_MANUAL_ASSIGNMENT', evt);
+              this.server.to(`user:${evt.driverId}`).emit('RIDE_OFFER', { trip: evt.trip, autoAssigned: true });
+            }
+            if (evt.passengerId) {
+              this.server.to(`user:${evt.passengerId}`).emit('TRIP_ACCEPT', {
+                tripId: evt.tripId,
+                driver: evt.driver,
+              });
+            }
+          }
+        } catch {}
+      } else if (channel === 'admin:broadcast') {
+        try {
+          const msg = JSON.parse(data);
+          if (msg.targetAudience === 'DRIVERS') {
+            this.server.emit('PLATFORM_ANNOUNCEMENT', msg);
+          } else if (msg.targetAudience === 'PASSENGERS') {
+            this.server.emit('PLATFORM_ANNOUNCEMENT', msg);
+          } else {
+            this.server.emit('PLATFORM_ANNOUNCEMENT', msg);
+          }
+          this.server.to('admin').emit('ADMIN_BROADCAST_SENT', msg);
         } catch {}
       }
     });
@@ -178,11 +227,23 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       if (!token) throw new UnauthorizedException('No token');
 
       const payload = this.jwtService.verify(token);
+      if (payload?.jti) {
+        const revoked = await this.redis.get(`revoked:jti:${payload.jti}`).catch((err) => {
+          if (process.env.NODE_ENV === 'production') throw err;
+          return null;
+        });
+        if (revoked) throw new UnauthorizedException('Token revoked');
+      }
       this.connectedUsers.set(client.id, { userId: payload.sub, role: payload.role });
 
-      // Join personal room
+      // Join personal room + Admin War Room for all admin staff roles
       client.join(`user:${payload.sub}`);
-      if (payload.role === 'ADMIN' || payload.role === 'SUPERADMIN' || payload.role === 'SUPER') {
+      const adminRoles = new Set([
+        'SUPER_ADMIN', 'ADMIN', 'OPERATIONS', 'SECURITY', 'SAFETY',
+        'FINANCE', 'SUPPORT', 'MARKETING', 'REGIONAL_ADMIN', 'WIN_LEADER',
+        'AUDITOR',
+      ]);
+      if (adminRoles.has(normalizeRole(payload.role))) {
         client.join('admin');
       }
       this.logger.log(`[WS] Connected: ${client.id} (${payload.role} ${payload.sub})`);

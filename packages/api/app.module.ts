@@ -52,6 +52,7 @@ import { SosService } from './sos.service';
 import { AuthModule } from './auth/auth.module'; // NEW
 
 import { LoggingInterceptor, ResilienceInterceptor } from './common/interceptors';
+import { CsrfOriginGuard } from './common/csrf-origin.guard';
 import { AiService } from './ai.service';
 import { DatabaseMigrationService } from './database/database-migration.service';
 import { TaxiMatchingService } from './taxi-matching.service';
@@ -62,18 +63,22 @@ import { StationService } from './station.service';
 import { BroadcastService } from './broadcast.service';
 import { SupportGovernanceService } from './support-governance.service';
 import { RouteDeviationService } from './route-deviation.service';
+import { ServicePricingService } from './pricing/service-pricing.service';
+import { ServicePricingController } from './pricing/service-pricing.controller';
 import { ConsentAdminController } from './common/consent.controller';
 import { OtpMetricsController } from './common/otp-metrics';
 import { ScheduledRideWorker } from './scheduled-ride.worker';
 import { RoleNameMigration } from './common/role-normalize';
 import { PushService, PushTokenController } from './common/push.service';
 import { PublicPlatformModule } from './public-platform/public-platform.module';
+import { HospitalWheelchairModule } from './hospital-wheelchair/hospital-wheelchair.module';
 
 @Global()
 @Module({
   imports: [
     AuthModule, // NEW
     PublicPlatformModule, // GOZIPP Public Foundation (additive; isolated from MOTO)
+    HospitalWheelchairModule, // GOZIPP Hospital Wheelchair R1.0 (additive on PublicPlatformModule)
     // 1. Config Module
     ConfigModule.forRoot({
       isGlobal: true,
@@ -141,7 +146,10 @@ import { PublicPlatformModule } from './public-platform/public-platform.module';
       retryAttempts: 3,
       retryDelay: 3000,
       ssl: process.env.DB_SSL === 'true' || process.env.DB_HOST?.includes('supabase.co') || process.env.DB_HOST?.includes('neon.tech') || process.env.DB_HOST?.includes('rds.amazonaws.com')
-        ? { rejectUnauthorized: false }
+        ? {
+            rejectUnauthorized: process.env.DB_SSL_CA ? true : process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true',
+            ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA } : {}),
+          }
         : false,
       extra: { max: parseInt(process.env.DB_POOL_MAX || '15', 10), idleTimeoutMillis: 30000 },
       autoLoadEntities: true,
@@ -178,7 +186,8 @@ import { PublicPlatformModule } from './public-platform/public-platform.module';
     AdminController,
     HealthController,
     CreditController,
-    UploadController // NEW
+    UploadController, // NEW
+    ServicePricingController,
   ],
   providers: [
     PushService,
@@ -207,6 +216,7 @@ import { PublicPlatformModule } from './public-platform/public-platform.module';
     BroadcastService,
     SupportGovernanceService,
     RouteDeviationService,
+    ServicePricingService,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {
@@ -216,8 +226,9 @@ import { PublicPlatformModule } from './public-platform/public-platform.module';
         });
       },
     },
-    // Add Throttler Guard globally
+    // Add Throttler & CSRF Origin Guards globally
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: CsrfOriginGuard },
     { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResilienceInterceptor },
   ],
