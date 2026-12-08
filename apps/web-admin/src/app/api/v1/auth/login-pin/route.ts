@@ -4,6 +4,7 @@ import { normalizeThaiMobileNumber } from '@/lib/sms';
 import { issueTokens } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import { logLegacyAuthHit } from '@/lib/legacyAuthLog';
+import { isKeyLocked, recordFailedAttempt, clearFailedAttempts, checkSlidingLimit } from '@/lib/authRateLimit';
 
 export async function POST(req: NextRequest) {
   logLegacyAuthHit('login-pin', req);
@@ -16,6 +17,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'กรุณากรอกเบอร์โทรศัพท์มือถือไทยให้ถูกต้อง' },
         { status: 400 }
+      );
+    }
+
+    const clientIp = req.headers.get('x-real-ip') || 'unknown';
+    const ipGate = checkSlidingLimit(`legacy:pin:ip:${clientIp}`, 20, 60_000);
+    if (!ipGate.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'คำขอมากเกินไป กรุณารอสักครู่' },
+        { status: 429, headers: { 'Retry-After': String(ipGate.retryAfterSec) } },
+      );
+    }
+    const accountKey = `legacy:pin:${role}:${normalized}`;
+    const lockState = isKeyLocked(`${accountKey}:lock`);
+    if (lockState.locked) {
+      return NextResponse.json(
+        { success: false, error: 'บัญชีถูกล็อกชั่วคราว 15 นาทีเนื่องจากใส่ PIN ผิดเกินกำหนด' },
+        { status: 429, headers: { 'Retry-After': String(lockState.retryAfterSec) } },
       );
     }
 
@@ -65,13 +83,14 @@ export async function POST(req: NextRequest) {
     // Verify PIN hash using bcryptjs
     const isValid = await bcrypt.compare(pin, user.pin_hash);
     if (!isValid) {
+      const lockedNow = recordFailedAttempt(accountKey, 5, 15 * 60_000);
       // Log failed audit event
       try {
         await supabaseAdmin.from('audit_logs').insert({
           user_id: user.id,
           user_type: role,
-          action: 'LOGIN_FAILED_PIN',
-          ip_address: req.headers.get('x-forwarded-for') || null,
+          action: lockedNow ? 'LOGIN_LOCKED_PIN' : 'LOGIN_FAILED_PIN',
+          ip_address: clientIp !== 'unknown' ? clientIp : null,
           metadata: { phone: normalized },
         });
       } catch (auditError) {
@@ -79,10 +98,16 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json(
-        { success: false, error: 'เบอร์โทรศัพท์หรือ PIN ไม่ถูกต้อง' },
-        { status: 401 }
+        {
+          success: false,
+          error: lockedNow
+            ? 'บัญชีถูกล็อกชั่วคราว 15 นาทีเนื่องจากใส่ PIN ผิดเกินกำหนด'
+            : 'เบอร์โทรศัพท์หรือ PIN ไม่ถูกต้อง',
+        },
+        { status: lockedNow ? 429 : 401 }
       );
     }
+    clearFailedAttempts(accountKey);
 
     // Issue tokens
     const tokens = await issueTokens(user.id, role, {

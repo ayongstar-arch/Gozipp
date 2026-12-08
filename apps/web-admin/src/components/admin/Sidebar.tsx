@@ -14,6 +14,9 @@ import {
   ShieldAlert,
   Wallet,
   Shield,
+  LifeBuoy,
+  Megaphone,
+  UserCog,
   PanelLeftClose,
   PanelLeft,
   X,
@@ -41,6 +44,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'warroom', label: 'แผนที่ War Room & H3', permission: 'view_warroom', icon: Radio, badge: 'LIVE' },
       { id: 'zones', label: 'พื้นที่ให้บริการ & โซนนำร่อง', permission: 'view_warroom', icon: MapPinned, badge: 'PILOT' },
       { id: 'queue', label: 'คิววิน & จุดตั้งวิน', permission: 'manage_queue', icon: ListOrdered },
+      { id: 'broadcast', label: 'ส่งประกาศข่าวสารสด', permission: 'manage_broadcast', icon: Megaphone },
     ],
   },
   {
@@ -48,20 +52,22 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'kyc', label: 'อนุมัติคนขับ & รถ DLT', permission: 'manage_kyc', icon: UserCheck, badge: 'PDPA' },
       { id: 'directory', label: 'ทำเนียบผู้ใช้ & รหัสเชิญ', permission: 'manage_directory', icon: Users },
+      { id: 'support', label: 'ศูนย์บริการลูกค้า & ข้อพิพาท', permission: 'manage_support', icon: LifeBuoy },
     ],
   },
   {
     title: 'แท็กซี่ & โครงสร้างราคา (TAXI & DLT)',
     items: [
       { id: 'taxi', label: 'ควบคุม GOZIPP TAXI', permission: 'manage_taxi', icon: Car, badge: 'NEW' },
-      { id: 'pricing', label: 'มิเตอร์ DLT & นโยบายราคา', permission: 'manage_pricing', icon: Scale },
+      { id: 'pricing', label: 'มิเตอร์ DLT & นโยบาย GP 0%', permission: 'manage_pricing', icon: Scale },
     ],
   },
   {
     title: 'ความปลอดภัย & การเงิน (GOVERNANCE)',
     items: [
       { id: 'safety', label: 'ศูนย์ SOS, Fraud & PIN', permission: 'manage_safety', icon: ShieldAlert },
-      { id: 'finance', label: 'บัญชีแยกประเภท & โปรโมชัน', permission: 'manage_finance', icon: Wallet },
+      { id: 'finance', label: 'บัญชี คืนแต้ม & แคมเปญ', permission: 'manage_finance', icon: Wallet },
+      { id: 'staff', label: 'จัดการทีมงาน Admin & สิทธิ์', permission: 'manage_staff', icon: UserCog },
       { id: 'audit', label: 'บันทึกตรวจสอบ Audit', permission: 'view_audit', icon: Shield },
     ],
   },

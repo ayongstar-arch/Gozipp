@@ -16,6 +16,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { adminFetch, PASSENGER_PUBLIC_URL } from '@/lib/adminApi';
+import { escapeHtml } from '@/lib/sanitizeHtml';
 
 interface FleetDriver {
   id: string;
@@ -130,6 +131,11 @@ export default function LiveWarRoom() {
 
   useEffect(() => {
     fetchWarRoomData();
+    const onRealtime = () => {
+      void fetchWarRoomData();
+    };
+    window.addEventListener('gozipp:admin-realtime', onRealtime);
+    return () => window.removeEventListener('gozipp:admin-realtime', onRealtime);
   }, [fetchWarRoomData]);
 
   useEffect(() => {
@@ -217,9 +223,9 @@ export default function LiveWarRoom() {
         });
         poly.bindPopup(
           `<div style="font-family:sans-serif;font-size:12px;color:#0f172a">
-            <strong>${cell.cellId}</strong><br/>
-            <span>${cell.label}</span><br/>
-            <span>คะแนนความต้องการ: <b>${cell.demandScore}/100</b> (${cell.demandLevel})</span>
+            <strong>${escapeHtml(cell.cellId)}</strong><br/>
+            <span>${escapeHtml(cell.label)}</span><br/>
+            <span>คะแนนความต้องการ: <b>${escapeHtml(cell.demandScore)}/100</b> (${escapeHtml(cell.demandLevel)})</span>
           </div>`,
         );
         poly.addTo(layersRef.current.heatmap);
@@ -237,7 +243,7 @@ export default function LiveWarRoom() {
           fillColor: '#0ea5e9',
           fillOpacity: 0.08,
         })
-          .bindPopup(`<b>📍 ${st.name}</b><br/>พื้นที่: ${st.area || '-'}<br/>รัศมี Geofence: ${st.radius_m} ม.`)
+          .bindPopup(`<b>📍 ${escapeHtml(st.name)}</b><br/>พื้นที่: ${escapeHtml(st.area || '-')}<br/>รัศมี Geofence: ${escapeHtml(st.radius_m)} ม.`)
           .addTo(layersRef.current.stations);
       });
     }
@@ -256,9 +262,9 @@ export default function LiveWarRoom() {
               weight: 3,
             })
               .bindPopup(
-                `<b>${trip.serviceType === 'TAXI' ? '🚕 ทริปแท็กซี่' : '🛵 ทริปวิน'} (${trip.status})</b><br/>
-                 รับ: ${trip.pickupAddress || '-'}<br/>
-                 ส่ง: ${trip.destinationMode === 'OPEN_METER' ? 'มิเตอร์เปิด (บอกปลายทางคนขับ)' : trip.destAddress || '-'}`,
+                `<b>${trip.serviceType === 'TAXI' ? '🚕 ทริปแท็กซี่' : '🛵 ทริปวิน'} (${escapeHtml(trip.status)})</b><br/>
+                 รับ: ${escapeHtml(trip.pickupAddress || '-')}<br/>
+                 ส่ง: ${trip.destinationMode === 'OPEN_METER' ? 'มิเตอร์เปิด (บอกปลายทางคนขับ)' : escapeHtml(trip.destAddress || '-')}`,
               )
               .addTo(layersRef.current.trips);
 
@@ -309,9 +315,9 @@ export default function LiveWarRoom() {
           L.marker([d.lat, d.lng], { icon })
             .bindPopup(
               `<div style="font-family:sans-serif;font-size:12px;color:#0f172a;min-width:170px">
-                <strong>${emoji} ${d.name}</strong> (${d.plate || '-'})<br/>
-                <span>บริการ: <b>${d.serviceTypes?.join(' / ') || d.primaryService}</b></span><br/>
-                <span>สถานะ: <b>${d.currentStatus}</b> • ⭐ ${d.rating.toFixed(1)}</span><br/>
+                <strong>${emoji} ${escapeHtml(d.name)}</strong> (${escapeHtml(d.plate || '-')})<br/>
+                <span>บริการ: <b>${escapeHtml(d.serviceTypes?.join(' / ') || d.primaryService)}</b></span><br/>
+                <span>สถานะ: <b>${escapeHtml(d.currentStatus)}</b> • ⭐ ${Number(d.rating || 0).toFixed(1)}</span><br/>
                 <span>GPS: ${d.hasLiveGps ? '🟢 สด (Live Redis)' : '⚪ พิกัดประจำวิน'}</span>
               </div>`,
             )
@@ -338,8 +344,22 @@ export default function LiveWarRoom() {
   const handleCompleteTrip = async (tripId: string) => {
     if (!window.confirm('ยืนยันบังคับจบงานทริปนี้จากศูนย์ควบคุม?')) return;
     try {
-      await adminFetch(`/api/v1/admin/trips/${tripId}/complete`, { method: 'POST' });
-      notify(`บังคับจบงานทริป #${tripId.slice(0, 8)} สำเร็จ`);
+      const res = await adminFetch<{ message?: string }>(`/api/v1/admin/trips/${tripId}/complete`, { method: 'POST' });
+      notify(res?.message || `บังคับจบงานทริป #${tripId.slice(0, 8)} สำเร็จ`);
+      fetchWarRoomData();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const handleManualAssign = async (tripId: string, driverId: string) => {
+    if (!driverId) return;
+    try {
+      const res = await adminFetch<{ message?: string }>(`/api/v1/admin/trips/${tripId}/assign`, {
+        method: 'POST',
+        body: JSON.stringify({ driverId }),
+      });
+      notify(res?.message || `โอนย้าย/จ่ายงานทริป #${tripId.slice(0, 8)} สำเร็จ`);
       fetchWarRoomData();
     } catch (e: any) {
       setError(e.message);
@@ -564,6 +584,34 @@ export default function LiveWarRoom() {
                         <CheckCircle2 className="w-3 h-3" /> จบงาน
                       </button>
                     </div>
+                  </div>
+
+                  {/* Manual Dispatch / Re-Assign Driver Control */}
+                  <div className="pt-2 border-t border-white/5 flex items-center gap-2">
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void handleManualAssign(trip.id, e.target.value);
+                          e.target.value = '';
+                        }
+                      }}
+                      className="flex-1 bg-slate-900 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-slate-200"
+                    >
+                      <option value="">⚡ จ่ายงานตรง / ย้ายคนขับ ({drivers.filter((d) => d.approvalStatus === 'APPROVED' && d.currentStatus !== 'SUSPENDED').length} คันพร้อมรับ)</option>
+                      {drivers
+                        .filter(
+                          (d) =>
+                            d.approvalStatus === 'APPROVED' &&
+                            d.currentStatus !== 'SUSPENDED' &&
+                            (d.serviceTypes?.includes(trip.serviceType) || d.primaryService === trip.serviceType || trip.serviceType === 'MOTO'),
+                        )
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.currentStatus === 'IDLE' ? '🟢' : '🔵'} {d.name} ({d.plate || '-'}) • {d.currentStatus}
+                          </option>
+                        ))}
+                    </select>
                   </div>
                 </div>
               ))

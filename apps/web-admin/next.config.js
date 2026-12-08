@@ -10,6 +10,8 @@ if (!resolvedBackendUrl && process.env.NODE_ENV === 'production') {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  distDir: '.nxt',
+  outputFileTracingRoot: path.join(__dirname, '../../'),
   images: {
     remotePatterns: [
       { protocol: 'http', hostname: 'localhost' },
@@ -48,8 +50,62 @@ const nextConfig = {
           source: '/api/v1/public/:path*',
           destination: `${backendUrl}/api/v1/public/:path*`,
         },
+        {
+          source: '/api/v1/network/:path*',
+          destination: `${backendUrl}/api/v1/network/:path*`,
+        },
+        {
+          source: '/api/v1/hospital-wheelchair/:path*',
+          destination: `${backendUrl}/api/v1/hospital-wheelchair/:path*`,
+        },
+        {
+          source: '/api/v1/auth/:path*',
+          destination: `${backendUrl}/api/v1/auth/:path*`,
+        },
       ],
     };
+  },
+  async headers() {
+    const isProd = process.env.NODE_ENV === 'production';
+    const csp = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+      `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
+      "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.arcgisonline.com https://*.s3.amazonaws.com https://*.s3.ap-southeast-1.amazonaws.com https://*.cloudfront.net https://*.supabase.co https://gozipp.app https://*.gozipp.app https://gozipp.com https://*.gozipp.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "connect-src 'self' https: wss: ws:",
+      "frame-src 'none'",
+    ].join('; ');
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: csp },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(self)' },
+          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+        ],
+      },
+    ];
+  },
+  webpack(config) {
+    config.resolve = config.resolve || {};
+    config.resolve.modules = [
+      path.resolve(__dirname, 'node_modules'),
+      path.resolve(__dirname, '../../node_modules'),
+    ];
+    config.resolve.fallback = {
+      ...(config.resolve.fallback || {}),
+      buffer: false,
+      process: false,
+    };
+    return config;
   },
 };
 

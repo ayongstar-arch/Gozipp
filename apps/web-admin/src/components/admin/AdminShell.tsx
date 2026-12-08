@@ -13,6 +13,9 @@ import QueueStationsManager from './QueueStationsManager';
 import DirectoryInvitesPanel from './DirectoryInvitesPanel';
 import TrustSafetyCenter from './TrustSafetyCenter';
 import FinancePromotionsPanel from './FinancePromotionsPanel';
+import BroadcastCenterPanel from './BroadcastCenterPanel';
+import SupportDisputeCenter from './SupportDisputeCenter';
+import StaffManagementPanel from './StaffManagementPanel';
 import AuditLogViewer from './AuditLogViewer';
 import { useAdminStore } from '@/stores/adminStore';
 
@@ -41,6 +44,12 @@ export default function AdminShell() {
         return <TrustSafetyCenter />;
       case 'finance':
         return <FinancePromotionsPanel />;
+      case 'broadcast':
+        return <BroadcastCenterPanel />;
+      case 'support':
+        return <SupportDisputeCenter />;
+      case 'staff':
+        return <StaffManagementPanel />;
       case 'audit':
         return <AuditLogViewer />;
       default:

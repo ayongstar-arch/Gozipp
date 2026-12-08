@@ -11,6 +11,9 @@ export type AdminSection =
   | 'directory'
   | 'safety'
   | 'finance'
+  | 'support'
+  | 'broadcast'
+  | 'staff'
   | 'audit';
 
 export type AdminRole =
@@ -53,39 +56,42 @@ interface AdminState {
 const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
   SUPER_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
-    'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'view_audit',
+    'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'manage_support',
+    'manage_broadcast', 'manage_staff', 'view_audit',
   ],
   ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
-    'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'view_audit',
+    'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'manage_support',
+    'manage_broadcast', 'view_audit',
   ],
   OPERATIONS: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_queue',
-    'manage_directory', 'manage_safety',
+    'manage_directory', 'manage_safety', 'manage_support', 'manage_broadcast',
   ],
   SECURITY: [
-    'view_dashboard', 'view_warroom', 'manage_safety', 'view_audit',
+    'view_dashboard', 'view_warroom', 'manage_safety', 'manage_staff', 'view_audit',
   ],
   SAFETY: [
-    'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_safety', 'view_audit',
+    'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_safety', 'manage_support', 'view_audit',
   ],
   FINANCE: [
     'view_dashboard', 'manage_pricing', 'manage_finance', 'view_audit',
   ],
   REGIONAL_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_queue', 'manage_directory',
+    'manage_support', 'manage_broadcast',
   ],
   WIN_LEADER: [
     'view_dashboard', 'manage_queue', 'manage_kyc',
   ],
   MARKETING: [
-    'view_dashboard', 'manage_finance', 'manage_directory',
+    'view_dashboard', 'manage_pricing', 'manage_finance', 'manage_directory', 'manage_broadcast',
   ],
   SUPPORT: [
-    'view_dashboard', 'view_warroom', 'manage_directory', 'manage_safety',
+    'view_dashboard', 'view_warroom', 'manage_directory', 'manage_safety', 'manage_support',
   ],
   AUDITOR: [
-    'view_dashboard', 'view_audit', 'manage_finance',
+    'view_dashboard', 'view_audit',
   ],
 };
 

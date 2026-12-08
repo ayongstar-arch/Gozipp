@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminApi';
+import ServicePricingManager from './ServicePricingManager';
 
 interface DltAuditResponse {
   regulation: string;
@@ -44,10 +45,15 @@ export default function DltPricingEngine() {
   const [simLarge, setSimLarge] = useState(false);
   const [simLoading, setSimLoading] = useState(false);
 
-  // MOTO Flat-Fee & Referral Policy
-  const [baseFarePoints, setBaseFarePoints] = useState(2);
+  // Dual-Mobility GP 0% Policy (Both MOTO and TAXI drivers receive 100% fare)
+  const [motoFeePoints, setMotoFeePoints] = useState(2);
+  const [taxiFeePoints, setTaxiFeePoints] = useState(5);
   const [overdraftLimit, setOverdraftLimit] = useState(5);
   const [referralPoints, setReferralPoints] = useState(50);
+  const [motoBase2KmThb, setMotoBase2KmThb] = useState(25);
+  const [motoKm2To5RateThb, setMotoKm2To5RateThb] = useState(5);
+  const [motoOver5KmRateThb, setMotoOver5KmRateThb] = useState(10);
+  const [surgeMultiplier, setSurgeMultiplier] = useState(1.0);
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,11 +75,17 @@ export default function DltPricingEngine() {
   const loadPolicies = useCallback(async () => {
     try {
       const [pricing, referral] = await Promise.all([
-        adminFetch<{ baseFarePoints: number; emergencyOverdraftLimit: number }>('/api/v1/admin/config/pricing'),
+        adminFetch<any>('/api/v1/admin/config/pricing'),
         adminFetch<{ referralPoints: number }>('/api/v1/admin/config/referral'),
       ]);
-      if (pricing?.baseFarePoints !== undefined) setBaseFarePoints(pricing.baseFarePoints);
+      if (pricing?.motoFeePoints !== undefined) setMotoFeePoints(pricing.motoFeePoints);
+      else if (pricing?.baseFarePoints !== undefined) setMotoFeePoints(pricing.baseFarePoints);
+      if (pricing?.taxiFeePoints !== undefined) setTaxiFeePoints(pricing.taxiFeePoints);
       if (pricing?.emergencyOverdraftLimit !== undefined) setOverdraftLimit(pricing.emergencyOverdraftLimit);
+      if (pricing?.motoBase2KmThb !== undefined) setMotoBase2KmThb(pricing.motoBase2KmThb);
+      if (pricing?.motoKm2To5RateThb !== undefined) setMotoKm2To5RateThb(pricing.motoKm2To5RateThb);
+      if (pricing?.motoOver5KmRateThb !== undefined) setMotoOver5KmRateThb(pricing.motoOver5KmRateThb);
+      if (pricing?.surgeMultiplier !== undefined) setSurgeMultiplier(pricing.surgeMultiplier);
       if (referral?.referralPoints !== undefined) setReferralPoints(referral.referralPoints);
     } catch {}
   }, []);
@@ -90,14 +102,20 @@ export default function DltPricingEngine() {
       await Promise.all([
         adminFetch('/api/v1/admin/config/pricing', {
           method: 'POST',
-          body: JSON.stringify({ baseFarePoints, emergencyOverdraftLimit: overdraftLimit }),
+          body: JSON.stringify({
+            emergencyOverdraftLimit: overdraftLimit,
+            motoBase2KmThb,
+            motoKm2To5RateThb,
+            motoOver5KmRateThb,
+            surgeMultiplier,
+          }),
         }),
         adminFetch('/api/v1/admin/config/referral', {
           method: 'POST',
           body: JSON.stringify({ points: referralPoints }),
         }),
       ]);
-      setToast('บันทึกนโยบายค่าบริการวิน (GP 0%) และแต้มแนะนำเพื่อนลงฐานข้อมูลสำเร็จ');
+      setToast('บันทึกนโยบาย GP 0% (วิน + แท็กซี่รับเต็ม 100%) และเรทราคาลงฐานข้อมูลสำเร็จ');
       setTimeout(() => setToast(null), 4000);
     } catch (e: any) {
       setError(e?.message || 'บันทึกนโยบายไม่สำเร็จ');
@@ -108,6 +126,8 @@ export default function DltPricingEngine() {
 
   return (
     <div className="p-6 space-y-6">
+      <ServicePricingManager />
+
       {error && (
         <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-2">
           <AlertCircle className="w-4 h-4" />
@@ -270,35 +290,44 @@ export default function DltPricingEngine() {
         </div>
       </div>
 
-      {/* SECTION 2: MOTO 0% GP Flat-Fee & Referral Points Policy */}
+      {/* SECTION 2: Dual-Mobility GP 0% Policy (MOTO + TAXI 100% Driver Fare) & DLT Moto Rates */}
       <div className="admin-glass rounded-3xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-black text-white flex items-center gap-2">
               <SlidersHorizontal className="w-5 h-5 text-emerald-400" />
-              นโยบายค่าบริการวินมอเตอร์ไซค์ (0% GP) และแต้มแนะนำเพื่อน
+              นโยบาย GP 0% (วินมอเตอร์ไซค์ & แท็กซี่รับเต็ม 100%) และค่าธรรมเนียมแต้มระบบ
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              คนขับรับค่าโดยสาร 100% เต็ม ไม่มีหักเปอร์เซ็นต์ GP — ระบบหักเฉพาะค่าบำรุงเหมาจ่ายต่อเที่ยว
+              คนขับทั้งวินมอเตอร์ไซค์และรถแท็กซี่รับค่าโดยสารจากผู้โดยสารเต็ม 100% — ระบบหักเฉพาะแต้มค่าธรรมเนียมจากกระเป๋าผู้โดยสารตามที่ตั้งค่าด้านล่าง
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-bold text-emerald-400">
-            <ShieldCheck className="w-3.5 h-3.5" /> 0% Driver Commission Guarantee
+            <ShieldCheck className="w-3.5 h-3.5" /> GP 0% ทั้ง MOTO & TAXI (100% Driver Fare)
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl bg-slate-950/70 border border-white/5 space-y-2">
-            <label className="text-xs font-bold text-slate-300 block">ค่าบริการระบบต่อเที่ยว (แต้ม/บาท)</label>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="p-4 rounded-2xl bg-slate-950/70 border border-emerald-500/20 space-y-2">
+            <label className="text-xs font-bold text-emerald-300 block">🛵 ค่าบริการระบบ: วินมอเตอร์ไซค์ (Points ปัจจุบัน)</label>
             <input
               type="number"
-              min={0}
-              max={20}
-              value={baseFarePoints}
-              onChange={(e) => setBaseFarePoints(Math.max(0, parseInt(e.target.value, 10) || 0))}
-              className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-emerald-400"
+              readOnly
+              value={motoFeePoints}
+              className="w-full bg-slate-900/60 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-emerald-400 cursor-not-allowed"
             />
-            <p className="text-[11px] text-slate-500">ค่ามาตรฐาน: 2 แต้ม (2 บาท) / เที่ยว</p>
+            <p className="text-[11px] text-slate-500">ปรับแก้ได้ด้านบนผ่าน Pricing R1.0 + Maker–Checker เท่านั้น</p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-950/70 border border-amber-400/20 space-y-2">
+            <label className="text-xs font-bold text-amber-300 block">🚕 ค่าบริการระบบ: รถแท็กซี่ (Points ปัจจุบัน)</label>
+            <input
+              type="number"
+              readOnly
+              value={taxiFeePoints}
+              className="w-full bg-slate-900/60 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-amber-300 cursor-not-allowed"
+            />
+            <p className="text-[11px] text-slate-500">ปรับแก้ได้ด้านบนผ่าน Pricing R1.0 + Maker–Checker เท่านั้น</p>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-950/70 border border-white/5 space-y-2">
@@ -306,7 +335,7 @@ export default function DltPricingEngine() {
             <input
               type="number"
               min={0}
-              max={50}
+              max={500}
               value={overdraftLimit}
               onChange={(e) => setOverdraftLimit(Math.max(0, parseInt(e.target.value, 10) || 0))}
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-amber-400"
@@ -330,13 +359,67 @@ export default function DltPricingEngine() {
           </div>
         </div>
 
+        {/* DLT Motorcycle Statutory Guidance Rates */}
+        <div className="pt-4 border-t border-white/10 space-y-3">
+          <div className="text-xs font-black text-white">
+            เกณฑ์ค่าโดยสารแนะนำสำหรับวินมอเตอร์ไซค์ตามประกาศ ขบ. (ใช้แสดงราคาประเมินให้ผู้โดยสารและคนขับ)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
+              <label className="text-slate-400 font-bold block">2 กม. แรกไม่เกิน (บาท)</label>
+              <input
+                type="number"
+                min={10}
+                max={100}
+                value={motoBase2KmThb}
+                onChange={(e) => setMotoBase2KmThb(parseInt(e.target.value, 10) || 25)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 font-mono font-black text-white"
+              />
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
+              <label className="text-slate-400 font-bold block">กม. ที่ 2.1 – 5.0 (บาท/กม.)</label>
+              <input
+                type="number"
+                min={2}
+                max={50}
+                value={motoKm2To5RateThb}
+                onChange={(e) => setMotoKm2To5RateThb(parseInt(e.target.value, 10) || 5)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 font-mono font-black text-white"
+              />
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
+              <label className="text-slate-400 font-bold block">เกิน 5 กม. ขึ้นไป (บาท/กม.)</label>
+              <input
+                type="number"
+                min={5}
+                max={100}
+                value={motoOver5KmRateThb}
+                onChange={(e) => setMotoOver5KmRateThb(parseInt(e.target.value, 10) || 10)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 font-mono font-black text-white"
+              />
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-white/5 space-y-1">
+              <label className="text-slate-400 font-bold block">ตัวคูณช่วงฝนตก/เร่งด่วน (1.0–1.5x)</label>
+              <input
+                type="number"
+                step="0.05"
+                min={1.0}
+                max={1.5}
+                value={surgeMultiplier}
+                onChange={(e) => setSurgeMultiplier(Math.max(1, Math.min(1.5, parseFloat(e.target.value) || 1)))}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 font-mono font-black text-amber-300"
+              />
+            </div>
+          </div>
+        </div>
+
         <div className="flex justify-end">
           <button
             onClick={handleSavePolicies}
             disabled={savingPolicy}
             className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20"
           >
-            {savingPolicy ? 'กำลังบันทึก...' : 'บันทึกนโยบายราคาและแต้มทั้งหมด'}
+            {savingPolicy ? 'กำลังบันทึก...' : 'บันทึกนโยบาย GP 0% และเรทราคาทั้งหมด'}
           </button>
         </div>
       </div>

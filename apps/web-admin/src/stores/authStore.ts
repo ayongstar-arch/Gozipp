@@ -65,10 +65,8 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'gozipp-auth-storage',
+      // Never persist bearer/refresh tokens or full PII into browser localStorage
       partialize: (state) => ({
-        token: state.token,
-        refreshToken: state.refreshToken,
-        user: state.user,
         authStep: state.authStep === 'APP_SHELL' ? 'APP_SHELL' : 'LOGIN',
       }),
     }

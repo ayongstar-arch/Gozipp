@@ -4,6 +4,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { useAdminAuth } from '../../hooks/useAdminAuth';
 import { APP_LOGO_PATH } from '@/constants';
 import { Eye, EyeOff } from 'lucide-react';
+import LocalQrCode from '@/components/auth/LocalQrCode';
 
 /**
  * Admin login — username/password + TOTP MFA against the real backend.
@@ -137,10 +138,10 @@ const LoginView: React.FC = () => {
                 สแกน QR Code ด้วยแอป Authenticator
               </p>
               <div className="bg-white p-3 rounded-2xl inline-block shadow-lg mx-auto">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(setup.otpauthUrl)}`}
-                  alt="2FA QR Code"
-                  className="w-40 h-40 object-contain mx-auto"
+                <LocalQrCode
+                  value={setup.otpauthUrl}
+                  size={160}
+                  className="w-40 h-40 mx-auto"
                 />
               </div>
             </div>

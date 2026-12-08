@@ -19,17 +19,23 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminApi';
+import { escapeHtml } from '@/lib/sanitizeHtml';
 
 type GeoRolloutMode = 'ALL_THAILAND' | 'RESTRICTED_ZONES';
+type ZoneShapeType = 'CIRCLE' | 'POLYGON';
 
 interface ServiceZone {
   id: string;
   name: string;
   province: string;
   description?: string;
+  shapeType?: ZoneShapeType;
   centerLat: number;
   centerLng: number;
   radiusKm: number;
+  polygonCoords?: Array<[number, number]>;
+  openTime?: string;
+  closeTime?: string;
   isActive: boolean;
   allowMoto: boolean;
   allowTaxi: boolean;
@@ -75,15 +81,19 @@ export default function ServiceZonesManager() {
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Create/Edit Zone Form
+  // Create/Edit Zone Form (supports CIRCLE & POLYGON + Operating Hours)
   const [form, setForm] = useState<{
     id: string;
     name: string;
     province: string;
     description: string;
+    shapeType: ZoneShapeType;
     centerLat: number;
     centerLng: number;
     radiusKm: number;
+    polygonCoords: Array<[number, number]>;
+    openTime: string;
+    closeTime: string;
     isActive: boolean;
     allowMoto: boolean;
     allowTaxi: boolean;
@@ -93,14 +103,21 @@ export default function ServiceZonesManager() {
     name: '',
     province: 'สมุทรปราการ',
     description: '',
+    shapeType: 'CIRCLE',
     centerLat: 13.5991,
     centerLng: 100.6350,
     radiusKm: 15,
+    polygonCoords: [],
+    openTime: '',
+    closeTime: '',
     isActive: true,
     allowMoto: true,
     allowTaxi: true,
     isPilot: true,
   });
+
+  const shapeModeRef = useRef<ZoneShapeType>('CIRCLE');
+  shapeModeRef.current = form.shapeType;
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -160,11 +177,20 @@ export default function ServiceZonesManager() {
       overlayLayerRef.current = L.layerGroup().addTo(map);
       draftLayerRef.current = L.layerGroup().addTo(map);
 
-      // Click anywhere on map to pin center for new zone
+      // Click on map: if POLYGON mode, append vertex; if CIRCLE mode, set center
       map.on('click', (ev: any) => {
         const lat = Number(ev.latlng.lat.toFixed(5));
         const lng = Number(ev.latlng.lng.toFixed(5));
-        setForm((prev) => ({ ...prev, centerLat: lat, centerLng: lng }));
+        if (shapeModeRef.current === 'POLYGON') {
+          setForm((prev) => ({
+            ...prev,
+            centerLat: lat,
+            centerLng: lng,
+            polygonCoords: [...prev.polygonCoords, [lat, lng]],
+          }));
+        } else {
+          setForm((prev) => ({ ...prev, centerLat: lat, centerLng: lng }));
+        }
       });
 
       leafletMapRef.current = map;
@@ -190,23 +216,36 @@ export default function ServiceZonesManager() {
 
     zones.forEach((z) => {
       const color = z.isActive ? '#22c55e' : '#64748b';
-      L.circle([z.centerLat, z.centerLng], {
-        radius: z.radiusKm * 1000,
-        color,
-        weight: z.isActive ? 2.5 : 1.5,
-        dashArray: z.isActive ? undefined : '6,6',
-        fillColor: color,
-        fillOpacity: z.isActive ? 0.16 : 0.05,
-      })
-        .bindPopup(
-          `<div style="font-family:sans-serif;font-size:12px;color:#0f172a">
-            <strong>${z.name}</strong><br/>
-            <span>จ.${z.province} • รัศมี ${z.radiusKm} กม.</span><br/>
+      const popupHtml = `<div style="font-family:sans-serif;font-size:12px;color:#0f172a">
+            <strong>${escapeHtml(z.name)}</strong><br/>
+            <span>จ.${escapeHtml(z.province)} • ${z.shapeType === 'POLYGON' ? `หลายเหลี่ยม (${Number(z.polygonCoords?.length || 0)} จุด)` : `รัศมี ${Number(z.radiusKm || 0)} กม.`}</span><br/>
+            ${z.openTime && z.closeTime ? `<span>เวลาทำการ: ${escapeHtml(z.openTime)}–${escapeHtml(z.closeTime)} น.</span><br/>` : ''}
             <span>สถานะ: <b>${z.isActive ? '🟢 เปิดให้บริการ' : '⚪ ปิดชั่วคราว'}</b></span><br/>
             <span>🛵 วิน: ${z.allowMoto ? 'เปิด' : 'ปิด'} | 🚕 แท็กซี่: ${z.allowTaxi ? 'เปิด' : 'ปิด'}</span>
-          </div>`,
-        )
-        .addTo(layer);
+          </div>`;
+
+      if (z.shapeType === 'POLYGON' && Array.isArray(z.polygonCoords) && z.polygonCoords.length >= 3) {
+        L.polygon(z.polygonCoords, {
+          color,
+          weight: z.isActive ? 2.5 : 1.5,
+          dashArray: z.isActive ? undefined : '6,6',
+          fillColor: color,
+          fillOpacity: z.isActive ? 0.18 : 0.06,
+        })
+          .bindPopup(popupHtml)
+          .addTo(layer);
+      } else {
+        L.circle([z.centerLat, z.centerLng], {
+          radius: z.radiusKm * 1000,
+          color,
+          weight: z.isActive ? 2.5 : 1.5,
+          dashArray: z.isActive ? undefined : '6,6',
+          fillColor: color,
+          fillOpacity: z.isActive ? 0.16 : 0.05,
+        })
+          .bindPopup(popupHtml)
+          .addTo(layer);
+      }
 
       L.circleMarker([z.centerLat, z.centerLng], {
         radius: 5,
@@ -228,22 +267,37 @@ export default function ServiceZonesManager() {
       })
         .bindPopup(
           `<div style="font-family:sans-serif;font-size:12px;color:#0f172a">
-            <strong>🔥 ความต้องการนอกพื้นที่ (${h.count} ครั้ง)</strong><br/>
-            <span>${h.sampleAddress}</span>
+            <strong>🔥 ความต้องการนอกพื้นที่ (${Number(h.count || 0)} ครั้ง)</strong><br/>
+            <span>${escapeHtml(h.sampleAddress)}</span>
           </div>`,
         )
         .addTo(layer);
     });
   }, [zones, hotspots]);
 
-  // Render live draft preview circle when creating/editing
+  // Render live draft preview circle or polygon when creating/editing
   useEffect(() => {
     const L = leafletLibRef.current;
     const draft = draftLayerRef.current;
     if (!L || !draft) return;
 
     draft.clearLayers();
-    if (form.name.trim() || form.id) {
+    if (form.shapeType === 'POLYGON' && form.polygonCoords.length > 0) {
+      form.polygonCoords.forEach((pt) => {
+        L.circleMarker(pt, { radius: 4, color: '#38bdf8', fillColor: '#ffffff', fillOpacity: 1 }).addTo(draft);
+      });
+      if (form.polygonCoords.length >= 3) {
+        L.polygon(form.polygonCoords, {
+          color: '#38bdf8',
+          weight: 2,
+          dashArray: '4,4',
+          fillColor: '#38bdf8',
+          fillOpacity: 0.15,
+        }).addTo(draft);
+      } else if (form.polygonCoords.length === 2) {
+        L.polyline(form.polygonCoords, { color: '#38bdf8', weight: 2, dashArray: '4,4' }).addTo(draft);
+      }
+    } else if (form.name.trim() || form.id) {
       L.circle([form.centerLat, form.centerLng], {
         radius: form.radiusKm * 1000,
         color: '#38bdf8',
@@ -253,7 +307,7 @@ export default function ServiceZonesManager() {
         fillOpacity: 0.1,
       }).addTo(draft);
     }
-  }, [form.centerLat, form.centerLng, form.radiusKm, form.name, form.id]);
+  }, [form.shapeType, form.polygonCoords, form.centerLat, form.centerLng, form.radiusKm, form.name, form.id]);
 
   const focusMap = (lat: number, lng: number, radiusKm: number) => {
     const map = leafletMapRef.current;
@@ -336,9 +390,13 @@ export default function ServiceZonesManager() {
         name: '',
         province: 'สมุทรปราการ',
         description: '',
+        shapeType: 'CIRCLE',
         centerLat: 13.5991,
         centerLng: 100.6350,
         radiusKm: 15,
+        polygonCoords: [],
+        openTime: '',
+        closeTime: '',
         isActive: true,
         allowMoto: true,
         allowTaxi: true,
@@ -553,6 +611,67 @@ export default function ServiceZonesManager() {
             </div>
 
             <div>
+              <label className="text-slate-400 font-bold block mb-1">รูปแบบขอบเขตพื้นที่ (Geo-Fence Shape)</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, shapeType: 'CIRCLE' })}
+                  className={`py-2 px-3 rounded-xl font-bold border ${
+                    form.shapeType === 'CIRCLE'
+                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                      : 'bg-slate-950 border-white/10 text-slate-400'
+                  }`}
+                >
+                  ⭕ รัศมีวงกลม (Circle)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, shapeType: 'POLYGON' })}
+                  className={`py-2 px-3 rounded-xl font-bold border ${
+                    form.shapeType === 'POLYGON'
+                      ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                      : 'bg-slate-950 border-white/10 text-slate-400'
+                  }`}
+                >
+                  📐 หลายเหลี่ยม (คลิกบนแผนที่)
+                </button>
+              </div>
+              {form.shapeType === 'POLYGON' && (
+                <div className="mt-2 p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between text-[11px] text-sky-200">
+                  <span>คลิกจุดมุมบนแผนที่แล้ว {form.polygonCoords.length} จุด (ขั้นต่ำ 3 จุด)</span>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, polygonCoords: [] })}
+                    className="px-2 py-0.5 rounded bg-slate-900 text-red-300 font-bold"
+                  >
+                    ล้างจุด
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-slate-400 font-bold block mb-1">เวลาเปิดโซน (ไม่บังคับ)</label>
+                <input
+                  type="time"
+                  value={form.openTime}
+                  onChange={(e) => setForm({ ...form, openTime: e.target.value })}
+                  className="w-full bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 font-bold block mb-1">เวลาปิดโซน (ไม่บังคับ)</label>
+                <input
+                  type="time"
+                  value={form.closeTime}
+                  onChange={(e) => setForm({ ...form, closeTime: e.target.value })}
+                  className="w-full bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
               <label className="text-slate-400 font-bold block mb-1">คำอธิบายขอบเขตพื้นที่</label>
               <input
                 placeholder="เช่น ปากน้ำ สำโรง บางพลี แพรกษา"
@@ -600,9 +719,13 @@ export default function ServiceZonesManager() {
                     name: '',
                     province: 'สมุทรปราการ',
                     description: '',
+                    shapeType: 'CIRCLE',
                     centerLat: 13.5991,
                     centerLng: 100.635,
                     radiusKm: 15,
+                    polygonCoords: [],
+                    openTime: '',
+                    closeTime: '',
                     isActive: true,
                     allowMoto: true,
                     allowTaxi: true,
@@ -652,7 +775,15 @@ export default function ServiceZonesManager() {
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    จ.{z.province} • รัศมี <strong className="text-white font-mono">{z.radiusKm} กม.</strong>
+                    จ.{z.province} •{' '}
+                    {z.shapeType === 'POLYGON' ? (
+                      <strong className="text-sky-300 font-mono">Polygon ({z.polygonCoords?.length || 0} จุด)</strong>
+                    ) : (
+                      <>
+                        รัศมี <strong className="text-white font-mono">{z.radiusKm} กม.</strong>
+                      </>
+                    )}
+                    {z.openTime && z.closeTime ? ` • 🕒 ${z.openTime}–${z.closeTime}` : ''}
                   </div>
                   {z.description && <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">{z.description}</p>}
                 </button>
@@ -708,9 +839,13 @@ export default function ServiceZonesManager() {
                         name: z.name,
                         province: z.province,
                         description: z.description || '',
+                        shapeType: z.shapeType || 'CIRCLE',
                         centerLat: z.centerLat,
                         centerLng: z.centerLng,
                         radiusKm: z.radiusKm,
+                        polygonCoords: z.polygonCoords || [],
+                        openTime: z.openTime || '',
+                        closeTime: z.closeTime || '',
                         isActive: z.isActive,
                         allowMoto: z.allowMoto,
                         allowTaxi: z.allowTaxi,
@@ -775,9 +910,13 @@ export default function ServiceZonesManager() {
                       name: `โซนขยายใหม่ (${h.sampleAddress.slice(0, 20)})`,
                       province: 'ระบุจังหวัด',
                       description: 'สร้างจากจุดความต้องการนอกพื้นที่',
+                      shapeType: 'CIRCLE',
                       centerLat: h.lat,
                       centerLng: h.lng,
                       radiusKm: 10,
+                      polygonCoords: [],
+                      openTime: '',
+                      closeTime: '',
                       isActive: true,
                       allowMoto: true,
                       allowTaxi: true,

@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
     if (role === 'DRIVER') {
       const { data: existingDriver, error: selectDriverError } = await supabaseAdmin
         .from('drivers')
-        .select('*')
+        .select('id, name, nickname, phone, plate, station_id, approval_status, current_onboarding_step, profile_pic_url, pin_hash')
         .eq('phone', normalized)
         .maybeSingle();
 
@@ -184,15 +184,16 @@ export async function POST(req: NextRequest) {
       hasPin = !!existingDriver.pin_hash;
 
       const tokens = await issueTokens(existingDriver.id, 'DRIVER', {
-        ipAddress: req.headers.get('x-forwarded-for') || undefined,
+        ipAddress: req.headers.get('x-real-ip') || undefined,
       });
 
+      const { pin_hash: _omittedPinHash, ...safeDriver } = existingDriver;
       return NextResponse.json({
         success: true,
         message: 'เข้าสู่ระบบสำเร็จ',
         ...tokens,
         token: tokens.accessToken,
-        user: existingDriver,
+        user: safeDriver,
         isRegistered,
         isApproved,
         onboardingStep,

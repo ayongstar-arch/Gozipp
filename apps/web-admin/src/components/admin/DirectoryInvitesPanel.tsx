@@ -131,6 +131,25 @@ export default function DirectoryInvitesPanel() {
     }
   };
 
+  const handleTogglePassengerBan = async (p: PassengerItem & { accountStatus?: string }) => {
+    const isSuspended = p.accountStatus === 'SUSPENDED' || p.accountStatus === 'BANNED';
+    const nextStatus = isSuspended ? 'ACTIVE' : 'SUSPENDED';
+    const reason = isSuspended
+      ? 'ปลดระงับโดยผู้ดูแลระบบ'
+      : window.prompt(`ระบุเหตุผลในการระงับบัญชีผู้โดยสาร "${p.name}":`, 'พฤติกรรมผิดเงื่อนไขการใช้งาน / ก่อกวนระบบ');
+    if (!reason) return;
+    try {
+      const res = await adminFetch<{ message?: string }>('/api/v1/admin/passengers/status', {
+        method: 'POST',
+        body: JSON.stringify({ passengerId: p.id, status: nextStatus, reason }),
+      });
+      notify(res?.message || `เปลี่ยนสถานะบัญชี ${p.name} เป็น ${nextStatus} สำเร็จ`);
+      loadData();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -319,12 +338,18 @@ export default function DirectoryInvitesPanel() {
                         {p.pointsBalance.toLocaleString()} แต้ม
                       </td>
                       <td className="py-3.5 px-4 font-mono text-slate-300">{p.totalRides} เที่ยว</td>
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-right space-x-1.5">
                         <button
                           onClick={() => handleAdjustPoints(p)}
                           className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[11px] inline-flex items-center gap-1"
                         >
                           <Coins className="w-3.5 h-3.5" /> ปรับแต้ม
+                        </button>
+                        <button
+                          onClick={() => handleTogglePassengerBan(p as any)}
+                          className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 font-bold text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Ban className="w-3 h-3" /> {(p as any).accountStatus === 'SUSPENDED' ? 'ปลดระงับ' : 'ระงับบัญชี'}
                         </button>
                       </td>
                     </tr>
