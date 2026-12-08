@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Facebook, Twitter, Instagram, MapPin, Mail, Phone } from 'lucide-react';
+import { Facebook, Twitter, Instagram, MapPin, Mail } from 'lucide-react';
 
 export default function Footer() {
   return (
@@ -70,11 +70,7 @@ export default function Footer() {
             <ul className="space-y-4">
               <li className="flex items-start gap-3 text-gray-400 font-kanit text-sm">
                 <MapPin className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
-                <span>98/139 ถนนศรีนครินทร์</span>
-              </li>
-              <li className="flex items-center gap-3 text-gray-400 font-kanit text-sm">
-                <Phone className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
-                <span>02-XXX-XXXX</span>
+                <span>98/139 ถนนศรีนครินทร์ ต.บางเมืองใหม่<br />อ.เมืองสมุทรปราการ จ.สมุทรปราการ 10270</span>
               </li>
               <li className="flex items-center gap-3 text-gray-400 font-kanit text-sm">
                 <Mail className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
