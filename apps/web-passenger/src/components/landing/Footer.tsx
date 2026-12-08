@@ -70,7 +70,7 @@ export default function Footer() {
             <ul className="space-y-4">
               <li className="flex items-start gap-3 text-gray-400 font-kanit text-sm">
                 <MapPin className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
-                <span>123 ถนนสุขุมวิท แขวงคลองเตย<br />เขตคลองเตย กรุงเทพฯ 10110</span>
+                <span>98/139 ถนนศรีนครินทร์</span>
               </li>
               <li className="flex items-center gap-3 text-gray-400 font-kanit text-sm">
                 <Phone className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
