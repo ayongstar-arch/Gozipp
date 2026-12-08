@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 /**
  * Catch-all proxy for Gozipp API v1 routes.
- * Proxies requests from same-origin (https://www.gozipp.app/api/v1/*)
+ * Proxies requests from same-origin (https://gozipp.app/api/v1/*)
  * to Railway NestJS backend (https://gozipp-api-staging-production.up.railway.app/api/v1/*).
  *
  * Benefits:

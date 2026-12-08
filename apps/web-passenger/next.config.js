@@ -45,7 +45,7 @@ const nextConfig = {
       "form-action 'self'",
       `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://apis.google.com https://*.firebaseapp.com https://*.gstatic.com https://challenges.cloudflare.com https://cdn.omise.co`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
-      "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.arcgisonline.com https://*.s3.amazonaws.com https://*.s3.ap-southeast-1.amazonaws.com https://*.cloudfront.net https://*.supabase.co https://gozipp.app https://*.gozipp.app https://gozipp.com https://*.gozipp.com",
+      "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.arcgisonline.com https://*.s3.amazonaws.com https://*.s3.ap-southeast-1.amazonaws.com https://*.cloudfront.net https://*.supabase.co https://gozipp.app https://*.gozipp.app",
       "font-src 'self' data: https://fonts.gstatic.com",
       "connect-src 'self' https: wss: ws:",
       "frame-src 'self' https://*.firebaseapp.com https://challenges.cloudflare.com",

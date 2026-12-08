@@ -86,4 +86,4 @@ export async function resolvePresignedDocumentUrl(
 }
 
 export const PASSENGER_PUBLIC_URL =
-  process.env.NEXT_PUBLIC_PASSENGER_URL || 'https://gozipp.com';
+  process.env.NEXT_PUBLIC_PASSENGER_URL || 'https://gozipp.app';

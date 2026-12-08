@@ -51,7 +51,7 @@
        {
          "AllowedHeaders": ["*"],
          "AllowedMethods": ["GET", "PUT", "POST", "HEAD"],
-         "AllowedOrigins": ["https://gozipp.com", "https://driver.gozipp.com", "https://admin.gozipp.com"],
+         "AllowedOrigins": ["https://gozipp.app", "https://driver.gozipp.app", "https://admin.gozipp.app"],
          "ExposeHeaders": ["ETag"]
        }
      ]
@@ -63,10 +63,10 @@
 
 ### 2.2 เชื่อมต่อ Amazon CloudFront (CDN)
 - สร้าง CloudFront Distribution ชี้ Origin ไปที่ `gozipp-media-public`
-- จะได้โดเมน เช่น `https://d123456789.cloudfront.net` นำไปผูกกับ CNAME เช่น `https://cdn.gozipp.com`
+- จะได้โดเมน เช่น `https://d123456789.cloudfront.net` นำไปผูกกับ CNAME เช่น `https://cdn.gozipp.app`
 - นำ URL ดังกล่าวไประบุใน Environment Variable:
   ```env
-  S3_PUBLIC_URL=https://cdn.gozipp.com
+  S3_PUBLIC_URL=https://cdn.gozipp.app
   ```
 
 ### 2.3 สร้าง AWS IAM User & Permissions Policy
@@ -158,7 +158,7 @@ AWS_ACCESS_KEY_ID=AKIA...YOUR_ACCESS_KEY
 AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
 AWS_S3_BUCKET=gozipp-media-public
 AWS_S3_PRIVATE_BUCKET=gozipp-docs-private
-S3_PUBLIC_URL=https://cdn.gozipp.com
+S3_PUBLIC_URL=https://cdn.gozipp.app
 
 # Server & Security
 NODE_ENV=production
@@ -200,16 +200,16 @@ docker compose -f docker-compose.aws.yml logs -f gozipp-api
 
 ### 5.1 ชี้ DNS Records
 ที่ DNS Provider (Route 53 / Cloudflare):
-- `gozipp.com` ➔ ชี้ A Record ไปยัง Elastic IP ของ EC2 (หรือ CNAME ไปที่ ALB)
-- `www.gozipp.com` ➔ ชี้ CNAME ไปที่ `gozipp.com`
-- `driver.gozipp.com` ➔ ชี้ A Record ไปยัง Elastic IP
-- `admin.gozipp.com` ➔ ชี้ A Record ไปยัง Elastic IP
-- `api.gozipp.com` ➔ ชี้ A Record ไปยัง Elastic IP
+- `gozipp.app` ➔ ชี้ A Record ไปยัง Elastic IP ของ EC2 (หรือ CNAME ไปที่ ALB)
+- `www.gozipp.app` ➔ ชี้ CNAME ไปที่ `gozipp.app`
+- `driver.gozipp.app` ➔ ชี้ A Record ไปยัง Elastic IP
+- `admin.gozipp.app` ➔ ชี้ A Record ไปยัง Elastic IP
+- `api.gozipp.app` ➔ ชี้ A Record ไปยัง Elastic IP
 
 ### 5.2 ขอฟรี SSL ด้วย Let's Encrypt Certbot (กรณีรันตรงบน EC2)
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d gozipp.com -d www.gozipp.com -d driver.gozipp.com -d admin.gozipp.com -d api.gozipp.com
+sudo certbot --nginx -d gozipp.app -d www.gozipp.app -d driver.gozipp.app -d admin.gozipp.app -d api.gozipp.app
 ```
 
 *(กรณีใช้ AWS Application Load Balancer สามารถขอฟรี SSL จาก AWS Certificate Manager (ACM) แล้วผูกที่ ALB ได้เลยโดยไม่ต้องลง Certbot ในเครื่อง)*

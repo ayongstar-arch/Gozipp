@@ -5,10 +5,10 @@ const { SmsService, buildOtpMessage } = require('../dist/sms.service.js');
 const { recordOtpEvent } = require('../dist/common/otp-metrics.js');
 
 test('SMS fits one Thai segment and ends with the WebOTP line', () => {
-  process.env.OTP_WEBOTP_DOMAIN = 'gozipp.com';
+  process.env.OTP_WEBOTP_DOMAIN = 'gozipp.app';
   const m = buildOtpMessage('123456');
   assert.ok([...m].length <= 70, `length ${[...m].length}`);
-  assert.match(m.split('\n').at(-1), /^@gozipp\.com #123456$/);
+  assert.match(m.split('\n').at(-1), /^@gozipp\.app #123456$/);
   delete process.env.OTP_WEBOTP_DOMAIN;
 });
 

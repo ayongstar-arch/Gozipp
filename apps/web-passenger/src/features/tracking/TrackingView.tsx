@@ -43,7 +43,7 @@ const TrackingView: React.FC = () => {
     setIsSharing(true);
     let shareUrl = typeof window !== 'undefined'
       ? `${window.location.origin}/track/${currentTripId}`
-      : `https://www.gozipp.app/track/${currentTripId}`;
+      : `https://gozipp.app/track/${currentTripId}`;
 
     try {
       const shareData = await apiFetch<{ token: string; expiresAt: string }>(
@@ -51,7 +51,7 @@ const TrackingView: React.FC = () => {
         { method: 'POST' }
       );
       if (shareData?.token) {
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.gozipp.app';
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://gozipp.app';
         shareUrl = `${origin}/track/${shareData.token}`;
       }
     } catch (e) {

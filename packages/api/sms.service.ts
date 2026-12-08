@@ -5,7 +5,7 @@ import { normalizeThaiMobileNumber } from './common/phone.util';
 
 /**
  * Short OTP SMS that fits one Thai (UCS-2, 70-character) segment.
- * OTP_WEBOTP_DOMAIN (e.g. gozipp.com) adds the WebOTP last line "@domain #code" so
+ * OTP_WEBOTP_DOMAIN (e.g. gozipp.app) adds the WebOTP last line "@domain #code" so
  * Chrome on Android fills the code automatically. OTP_ANDROID_APP_HASH adds the
  * 11-character SMS Retriever hash for the native driver app.
  */

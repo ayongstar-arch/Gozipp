@@ -16,8 +16,6 @@ const nextConfig = {
     remotePatterns: [
       { protocol: 'http', hostname: 'localhost' },
       { protocol: 'https', hostname: 'gozipp.app' },
-      { protocol: 'https', hostname: 'gozipp.com' },
-      { protocol: 'https', hostname: '*.gozipp.com' },
       { protocol: 'https', hostname: '*.s3.amazonaws.com' },
       { protocol: 'https', hostname: '*.s3.ap-southeast-1.amazonaws.com' },
       { protocol: 'https', hostname: '*.cloudfront.net' },
@@ -75,7 +73,7 @@ const nextConfig = {
       "form-action 'self'",
       `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
-      "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.arcgisonline.com https://*.s3.amazonaws.com https://*.s3.ap-southeast-1.amazonaws.com https://*.cloudfront.net https://*.supabase.co https://gozipp.app https://*.gozipp.app https://gozipp.com https://*.gozipp.com",
+      "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.arcgisonline.com https://*.s3.amazonaws.com https://*.s3.ap-southeast-1.amazonaws.com https://*.cloudfront.net https://*.supabase.co https://gozipp.app https://*.gozipp.app",
       "font-src 'self' data: https://fonts.gstatic.com",
       "connect-src 'self' https: wss: ws:",
       "frame-src 'none'",

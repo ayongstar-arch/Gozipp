@@ -18,7 +18,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
   const referralCode = user?.referralCode || 'P-SYSTEM';
   const inviteUrl = typeof window !== 'undefined' 
     ? `${window.location.origin}/passenger?ref=${referralCode}`
-    : `https://www.gozipp.app/passenger?ref=${referralCode}`;
+    : `https://gozipp.app/passenger?ref=${referralCode}`;
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(referralCode);

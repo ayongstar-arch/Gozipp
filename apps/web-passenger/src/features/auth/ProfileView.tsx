@@ -66,7 +66,7 @@ const ProfileView: React.FC = () => {
   const inviteUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/passenger?ref=${referralCode}`
-      : `https://www.gozipp.app/passenger?ref=${referralCode}`;
+      : `https://gozipp.app/passenger?ref=${referralCode}`;
 
   // High-contrast, pure white background QR Code for reliable camera scanning
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(

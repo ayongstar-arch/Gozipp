@@ -7,10 +7,6 @@ const PRODUCTION_ORIGINS = [
   'https://www.gozipp.app',
   'https://driver.gozipp.app',
   'https://admin.gozipp.app',
-  'https://gozipp.com',
-  'https://www.gozipp.com',
-  'https://driver.gozipp.com',
-  'https://admin.gozipp.com',
 ];
 
 const DEV_ORIGINS = [

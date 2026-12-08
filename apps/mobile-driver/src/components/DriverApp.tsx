@@ -1213,7 +1213,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const handleShareQR = async () => {
         const passengerBase = typeof window !== 'undefined' && window.location.hostname.includes('localhost') 
             ? `${window.location.origin}/#passenger` 
-            : 'https://www.gozipp.app/passenger';
+            : 'https://gozipp.app/passenger';
         const url = `${passengerBase}?ref=${driverData?.id || ''}`;
         if (navigator.share) {
             try {
@@ -2663,7 +2663,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
                                     (typeof window !== 'undefined' && window.location.hostname.includes('localhost')
                                         ? window.location.origin + '/#passenger'
-                                        : 'https://www.gozipp.app/passenger') + '?ref=' + (driverData?.id || '')
+                                        : 'https://gozipp.app/passenger') + '?ref=' + (driverData?.id || '')
                                 )}`}
                                 className="w-48 h-48"
                                 alt="Passenger QR"

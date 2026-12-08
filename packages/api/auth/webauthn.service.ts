@@ -33,9 +33,9 @@ export class WebauthnService {
         private auditLog: AuditLogService,
         private riskEngine: RiskEngineService,
     ) {
-        // e.g. 'localhost' or 'gozipp.com'
+        // e.g. 'localhost' or 'gozipp.app'
         this.rpID = this.configService.get('RP_ID') || 'localhost'; 
-        // e.g. 'http://localhost:5173' or 'https://app.gozipp.com'
+        // e.g. 'http://localhost:5173' or 'https://gozipp.app'
         this.origin = this.configService.get('FRONTEND_URL') || `http://${this.rpID}:5173`;
     }
 

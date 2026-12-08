@@ -5,12 +5,12 @@ import { Shield, ExternalLink, Lock } from 'lucide-react';
 import Link from 'next/link';
 
 const STANDALONE_ADMIN_URL =
-  process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.gozipp.com';
+  process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.gozipp.app';
 
 /**
  * Security Hardening:
  * Admin operations have been consolidated into the standalone, MFA-enforced
- * `apps/web-admin` portal (admin.gozipp.com) with zero hardcoded credentials
+ * `apps/web-admin` portal (admin.gozipp.app) with zero hardcoded credentials
  * exposed inside the public passenger application bundle.
  */
 export default function AdminRedirectPage() {

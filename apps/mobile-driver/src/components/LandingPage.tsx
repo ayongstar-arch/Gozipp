@@ -26,7 +26,7 @@ const LandingPage: React.FC = () => {
 
   const openPassenger = () => {
     // Redirect to the passenger app
-    window.location.href = 'https://www.gozipp.app';
+    window.location.href = 'https://gozipp.app';
   };
 
   const openDriver = () => {
