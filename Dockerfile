@@ -12,6 +12,7 @@ RUN npm run build -w @gozipp/api
 
 FROM node:20-alpine
 WORKDIR /app
+RUN apk add --no-cache curl
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/api/package.json ./packages/api/
@@ -22,5 +23,7 @@ USER node
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --retries=3 --start-period=15s \
+  CMD curl -f http://localhost:3000/health || exit 1
 CMD ["npm", "run", "start", "-w", "@gozipp/api"]
 

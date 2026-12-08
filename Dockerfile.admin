@@ -33,7 +33,7 @@ ENV PORT=3000
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/web-admin/package.json ./apps/web-admin/
-COPY --from=builder /app/apps/web-admin/.next ./apps/web-admin/.next
+COPY --from=builder /app/apps/web-admin/.nxt ./apps/web-admin/.nxt
 COPY --from=builder /app/apps/web-admin/public ./apps/web-admin/public
 
 USER node

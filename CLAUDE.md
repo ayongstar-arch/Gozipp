@@ -43,7 +43,8 @@ Delegation protocol: (1) Claude writes a precise spec: files, function names, ac
 - `apps/web-admin/` Next.js: `src/components/admin/*`, own API routes `src/app/api/v1/**` guarded by `src/lib/adminGuard.ts`; JWT via `getJwtSecret()` in `src/lib/auth.ts` (no fallback).
 - Ratings: passenger→driver `POST /passenger/ride/:tripId/rate` (`trips.passenger_rating`); driver→passenger `POST /driver/trips/:tripId/rate` (`trips.driver_rating`, `driver_note`).
 - DB: PostgreSQL (+ Supabase client in web-admin), Redis. Specs: `PRODUCT.md`, `*_FEATURES_SPEC.md` (some sections outdated: MySQL/7 roles).
-- Business rules: GP 0%, passenger pays driver cash/PromptPay; platform only charges system-fee points (reserve → commit/release).
+- Business rules: GP 0%, passenger pays driver cash/PromptPay; platform only charges system-fee points (reserve → commit/release), charged as trips.credits_used, never trips.fare.
+- Driver UI money rule: show the estimated fare on the job offer card only; never show earnings (dashboard, history, end-of-trip). No driver wallet/withdrawal, no unpaid-fare handling.
 - Known open items: two auth stacks (Next routes + Nest) to unify; role aliases SUPER/SUPERADMIN/SUPER_ADMIN.
 
 ## 5. Environment notes

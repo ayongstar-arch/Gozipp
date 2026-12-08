@@ -9,7 +9,7 @@
 |--------|------------|
 | **ชื่อโปรเจกต์** | MyWin App |
 | **ประเภท** | แอปเรียกรถวินมอเตอร์ไซค์ |
-| **Tech Stack** | NestJS (Backend) + React (Frontend) + TypeORM + MySQL + Redis + Socket.IO |
+| **Tech Stack** | NestJS (Backend) + Next.js / React (Frontend) + TypeORM + PostgreSQL + PostGIS + Redis + Socket.IO |
 | **Node.js** | v20+ (Required) |
 | **ภาษา** | TypeScript |
 
@@ -482,9 +482,9 @@ type AppTab = 'HOME' | 'HISTORY' | 'ACTIVITY' | 'WALLET' | 'PROFILE';
 ## ⚙️ 16. Environment Variables ที่เกี่ยวข้อง
 
 ```env
-# Database
-DB_HOST=your-mysql-host
-DB_PORT=3306
+# Database (PostgreSQL + PostGIS)
+DB_HOST=your-postgres-host
+DB_PORT=5432
 DB_USER=your_db_user
 DB_PASSWORD=your_db_password
 DB_NAME=mywin_db

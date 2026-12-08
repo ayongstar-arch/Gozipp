@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "turbo run dev",
-    "build": "turbo run build",
+    "build": "npm run build -w @gozipp/passenger && npm run build -w @gozipp/admin && npm run build -w @gozipp/api",
     "lint": "turbo run lint",
     "docker:build": "docker build -t gozipp-app .",
     "docker:prod": "docker-compose -f docker-compose.prod.yml up -d",
