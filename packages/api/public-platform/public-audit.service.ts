@@ -29,6 +29,8 @@ export class PublicAuditService {
       await this.repo.insert({
         actor_type: actorType,
         actor_id: actorId,
+        organization_id: metadata?.organizationId || null,
+        actor_role: metadata?.actorRole || actorType,
         action,
         entity_type: entityType,
         entity_id: entityId,

@@ -13,6 +13,13 @@ export class PublicAuditLogEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   actor_id: string | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  organization_id: string | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  actor_role: string | null;
+
   @Column({ type: 'varchar', length: 100 })
   action: string;
 
