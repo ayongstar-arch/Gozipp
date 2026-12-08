@@ -20,6 +20,7 @@
     "migration:pricing:run": "tsc -p tsconfig.json && npx typeorm migration:run -d dist/database/pricing-migration.datasource.js",
     "migration:pricing:revert": "tsc -p tsconfig.json && npx typeorm migration:revert -d dist/database/pricing-migration.datasource.js",
     "migration:pricing:show": "tsc -p tsconfig.json && npx typeorm migration:show -d dist/database/pricing-migration.datasource.js",
+    "migration:pricing:run:dist": "typeorm migration:run -d dist/database/pricing-migration.datasource.js",
     "migration:hospital:run": "tsc -p tsconfig.json && npx typeorm migration:run -d dist/database/hospital-migration.datasource.js",
     "migration:hospital:revert": "tsc -p tsconfig.json && npx typeorm migration:revert -d dist/database/hospital-migration.datasource.js",
     "migration:hospital:show": "tsc -p tsconfig.json && npx typeorm migration:show -d dist/database/hospital-migration.datasource.js",
