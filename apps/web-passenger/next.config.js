@@ -50,7 +50,11 @@ const nextConfig = {
       "connect-src 'self' https: wss: ws:",
       "frame-src 'self' https://*.firebaseapp.com https://challenges.cloudflare.com",
     ].join('; ');
+    // App screens, private tracking links and the admin console must never be indexed.
+    const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+    const appRoutes = ['/admin', '/passenger', '/track', '/network', '/provider', '/hospital-wheelchair', '/hospital-staff', '/api'];
     return [
+      ...appRoutes.map((route) => ({ source: `${route}/:path*`, headers: noindex })),
       {
         source: '/:path*',
         headers: [

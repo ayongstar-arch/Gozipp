@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function DownloadCtaSection() {
   const { newPassengerBadge } = useActivePromotion();
@@ -22,14 +23,14 @@ export default function DownloadCtaSection() {
 
           {/* Left Character */}
           <div className="absolute left-0 bottom-0 w-1/3 max-w-[250px] hidden md:block">
-            <img src="/images/passenger-3d.png" alt="Passenger Placeholder" className="w-full h-auto drop-shadow-2xl" />
+            <img loading="lazy" decoding="async" src="/images/passenger-3d.webp" alt="Passenger Placeholder" className="w-full h-auto drop-shadow-2xl" />
           </div>
 
           {/* Center Content */}
           <div className="relative z-10 max-w-xl mx-auto flex flex-col items-center">
             {/* World-Class Brand Seal */}
             <div className="mb-6 inline-flex items-center justify-center bg-[#04070B] px-6 py-2.5 rounded-2xl shadow-2xl border border-black/20 hover:scale-105 transition-transform">
-              <img 
+              <img loading="lazy" decoding="async" 
                 src="/brand/logo-gozipp-horizontal-transparent.png" 
                 alt="GOZIPP" 
                 className="h-10 md:h-12 w-auto object-contain drop-shadow-[0_0_20px_rgba(163,255,63,0.5)]" 
@@ -55,7 +56,7 @@ export default function DownloadCtaSection() {
               </Link>
               
               <Link
-                href="https://gozipp-mobile-driver.vercel.app"
+                href={DRIVER_APP_URL}
                 className="group px-6 py-3 bg-white/20 border border-white/40 hover:bg-white/30 text-[#04070B] rounded-xl font-bold font-kanit flex flex-col items-center justify-center gap-0.5 transition-all flex-1 backdrop-blur-sm shadow-xl"
               >
                 <div className="flex items-center gap-2">
@@ -71,7 +72,7 @@ export default function DownloadCtaSection() {
 
           {/* Right Character */}
           <div className="absolute right-0 bottom-0 w-1/3 max-w-[250px] hidden md:block">
-            <img src="/images/driver-3d.png" alt="Driver Placeholder" className="w-full h-auto drop-shadow-2xl -scale-x-100" />
+            <img loading="lazy" decoding="async" src="/images/driver-3d.webp" alt="Driver Placeholder" className="w-full h-auto drop-shadow-2xl -scale-x-100" />
           </div>
         </motion.div>
       </div>

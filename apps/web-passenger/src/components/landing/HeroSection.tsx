@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle2, ChevronRight, Gift, Percent } from 'lucide-react';
 import Link from 'next/link';
 import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function HeroSection() {
   const { newPassengerBadge } = useActivePromotion();
@@ -110,7 +111,7 @@ export default function HeroSection() {
                 <span className="text-xs text-[#04070B]/70 relative z-10 font-medium">{newPassengerBadge}</span>
               </Link>
               <Link
-                href="https://gozipp-mobile-driver.vercel.app"
+                href={DRIVER_APP_URL}
                 className="group px-6 py-3 bg-[#0B1120] border border-gray-500 hover:border-[#A3FF3F]/50 text-white rounded-xl font-bold font-kanit flex flex-col items-center justify-center gap-0.5 transition-all hover:bg-gray-900"
               >
                 <div className="flex items-center gap-2">
@@ -133,21 +134,21 @@ export default function HeroSection() {
             className="relative h-[650px] hidden lg:block rounded-[40px] overflow-hidden shadow-2xl border border-gray-800"
           >
             {/* Background Map outside the phone */}
-            <img src="/images/iso-map.png" alt="Map background" className="absolute inset-0 w-full h-full object-cover opacity-60" />
+            <img src="/images/iso-map.webp" alt="Map background" className="absolute inset-0 w-full h-full object-cover opacity-60" />
             
             {/* 3D Drivers on Map */}
             <motion.div animate={{ y: [-3, 3, -3] }} transition={{ repeat: Infinity, duration: 4 }} className="absolute top-[15%] left-[10%] w-16 h-16">
-              <img src="/images/driver-3d.png" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]" />
+              <img src="/images/driver-3d.webp" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]" />
               <div className="absolute -top-4 -right-8 bg-white text-[#04070B] text-[10px] font-bold px-2 py-1 rounded-t-lg rounded-br-lg shadow-lg">2 นาที</div>
             </motion.div>
             
             <motion.div animate={{ y: [-4, 4, -4] }} transition={{ repeat: Infinity, duration: 5, delay: 1 }} className="absolute top-[40%] right-[30%] w-20 h-20 z-10">
-              <img src="/images/driver-3d.png" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]" />
+              <img src="/images/driver-3d.webp" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]" />
               <div className="absolute -top-4 -left-8 bg-white text-[#04070B] text-[10px] font-bold px-2 py-1 rounded-t-lg rounded-bl-lg shadow-lg">3 นาที</div>
             </motion.div>
             
             <motion.div animate={{ y: [-2, 2, -2] }} transition={{ repeat: Infinity, duration: 3.5, delay: 0.5 }} className="absolute bottom-[20%] left-[25%] w-24 h-24 z-10">
-              <img src="/images/driver-3d.png" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_15px_15px_rgba(0,0,0,0.5)]" />
+              <img src="/images/driver-3d.webp" alt="Driver" className="w-full h-full object-contain drop-shadow-[0_15px_15px_rgba(0,0,0,0.5)]" />
               <div className="absolute -top-5 -right-6 bg-[#A3FF3F] text-[#04070B] text-[12px] font-bold px-3 py-1.5 rounded-t-xl rounded-br-xl shadow-lg border border-white">1 นาที</div>
             </motion.div>
 

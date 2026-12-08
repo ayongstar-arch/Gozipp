@@ -8,13 +8,13 @@ import { useActivePromotion } from '@/hooks/useActivePromotion';
 export default function HowItWorksSection() {
   const { newPassengerPoints } = useActivePromotion();
   const passengerSteps = [
-    { type: 'image', src: '/images/step-p1.png', title: 'สมัครและรับแต้มฟรี', desc: `รับฟรี ${newPassengerPoints || 50} แต้มสำหรับผู้ใช้ใหม่` },
-    { type: 'image', src: '/images/step-p2.png', title: 'ค้นหา / เรียกวิน', desc: 'เลือกระบุจุดรับส่งที่ต้องการ' },
-    { type: 'image', src: '/images/step-p3.png', title: 'พบคนขับและเดินทาง', desc: 'ติดตามและเดินทางอย่างปลอดภัย' },
+    { type: 'image', src: '/images/step-p1.webp', title: 'สมัครและรับแต้มฟรี', desc: `รับฟรี ${newPassengerPoints || 50} แต้มสำหรับผู้ใช้ใหม่` },
+    { type: 'image', src: '/images/step-p2.webp', title: 'ค้นหา / เรียกวิน', desc: 'เลือกระบุจุดรับส่งที่ต้องการ' },
+    { type: 'image', src: '/images/step-p3.webp', title: 'พบคนขับและเดินทาง', desc: 'ติดตามและเดินทางอย่างปลอดภัย' },
   ];
 
   const driverSteps = [
-    { type: 'image', src: '/images/step-d1.png', title: 'สมัครและยืนยันตัวตน', desc: 'ลงทะเบียนง่ายๆ พร้อมขับ' },
+    { type: 'image', src: '/images/step-d1.webp', title: 'สมัครและยืนยันตัวตน', desc: 'ลงทะเบียนง่ายๆ พร้อมขับ' },
     { type: 'icon', icon: ListOrdered, title: 'เข้าคิววินในพื้นที่', desc: 'ระบบคิวโปร่งใสยุติธรรม' },
     { type: 'icon', icon: Bike, title: 'รับงานและให้บริการ', desc: 'รับรายได้เต็มไม่หัก GP' },
   ];
@@ -35,7 +35,7 @@ export default function HowItWorksSection() {
   const renderIcon = (step: any) => {
     if (step.type === 'image') {
       return (
-        <img 
+        <img loading="lazy" decoding="async" 
           src={step.src} 
           alt={step.title} 
           className="w-14 h-14 object-contain drop-shadow-[0_0_8px_rgba(163,255,63,0.8)]"

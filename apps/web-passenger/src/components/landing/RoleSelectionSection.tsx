@@ -3,6 +3,7 @@
 import { motion } from 'framer-motion';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
+import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function RoleSelectionSection() {
   return (
@@ -44,7 +45,7 @@ export default function RoleSelectionSection() {
             
             {/* Left side: 3D Image */}
             <div className="w-1/3 flex justify-center relative z-10 shrink-0">
-               <img src="/images/passenger-3d.png" alt="Passenger 3D Placeholder" className="w-full h-auto object-contain drop-shadow-2xl transition-transform group-hover:scale-105" />
+               <img loading="lazy" decoding="async" src="/images/passenger-3d.webp" alt="Passenger 3D Placeholder" className="w-full h-auto object-contain drop-shadow-2xl transition-transform group-hover:scale-105" />
             </div>
 
             {/* Right side: Content */}
@@ -88,7 +89,7 @@ export default function RoleSelectionSection() {
             
             {/* Left side: 3D Image */}
             <div className="w-1/3 flex justify-center relative z-10 shrink-0">
-               <img src="/images/driver-3d.png" alt="Driver 3D Placeholder" className="w-full h-auto object-contain drop-shadow-2xl transition-transform group-hover:scale-105" />
+               <img loading="lazy" decoding="async" src="/images/driver-3d.webp" alt="Driver 3D Placeholder" className="w-full h-auto object-contain drop-shadow-2xl transition-transform group-hover:scale-105" />
             </div>
 
             {/* Right side: Content */}
@@ -113,7 +114,7 @@ export default function RoleSelectionSection() {
               </div>
 
               <div className="flex justify-end">
-                <Link href="https://gozipp-mobile-driver.vercel.app" className="w-12 h-12 bg-[#A3FF3F] rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-[0_0_20px_rgba(163,255,63,0.4)] group-hover:bg-[#B7FF57]">
+                <Link href={DRIVER_APP_URL} className="w-12 h-12 bg-[#A3FF3F] rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-[0_0_20px_rgba(163,255,63,0.4)] group-hover:bg-[#B7FF57]">
                   <ArrowRight className="w-6 h-6 text-[#04070B]" />
                 </Link>
               </div>

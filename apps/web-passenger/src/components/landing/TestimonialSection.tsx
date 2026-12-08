@@ -77,7 +77,7 @@ export default function TestimonialSection() {
                   {/* Big Avatar on Left with Green Circle background */}
                   <div className="relative w-28 h-28 shrink-0 flex items-center justify-center ml-2">
                      <div className="absolute inset-0 bg-[#A3FF3F] rounded-full scale-[0.85] opacity-90 shadow-[0_0_20px_rgba(163,255,63,0.3)]" />
-                     <img 
+                     <img loading="lazy" decoding="async" 
                        src={testimonial.avatar} 
                        alt={testimonial.name} 
                        className="relative z-10 w-full h-full object-contain scale-[1.3] -translate-y-2 drop-shadow-xl" 

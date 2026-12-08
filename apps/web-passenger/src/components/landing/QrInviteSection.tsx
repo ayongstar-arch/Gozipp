@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { QrCode, ScanLine, Share2, Coins, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function QrInviteSection() {
   const { newPassengerPoints } = useActivePromotion();
@@ -75,7 +76,7 @@ export default function QrInviteSection() {
               transition={{ delay: 0.6 }}
               className="mt-10"
             >
-              <Link href="/register?type=driver" className="inline-flex items-center gap-2 text-[#A3FF3F] font-kanit font-bold hover:gap-3 transition-all">
+              <Link href={DRIVER_APP_URL} className="inline-flex items-center gap-2 text-[#A3FF3F] font-kanit font-bold hover:gap-3 transition-all">
                 ดูรายละเอียดเพิ่มเติม <ArrowRight className="w-5 h-5" />
               </Link>
             </motion.div>

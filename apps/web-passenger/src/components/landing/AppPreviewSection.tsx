@@ -66,14 +66,14 @@ export default function AppPreviewSection() {
               className="flex items-center gap-6 pt-4"
             >
               <div className="w-32 h-32 bg-white rounded-2xl p-2 shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.1)] border-2 border-transparent hover:border-[#A3FF3F] transition-colors cursor-pointer">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https%3A%2F%2Fgozipp.app" alt="GOZIPP QR Code" className="w-full h-full object-contain" />
+                <img loading="lazy" decoding="async" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https%3A%2F%2Fgozipp.app" alt="GOZIPP QR Code" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col gap-4">
                 <a href="/" className="hover:scale-105 transition-transform origin-left">
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" className="h-14 object-contain" />
+                  <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" className="h-14 object-contain" />
                 </a>
                 <a href="/" className="hover:scale-105 transition-transform origin-left">
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="Download on the App Store" className="h-14 object-contain" />
+                  <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="Download on the App Store" className="h-14 object-contain" />
                 </a>
               </div>
             </motion.div>

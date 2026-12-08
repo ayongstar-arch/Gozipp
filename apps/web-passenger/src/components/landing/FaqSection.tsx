@@ -1,6 +1,6 @@
 'use client';
 
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Plus, Minus, HelpCircle } from 'lucide-react';
 import { useState } from 'react';
 
@@ -52,6 +52,9 @@ export default function FaqSection() {
               }`}
             >
               <button
+                type="button"
+                aria-expanded={openIdx === idx}
+                aria-controls={`faq-answer-${idx}`}
                 onClick={() => setOpenIdx(openIdx === idx ? null : idx)}
                 className="w-full px-6 py-5 flex items-center justify-between text-left"
               >
@@ -63,20 +66,13 @@ export default function FaqSection() {
                 </span>
               </button>
               
-              <AnimatePresence>
-                {openIdx === idx && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.3 }}
-                  >
-                    <div className="px-6 pb-6 text-gray-400 font-kanit leading-relaxed border-t border-gray-800/50 pt-4">
-                      {faq.a}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {/* Every answer stays in the server HTML (search engines and AI crawlers read it);
+                  closed answers are only hidden with CSS. */}
+              <div id={`faq-answer-${idx}`} role="region" className={openIdx === idx ? 'block' : 'hidden'}>
+                <div className="px-6 pb-6 text-gray-400 font-kanit leading-relaxed border-t border-gray-800/50 pt-4">
+                  {faq.a}
+                </div>
+              </div>
             </motion.div>
           ))}
         </div>

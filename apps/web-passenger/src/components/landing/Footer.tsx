@@ -13,7 +13,7 @@ export default function Footer() {
             <Link href="/" className="flex items-center gap-2 group inline-block">
               <div className="relative">
                 <div className="absolute -inset-1.5 bg-gradient-to-r from-emerald-500/20 via-[#A3FF3F]/25 to-transparent rounded-2xl blur-md opacity-30 group-hover:opacity-100 transition duration-300 pointer-events-none" />
-                <img 
+                <img loading="lazy" decoding="async" 
                   src="/brand/logo-gozipp-horizontal-transparent.png" 
                   alt="GOZIPP - RIDE FAST. MOVE SMART." 
                   className="relative h-16 md:h-20 w-auto object-contain drop-shadow-[0_0_25px_rgba(163,255,63,0.3)] group-hover:scale-105 transition-all duration-300" 
@@ -90,10 +90,10 @@ export default function Footer() {
           </p>
           <div className="flex gap-4 items-center">
              <a href="/" className="hover:opacity-80 transition-opacity">
-               <img src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="App Store" className="h-8 object-contain" />
+               <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="App Store" className="h-8 object-contain" />
              </a>
              <a href="/" className="hover:opacity-80 transition-opacity">
-               <img src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Google Play" className="h-8 object-contain" />
+               <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Google Play" className="h-8 object-contain" />
              </a>
           </div>
         </div>
