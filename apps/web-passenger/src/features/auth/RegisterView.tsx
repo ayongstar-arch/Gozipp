@@ -223,9 +223,6 @@ const RegisterView: React.FC = () => {
       freeRidesRemaining: data.freeRidesRemaining ?? 3,
     });
 
-    if (data.accessToken && typeof window !== 'undefined') {
-      localStorage.setItem('gozipp_access_token', data.accessToken);
-    }
     if ((data.passengerId || data.user?.id) && typeof window !== 'undefined') {
       localStorage.setItem('gozipp_passenger_id', data.passengerId || data.user?.id);
     }
@@ -251,7 +248,8 @@ const RegisterView: React.FC = () => {
         setIsLoading(true);
         const res = await fetch('/api/v1/auth/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-client-platform': 'web' },
+          credentials: 'include',
           body: JSON.stringify({
             phoneNumber,
             otp: code,
@@ -281,7 +279,8 @@ const RegisterView: React.FC = () => {
         setIsLoading(true);
         const res = await fetch('/api/v1/auth/firebase-verify', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-client-platform': 'web' },
+          credentials: 'include',
           body: JSON.stringify({
             idToken,
             phoneNumber,
@@ -309,7 +308,8 @@ const RegisterView: React.FC = () => {
       try {
         const res = await fetch('/api/v1/auth/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-client-platform': 'web' },
+          credentials: 'include',
           body: JSON.stringify({
             phoneNumber,
             otp: code,

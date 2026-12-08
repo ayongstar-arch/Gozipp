@@ -5,6 +5,7 @@ import { MapContainer, TileLayer, Marker, Circle, Polygon, useMap } from 'react-
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { API_BASE_URL } from '@/constants';
+import { escapeHtml } from '@/lib/sanitizeHtml';
 
 interface PassengerHomeMapProps {
   center: { lat: number; lng: number };
@@ -121,7 +122,7 @@ const createVehicleIcon = (distanceText: string, etaMins: number, serviceType: '
         </div>
         <!-- Distance & ETA Tag Pill -->
         <div style="margin-left: -4px; background: ${pillBg}; color: ${pillText}; font-size: 10px; font-weight: 900; padding: 2.5px 8px; border-radius: 9999px; box-shadow: 0 2px 10px rgba(0,0,0,0.45); white-space: nowrap; border: 1.5px solid ${pillBorder}; font-family: inherit;">
-          ${distanceText} • ${etaMins}น.
+          ${escapeHtml(distanceText)} • ${Number(etaMins) || 0}น.
         </div>
       </div>
     `,

@@ -474,4 +474,18 @@ export const EN: Record<string, string> = {
   'คนขับ:': 'Driver:',
   'ค่าบริการ:': 'Service fee:',
   'ยกเลิกนัดหมาย': 'Cancel booking',
+  // GOZIPP Public Community Shuttle & 1669
+  'รถรับส่งชุมชน & พิกัดฉุกเฉิน 1669': 'Community Shuttle & 1669 Emergency',
+  'รถรับส่งชุมชน': 'Community Shuttle',
+  'ดูพิกัด & โทรฉุกเฉิน 1669': 'View GPS & Call 1669',
+  'ฟรี 0 บาท • 0 แต้ม (สนับสนุนโดยองค์กร)': 'Free 0 THB • 0 pts (Sponsored)',
+  'ค้นหาจุดให้บริการใกล้ฉัน': 'Find Shuttles Near Me',
+  'ไม่พบโครงการรถรับส่งในรัศมีปัจจุบัน': 'No active community shuttles at this location',
+  'สายรถรับส่งที่เปิดวิ่ง': 'Active Shuttle Routes',
+  'เรียกรถรับส่ง (ฟรี 0 บาท)': 'Request Shuttle (Free 0 THB)',
+  'ต้องการพื้นที่สำหรับรถเข็น / ผู้สูงอายุ': 'Wheelchair / mobility assistance needed',
+  'ยกเลิกคำขอ': 'Cancel Request',
+  'บริการ GOZIPP Public ยังไม่เปิดใช้งานในขณะนี้': 'GOZIPP Public is currently disabled',
+  'กลับหน้าหลัก GoZipp': 'Back to GoZipp Home',
+  'กดโทรสายด่วน 1669 ทันที': 'Call 1669 Emergency Hotline Now',
 };

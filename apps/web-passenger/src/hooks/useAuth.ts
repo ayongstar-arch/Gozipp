@@ -151,9 +151,6 @@ export const useAuth = () => {
       });
 
       if (typeof window !== 'undefined') {
-        if (data?.accessToken) {
-          localStorage.setItem('gozipp_access_token', data.accessToken);
-        }
         if (data?.userId) {
           localStorage.setItem('gozipp_passenger_id', data.userId);
         }
@@ -198,9 +195,6 @@ export const useAuth = () => {
         freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
       });
       if (typeof window !== 'undefined') {
-        if (data?.accessToken) {
-          localStorage.setItem('gozipp_access_token', data.accessToken);
-        }
         if (data.user?.id) {
           localStorage.setItem('gozipp_passenger_id', data.user.id);
         }

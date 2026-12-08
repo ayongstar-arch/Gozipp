@@ -21,6 +21,19 @@ interface RideEstimate {
   fare: number;
   distance: string;
   eta: string;
+  creditsUsed?: number;
+  pointsChargeStatus?: string;
+  pricingSnapshot?: {
+    policyScope?: string;
+    versionNo?: number;
+    baseFeePoints?: number;
+    netFeePoints?: number;
+    promoFreeApplied?: boolean;
+    chargeTrigger?: string;
+    cancelRefundRule?: string;
+    appliedSchedulePhase?: string | null;
+    appliedReason?: string;
+  };
 }
 
 interface DriverLocation {

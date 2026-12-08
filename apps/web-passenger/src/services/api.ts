@@ -28,11 +28,10 @@ const request = (path: string, options: RequestInit, headers: Record<string, str
 };
 
 export const apiFetch = async <T = any>(path: string, options: RequestInit = {}): Promise<T> => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Device-Id': getDeviceId(),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(typeof window !== 'undefined' ? { 'x-client-platform': 'web' } : {}),
     ...((options.headers as Record<string, string>) || {}),
   };
 
@@ -44,11 +43,6 @@ export const apiFetch = async <T = any>(path: string, options: RequestInit = {})
       headers,
     );
     if (refreshResponse.ok) {
-      const refreshData = await refreshResponse.json().catch(() => ({}));
-      if (refreshData.accessToken && typeof window !== 'undefined') {
-        localStorage.setItem('gozipp_access_token', refreshData.accessToken);
-        headers['Authorization'] = `Bearer ${refreshData.accessToken}`;
-      }
       response = await request(path, options, headers);
     }
   }

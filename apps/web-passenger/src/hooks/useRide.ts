@@ -329,6 +329,9 @@ export const useRide = () => {
         fare: data.fare,
         distance: data.distance,
         eta: data.eta,
+        creditsUsed: data.creditsUsed,
+        pointsChargeStatus: data.pointsChargeStatus,
+        pricingSnapshot: data.pricingSnapshot,
       });
       setCurrentTripId(data.tripId);
       if (payload.promoCode) setPendingPromo(null); // coupon is used by this trip
@@ -350,8 +353,13 @@ export const useRide = () => {
   const cancelRide = useCallback(async (): Promise<void> => {
     if (!currentTripId) return;
 
-    // Policy: after the driver has arrived, cancelling keeps the system-fee points.
-    if (rideStatus === 'DRIVER_ARRIVED' && typeof window !== 'undefined'
+    // Honor the trip's captured Pricing R1.0 snapshot refund rule on cancellation.
+    const snap = useRideStore.getState().estimate?.pricingSnapshot;
+    const cancelRule = snap?.cancelRefundRule || 'REFUND_BEFORE_ARRIVAL';
+    const chargedPts = useRideStore.getState().estimate?.creditsUsed;
+    const keepsPointsOnArrival =
+      cancelRule === 'REFUND_BEFORE_ARRIVAL' && (chargedPts === undefined || chargedPts > 0);
+    if (rideStatus === 'DRIVER_ARRIVED' && keepsPointsOnArrival && typeof window !== 'undefined'
       && !window.confirm('คนขับมาถึงจุดรับแล้ว หากยกเลิกตอนนี้จะไม่ได้รับแต้มค่าบริการคืน ต้องการยกเลิกหรือไม่?')) {
       return;
     }

@@ -185,9 +185,32 @@ export default function HomeView() {
   const { setToastMessage } = useUIStore();
   const { requestRide, cancelRide, isLoading, error } = useRide();
 
-  // Dynamic Pricing configured by Admin (Default: 2 points (2 บาท) / overdraft max 5 points (5 บาท))
+  // Dynamic Pricing configured by Admin (Pricing R1.0 per-service & zone aware)
   const [tripPoints, setTripPoints] = useState(2);
   const [emergencyLimit, setEmergencyLimit] = useState(5);
+  const [servicePricingMap, setServicePricingMap] = useState<{
+    MOTO: {
+      effectiveFeePoints: number;
+      promoFreeApplied?: boolean;
+      feeCollectionEnabled?: boolean;
+      chargeTrigger?: string;
+      cancelRefundRule?: string;
+      appliedSchedulePhase?: string | null;
+      appliedReason?: string;
+    };
+    TAXI: {
+      effectiveFeePoints: number;
+      promoFreeApplied?: boolean;
+      feeCollectionEnabled?: boolean;
+      chargeTrigger?: string;
+      cancelRefundRule?: string;
+      appliedSchedulePhase?: string | null;
+      appliedReason?: string;
+    };
+  }>({
+    MOTO: { effectiveFeePoints: 2, chargeTrigger: 'ON_DRIVER_ACCEPT', cancelRefundRule: 'REFUND_BEFORE_ARRIVAL', feeCollectionEnabled: true },
+    TAXI: { effectiveFeePoints: 5, chargeTrigger: 'ON_DRIVER_ACCEPT', cancelRefundRule: 'REFUND_BEFORE_ARRIVAL', feeCollectionEnabled: true },
+  });
 
   // State
   const [currentAddress, setCurrentAddress] = useState(DEFAULT_ADDRESS);
@@ -479,12 +502,41 @@ export default function HomeView() {
     };
   }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
 
-  // Sync nearest station
+  // Sync nearest station from live unified Admin StationService (/api/v1/passenger/stations) with offline fallback
   useEffect(() => {
-    if (!stationId && STATION_ZONES.length > 0) {
-      setStationId(STATION_ZONES[0].id);
-    }
-  }, [stationId, setStationId]);
+    let cancelled = false;
+    fetch('/api/v1/passenger/stations')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((liveStations) => {
+        if (cancelled) return;
+        if (Array.isArray(liveStations) && liveStations.length > 0) {
+          if (myLocation?.lat && myLocation?.lng) {
+            const sorted = [...liveStations].sort((a: any, b: any) => {
+              const dA = Math.hypot((a.lat || 0) - myLocation.lat, (a.lng || 0) - myLocation.lng);
+              const dB = Math.hypot((b.lat || 0) - myLocation.lat, (b.lng || 0) - myLocation.lng);
+              return dA - dB;
+            });
+            if (sorted[0]?.id) {
+              setStationId(sorted[0].id);
+              return;
+            }
+          }
+          if (!stationId && liveStations[0]?.id) {
+            setStationId(liveStations[0].id);
+          }
+        } else if (!stationId && STATION_ZONES.length > 0) {
+          setStationId(STATION_ZONES[0].id);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && !stationId && STATION_ZONES.length > 0) {
+          setStationId(STATION_ZONES[0].id);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [myLocation?.lat, myLocation?.lng, stationId, setStationId]);
 
   // Error feedback
   useEffect(() => {
@@ -537,15 +589,42 @@ export default function HomeView() {
         }
       })
       .catch(() => {});
+  }, []);
 
-    // Fetch dynamic pricing configured in Admin
-    apiFetch('/api/v1/passenger/pricing-config')
+  // Fetch dynamic Pricing R1.0 config (zone-aware when matchedZone is known)
+  useEffect(() => {
+    const zoneId = zoneAvailability?.matchedZone?.id;
+    const pricingUrl = zoneId
+      ? `/api/v1/passenger/pricing-config?zoneId=${encodeURIComponent(zoneId)}`
+      : '/api/v1/passenger/pricing-config';
+    apiFetch(pricingUrl)
       .then((cfg) => {
-        if (cfg?.baseFarePoints !== undefined) setTripPoints(cfg.baseFarePoints);
+        if (!cfg) return;
+        const motoInfo = cfg?.services?.MOTO || {
+          effectiveFeePoints: cfg.motoFeePoints ?? cfg.baseFarePoints ?? 2,
+          chargeTrigger: 'ON_DRIVER_ACCEPT',
+          cancelRefundRule: 'REFUND_BEFORE_ARRIVAL',
+          feeCollectionEnabled: true,
+        };
+        const taxiInfo = cfg?.services?.TAXI || {
+          effectiveFeePoints: cfg.taxiFeePoints ?? 5,
+          chargeTrigger: 'ON_DRIVER_ACCEPT',
+          cancelRefundRule: 'REFUND_BEFORE_ARRIVAL',
+          feeCollectionEnabled: true,
+        };
+        setServicePricingMap({ MOTO: motoInfo, TAXI: taxiInfo });
         if (cfg?.emergencyOverdraftLimit !== undefined) setEmergencyLimit(cfg.emergencyOverdraftLimit);
       })
       .catch(() => {});
-  }, []);
+  }, [zoneAvailability?.matchedZone?.id]);
+
+  const activeServicePricing = servicePricingMap[selectedService];
+  const hasFreeRides = (user?.freeRidesRemaining ?? 0) > 0;
+
+  useEffect(() => {
+    const nextPts = hasFreeRides ? 0 : Math.max(0, Number(activeServicePricing?.effectiveFeePoints ?? (selectedService === 'TAXI' ? 5 : 2)));
+    setTripPoints(nextPts);
+  }, [activeServicePricing, hasFreeRides, selectedService]);
 
   // Helper to format Thai schedule
   const formatThaiSchedule = useCallback((date: Date): string => {
@@ -811,17 +890,29 @@ export default function HomeView() {
 
     const success = await requestRide(lat, lng, fullPickup, destLat, destLng, destAddress, false, rideOptions);
     if (success) {
-      const remaining = currentPoints - tripPoints;
-      useAuthStore.getState().updatePointsBalance(remaining);
+      const serverCredits = useRideStore.getState().estimate?.creditsUsed;
+      const effectivePts = serverCredits !== undefined ? Number(serverCredits) : tripPoints;
+      const trigger = useRideStore.getState().estimate?.pricingSnapshot?.chargeTrigger || activeServicePricing?.chargeTrigger;
+      const isDeferred = trigger === 'ON_TRIP_COMPLETED' && effectivePts > 0;
+      const remaining = effectivePts > 0 && !isDeferred ? currentPoints - effectivePts : currentPoints;
+      if (effectivePts > 0 && !isDeferred) {
+        useAuthStore.getState().updatePointsBalance(remaining);
+      }
+      const feeNote =
+        effectivePts === 0
+          ? 'ฟรีค่าบริการ 0 แต้ม'
+          : isDeferred
+            ? `ค่าบริการ ${effectivePts} แต้ม (หักเมื่อจบทริป)`
+            : `หัก ${effectivePts} แต้มเมื่อรับงาน (คงเหลือ ${remaining} แต้ม)`;
       if (bookingMode === 'SCHEDULE') {
-        setToastMessage(`⏱️ นัดหมายเวลาล่วงหน้าสำเร็จ! (${scheduledDisplay}) หัก ${tripPoints} แต้ม (คงเหลือ ${remaining} แต้ม)`);
+        setToastMessage(`⏱️ นัดหมายเวลาล่วงหน้าสำเร็จ! (${scheduledDisplay}) • ${feeNote}`);
       } else if (preferredDriver) {
-        setToastMessage(`⭐ เรียกพี่วินขาประจำ "${preferredDriver.nickname || preferredDriver.name}" สำเร็จ! หัก ${tripPoints} แต้ม (คงเหลือ ${remaining} แต้ม)`);
+        setToastMessage(`⭐ เรียกพี่วินขาประจำ "${preferredDriver.nickname || preferredDriver.name}" สำเร็จ! • ${feeNote}`);
       } else if (selectedService === 'TAXI') {
         const destText = taxiDestMode === 'SPECIFY' && selectedTaxiDest ? `ไป "${selectedTaxiDest.name}"` : '(คิดตามมิเตอร์)';
-        setToastMessage(`🚕 ส่งคำขอเรียกรถ TAXI ${destText} สำเร็จ! กำลังค้นหาคนขับรถยนต์ใกล้คุณ`);
+        setToastMessage(`🚕 ส่งคำขอเรียกรถ TAXI ${destText} สำเร็จ! • ${feeNote}`);
       } else {
-        setToastMessage(`🛵 เรียกวินสำเร็จ! หัก ${tripPoints} แต้ม (คงเหลือ ${remaining} แต้ม)`);
+        setToastMessage(`🛵 เรียกวินสำเร็จ! • ${feeNote}`);
       }
     }
   };
@@ -1269,6 +1360,13 @@ export default function HomeView() {
           >
             <Bike className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>GOZIPP MOTO</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+              selectedService === 'MOTO' ? 'bg-black/15 text-[#041a12]' : 'bg-white/10 text-emerald-300'
+            }`}>
+              {(servicePricingMap.MOTO.effectiveFeePoints === 0 || hasFreeRides)
+                ? 'ฟรี 0 แต้ม'
+                : `${servicePricingMap.MOTO.effectiveFeePoints} แต้ม`}
+            </span>
           </button>
           <button
             type="button"
@@ -1281,7 +1379,13 @@ export default function HomeView() {
           >
             <Car className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>GOZIPP TAXI</span>
-            <span className="text-[9px] bg-slate-950/60 text-amber-300 px-1 py-0.2 rounded font-normal">Staging</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+              selectedService === 'TAXI' ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/20 text-amber-300'
+            }`}>
+              {(servicePricingMap.TAXI.effectiveFeePoints === 0 || hasFreeRides)
+                ? 'ฟรี 0 แต้ม'
+                : `${servicePricingMap.TAXI.effectiveFeePoints} แต้ม`}
+            </span>
           </button>
         </div>
 
@@ -1539,9 +1643,9 @@ export default function HomeView() {
           </button>
 
           {/* Subtext info */}
-          <div className="flex items-center justify-center gap-1 mt-1 text-[10px] text-slate-400 font-normal">
-            <Info className="w-3 h-3 text-slate-400 shrink-0" />
-            <span>
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 mt-1 text-[10px] text-slate-400 font-normal">
+            <span className="inline-flex items-center gap-1">
+              <Info className="w-3 h-3 text-slate-400 shrink-0" />
               {selectedService === 'TAXI'
                 ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest && taxiFareEstimate
                     ? `ระยะทาง ~${taxiFareEstimate.roadKm} กม. · ประมาณการมิเตอร์ ฿${taxiFareEstimate.minFare} - ฿${taxiFareEstimate.maxFare}`
@@ -1549,6 +1653,22 @@ export default function HomeView() {
                 : bookingMode === 'SCHEDULE' && scheduledAt
                 ? 'คนขับจะจัดเตรียมมารับตามเวลานัดหมาย · ยกเลิกได้ตลอด'
                 : t('ไม่ต้องระบุจุดหมายปลายทาง · ชำระตามอัตรามาตรฐาน')}
+            </span>
+            <span className="text-[#00e58b] font-semibold">
+              •{' '}
+              {tripPoints === 0
+                ? (activeServicePricing?.promoFreeApplied
+                    ? 'โปรโมชั่นฟรีค่าบริการระบบ 0 แต้ม'
+                    : activeServicePricing?.appliedSchedulePhase
+                      ? `ช่วง ${activeServicePricing.appliedSchedulePhase}: ฟรี 0 แต้ม`
+                      : hasFreeRides
+                        ? `ใช้สิทธิ์นั่งฟรี (เหลือ ${user?.freeRidesRemaining} ครั้ง)`
+                        : 'ฟรีค่าบริการระบบ 0 แต้ม')
+                : `ค่าบริการระบบ ${tripPoints} แต้ม (${
+                    activeServicePricing?.chargeTrigger === 'ON_TRIP_COMPLETED'
+                      ? 'หักเมื่อจบทริป'
+                      : 'หักเมื่อคนขับรับงาน'
+                  }${activeServicePricing?.cancelRefundRule === 'NO_DEDUCTION' ? ' • ยกเลิกไม่หักแต้ม' : ''})`}
             </span>
           </div>
         </div>

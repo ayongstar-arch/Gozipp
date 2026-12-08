@@ -1,37 +1,8 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { Noto_Sans_Thai, Inter, Prompt, Kanit } from 'next/font/google';
 import './globals.css';
 import 'leaflet/dist/leaflet.css';
 import Providers from './providers';
-
-const notoThai = Noto_Sans_Thai({ 
-  subsets: ['thai'], 
-  weight: ['300', '400', '600', '700'],
-  variable: '--font-noto-thai',
-  display: 'swap',
-});
-
-const inter = Inter({ 
-  subsets: ['latin'], 
-  weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-inter',
-  display: 'swap',
-});
-
-const prompt = Prompt({ 
-  subsets: ['thai'], 
-  weight: ['300', '400', '600'],
-  variable: '--font-prompt',
-  display: 'swap',
-});
-
-const kanit = Kanit({ 
-  subsets: ['thai'], 
-  weight: ['300', '400', '500', '600', '700', '800'],
-  variable: '--font-kanit',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://gozipp.app'),
@@ -62,7 +33,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'GOZIPP'
+    title: 'GOZIPP',
   },
   formatDetection: {
     telephone: false,
@@ -77,13 +48,9 @@ export const viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="th" className={`${notoThai.variable} ${inter.variable} ${prompt.variable} ${kanit.variable}`}>
+    <html lang="th" className="bg-[#04070B] text-slate-50">
       <body className="bg-[#04070B] text-slate-50 antialiased overflow-x-hidden selection:bg-[#A3FF3F]/30 selection:text-[#A3FF3F] min-h-screen overscroll-none touch-pan-y">
         <Providers>{children}</Providers>
       </body>

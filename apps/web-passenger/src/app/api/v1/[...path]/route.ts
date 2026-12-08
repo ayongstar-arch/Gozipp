@@ -19,15 +19,47 @@ const NEST_BASE =
 async function handleProxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const resolvedParams = await params;
   const pathSegments = resolvedParams?.path || [];
-  const targetPath = pathSegments.join('/');
+
+  // Block path traversal out of /api/v1/ (raw dot segments, encoded dots, backslashes, control chars)
+  const hasUnsafeSegment = pathSegments.some((seg) => {
+    let decoded = seg;
+    try {
+      decoded = decodeURIComponent(seg);
+    } catch {
+      return true;
+    }
+    return (
+      !seg ||
+      seg === '.' ||
+      seg === '..' ||
+      decoded.includes('..') ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      /[\r\n\0]/.test(decoded)
+    );
+  });
+  if (hasUnsafeSegment) {
+    return NextResponse.json({ success: false, message: 'Invalid API path' }, { status: 400 });
+  }
+
+  const targetPath = pathSegments.map((s) => encodeURIComponent(s)).join('/');
   const search = request.nextUrl.search || '';
   const targetUrl = `${NEST_BASE.replace(/\/$/, '')}/api/v1/${targetPath}${search}`;
 
+  const blockedIncomingHeaders = new Set([
+    'host',
+    'connection',
+    'x-forwarded-for',
+    'x-forwarded-host',
+    'x-forwarded-proto',
+    'x-forwarded-port',
+    'x-real-ip',
+    'forwarded',
+  ]);
   const headers = new Headers();
   request.headers.forEach((value, key) => {
     const lower = key.toLowerCase();
-    // Do not forward host or connection headers
-    if (lower !== 'host' && lower !== 'connection') {
+    if (!blockedIncomingHeaders.has(lower)) {
       headers.set(key, value);
     }
   });

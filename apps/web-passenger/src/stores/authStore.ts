@@ -69,6 +69,7 @@ export const useAuthStore = create<AuthState>()(
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('gozipp_pin_passed');
           localStorage.removeItem('gozipp_pin_passed');
+          localStorage.removeItem('gozipp_access_token');
         }
         // Retain saved phone on device so returning user enters PIN directly
         set((state) => {
@@ -85,6 +86,7 @@ export const useAuthStore = create<AuthState>()(
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('gozipp_pin_passed');
           localStorage.removeItem('gozipp_pin_passed');
+          localStorage.removeItem('gozipp_access_token');
           localStorage.removeItem('gozipp_saved_phone');
           localStorage.removeItem('gozipp_saved_name');
           localStorage.removeItem('gozipp_has_pin');
