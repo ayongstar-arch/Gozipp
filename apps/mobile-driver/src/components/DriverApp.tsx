@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useRideStore } from '../stores/rideStore';
-import { supabase } from '../lib/supabaseClient';
 import { Driver, Rider, Location } from '../types';
 import { APP_LOGO_PATH, APP_LOGO_DARK_PATH, MAP_CENTER, STATION_ZONES, FAIRNESS_WEIGHTS, API_BASE_URL } from '../constants';
 import { socket } from '../services/socket';
@@ -143,6 +142,24 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [driverTrips, setDriverTrips] = useState<any[]>([]);
     const [isLoadingTrips, setIsLoadingTrips] = useState(false);
 
+    // Pricing R1.0 GP% policy awareness per service type (no fare/money numbers shown on driver screen)
+    const [pricingCommissionByService, setPricingCommissionByService] = useState<{ MOTO: number; TAXI: number }>({
+        MOTO: 0,
+        TAXI: 0,
+    });
+    useEffect(() => {
+        fetch(`${API_BASE_URL}/api/v1/passenger/pricing-config`)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((cfg) => {
+                if (!cfg?.services) return;
+                setPricingCommissionByService({
+                    MOTO: Number(cfg.services?.MOTO?.driverCommissionPct ?? 0),
+                    TAXI: Number(cfg.services?.TAXI?.driverCommissionPct ?? 0),
+                });
+            })
+            .catch(() => {});
+    }, []);
+
     // Auto-detect returning driver with saved phone and PIN
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -165,6 +182,16 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [currentTripId, setCurrentTripId] = useState<string>('');
 
     const isOnline = driverData?.status !== undefined;
+    const isTaxiDriverProfile = (regForm.serviceTypes || []).includes('TAXI');
+    const activeCommissionPct = pricingCommissionByService[isTaxiDriverProfile ? 'TAXI' : 'MOTO'] ?? 0;
+    const commissionHeadlineLabel =
+        activeCommissionPct === 0
+            ? 'ค่า GP 0% รับเงินเต็ม'
+            : `ค่าบริการแพลตฟอร์ม GP ${activeCommissionPct}% (รับ ${100 - activeCommissionPct}%)`;
+    const offlineCommissionBanner =
+        activeCommissionPct === 0
+            ? 'รายได้ทั้งหมดเป็นของคุณ (GP 0%)'
+            : `นโยบายค่าบริการปัจจุบัน GP ${activeCommissionPct}%`;
     // Keeps the screen awake while online and reminds the driver to rest after long shifts.
     const wellbeing = useDriverWellbeing(isOnline);
     const isBusy = driverData?.status === 'MATCHED' || driverData?.status === 'EN_ROUTE';
@@ -790,18 +817,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         if (res.ok) profile = await res.json();
                     }
                 } catch (apiErr) {
-                    console.warn('API driver profile fetch error, trying Supabase fallback:', apiErr);
-                }
-
-                if (!profile) {
-                    try {
-                        const { data: dbDriver } = await supabase
-                            .from('drivers')
-                            .select('*')
-                            .eq('id', driverId)
-                            .maybeSingle();
-                        if (dbDriver) profile = dbDriver;
-                    } catch {}
+                    console.warn('API driver profile fetch error:', apiErr);
                 }
 
                 if (profile) {
@@ -2502,7 +2518,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span> ออนไลน์
                                 </div>
                                 <div className="mt-1 text-[9px] font-bold text-emerald-500/80 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md w-fit">
-                                    {driverData?.plate ? `${driverData.plate} • ` : ''}ค่า GP 0% รับเงินเต็ม
+                                    {driverData?.plate ? `${driverData.plate} • ` : ''}{commissionHeadlineLabel}
                                 </div>
                             </div>
                         </div>
@@ -2712,7 +2728,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
             <div className="flex items-center gap-2 mb-8 bg-emerald-950/30 px-4 py-2 rounded-2xl border border-emerald-500/20">
                 <span className="text-emerald-500 text-lg">💰</span>
-                <span className="text-xs font-bold text-emerald-400 tracking-wide uppercase">รายได้ทั้งหมดเป็นของคุณ (GP 0%)</span>
+                <span className="text-xs font-bold text-emerald-400 tracking-wide uppercase">{offlineCommissionBanner}</span>
             </div>
 
             <button
