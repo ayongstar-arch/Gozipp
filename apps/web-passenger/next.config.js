@@ -54,7 +54,6 @@ const nextConfig = {
     const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
     const appRoutes = ['/admin', '/passenger', '/track', '/network', '/provider', '/hospital-wheelchair', '/hospital-staff', '/api'];
     return [
-      ...appRoutes.map((route) => ({ source: `${route}/:path*`, headers: noindex })),
       {
         source: '/:path*',
         headers: [
@@ -66,6 +65,7 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
         ],
       },
+      ...appRoutes.map((route) => ({ source: `${route}/:path*`, headers: noindex })),
     ];
   },
   webpack(config) {
