@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Facebook, Twitter, Instagram, MapPin, Mail } from 'lucide-react';
+import { APP_STORE_URL, PLAY_STORE_URL, SOCIAL_LINKS } from '@/lib/links';
 
 export default function Footer() {
   return (
@@ -24,15 +25,11 @@ export default function Footer() {
               แพลตฟอร์มวินมอเตอร์ไซค์ชุมชนยุคใหม่ที่มุ่งเน้นความยุติธรรม ปลอดภัย และยั่งยืนสำหรับทุกคนในชุมชน
             </p>
             <div className="flex gap-4">
-              <a href="/" className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-gray-400 hover:bg-[#A3FF3F] hover:text-[#04070B] transition-all hover:shadow-[0_0_15px_rgba(163,255,63,0.5)]">
-                <Facebook className="w-5 h-5" />
-              </a>
-              <a href="/" className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-gray-400 hover:bg-[#A3FF3F] hover:text-[#04070B] transition-all hover:shadow-[0_0_15px_rgba(163,255,63,0.5)]">
-                <Twitter className="w-5 h-5" />
-              </a>
-              <a href="/" className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-gray-400 hover:bg-[#A3FF3F] hover:text-[#04070B] transition-all hover:shadow-[0_0_15px_rgba(163,255,63,0.5)]">
-                <Instagram className="w-5 h-5" />
-              </a>
+              {SOCIAL_LINKS.map((l) => (
+                <a key={l.key} href={l.url} target="_blank" rel="noopener noreferrer" aria-label={l.label} className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-gray-400 hover:bg-[#A3FF3F] hover:text-[#04070B] transition-all hover:shadow-[0_0_15px_rgba(163,255,63,0.5)]">
+                  {l.key === 'facebook' ? <Facebook className="w-5 h-5" /> : l.key === 'x' ? <Twitter className="w-5 h-5" /> : <Instagram className="w-5 h-5" />}
+                </a>
+              ))}
             </div>
           </div>
 
@@ -85,12 +82,16 @@ export default function Footer() {
             © {new Date().getFullYear()} GOZIPP. All rights reserved.
           </p>
           <div className="flex gap-4 items-center">
-             <a href="/" className="hover:opacity-80 transition-opacity">
-               <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="App Store" className="h-8 object-contain" />
-             </a>
-             <a href="/" className="hover:opacity-80 transition-opacity">
-               <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Google Play" className="h-8 object-contain" />
-             </a>
+             {APP_STORE_URL && (
+               <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+                 <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="App Store" className="h-8 object-contain" />
+               </a>
+             )}
+             {PLAY_STORE_URL && (
+               <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+                 <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Google Play" className="h-8 object-contain" />
+               </a>
+             )}
           </div>
         </div>
       </div>

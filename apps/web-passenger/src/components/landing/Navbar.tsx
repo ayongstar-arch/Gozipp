@@ -22,7 +22,6 @@ export default function Navbar() {
     { name: 'สำหรับผู้โดยสาร', href: '#passenger' },
     { name: 'สำหรับคนขับ', href: '#driver' },
     { name: 'วิธีการใช้งาน', href: '#how-it-works' },
-    { name: 'รีวิว', href: '#testimonials' },
     { name: 'คำถามที่พบบ่อย', href: '#faq' },
   ];
 

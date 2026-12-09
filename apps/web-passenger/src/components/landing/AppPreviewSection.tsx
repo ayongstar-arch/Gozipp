@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion';
 import { Smartphone } from 'lucide-react';
+import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/links';
 
 export default function AppPreviewSection() {
 
@@ -43,7 +44,7 @@ export default function AppPreviewSection() {
               className="space-y-4"
             >
               {[
-                'รองรับทั้ง iOS และ Android',
+                PLAY_STORE_URL || APP_STORE_URL ? 'รองรับทั้ง iOS และ Android' : 'ใช้งานผ่านเว็บได้ทันที ทั้ง iOS และ Android',
                 'สลับโหมดผู้โดยสาร-คนขับได้ในแอปเดียว',
                 'ใช้งานฟรี ไม่มีค่าใช้จ่ายแอบแฝง'
               ].map((text, i) => (
@@ -69,12 +70,16 @@ export default function AppPreviewSection() {
                 <img loading="lazy" decoding="async" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https%3A%2F%2Fgozipp.app" alt="GOZIPP QR Code" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col gap-4">
-                <a href="/" className="hover:scale-105 transition-transform origin-left">
-                  <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" className="h-14 object-contain" />
-                </a>
-                <a href="/" className="hover:scale-105 transition-transform origin-left">
-                  <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="Download on the App Store" className="h-14 object-contain" />
-                </a>
+                {PLAY_STORE_URL && (
+                  <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:scale-105 transition-transform origin-left">
+                    <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" className="h-14 object-contain" />
+                  </a>
+                )}
+                {APP_STORE_URL && (
+                  <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:scale-105 transition-transform origin-left">
+                    <img loading="lazy" decoding="async" src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="Download on the App Store" className="h-14 object-contain" />
+                  </a>
+                )}
               </div>
             </motion.div>
           </div>
