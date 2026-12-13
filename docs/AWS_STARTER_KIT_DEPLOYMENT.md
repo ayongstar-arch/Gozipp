@@ -2,7 +2,15 @@
 
 > คู่มือ deploy จริงบนเครื่องเดียว (Docker Compose) — เอกสารนี้แทนที่ฉบับก่อนที่อ้าง RDS/ElastiCache ซึ่งไม่ได้ใช้
 
-Everything runs on one Web Hosting instance (2 vCPU / 2 GB RAM / 60 GB SSD + 2 GB swap).
+## Confirmed plan
+
+| Item | Value |
+|---|---|
+| Web Hosting (M-Growth) | 2 vCPU, 2 GB RAM, 60 GB SSD, 3 TB transfer, public IPv4 |
+| Object Storage (M-Growth) | two buckets: public media + private KYC |
+| Growth path | 4 GB plan when SSR/PostGIS load rises — see §11 |
+
+Everything runs on that single instance (plus 2 GB swap).
 Images are built in GitHub Actions and pulled from GHCR; the server never builds.
 
 ```
@@ -156,3 +164,22 @@ Checks container count, HTTP→HTTPS redirect, passenger/admin/driver pages,
 - `docker compose up -d` causes a few seconds of downtime per web container.
 - Two auth stacks (Next.js admin API routes + Nest) still exist.
 - Certificates live in `./data/letsencrypt` on the instance — include that folder in host-level snapshots.
+
+## 11. Growing to a 4 GB plan
+
+Every container limit is env-driven (`*_MEM_LIMIT`, `API_NODE_OPTIONS`,
+`WEB_NODE_OPTIONS`), so moving up a plan needs no compose edit. Add to `.env`
+and re-run `scripts/aws/deploy.sh`:
+
+```
+API_MEM_LIMIT=768M
+PASSENGER_MEM_LIMIT=448M
+ADMIN_MEM_LIMIT=384M
+DB_MEM_LIMIT=768M
+API_NODE_OPTIONS=--max-old-space-size=640
+WEB_NODE_OPTIONS=--max-old-space-size=320
+```
+
+Defaults (2 GB plan): API 448 MB / heap 320 MB, passenger+admin 256 MB each /
+heap 160 MB, DB 320 MB, Redis 96 MB, driver+gateway 48 MB each — 1,472 MB in
+total. Keep the sum of limits under ~75 % of physical RAM.

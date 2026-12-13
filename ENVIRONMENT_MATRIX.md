@@ -115,6 +115,21 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 - Port 80 only serves ACME challenges and redirects to HTTPS (except `/health`, which stays reachable for ALB target groups).
 - `ALERT_WEBHOOK_URL` (optional) receives a JSON `{"text": "..."}` POST from `scripts/aws/verify-deploy.sh --alert` when any check fails.
 
+## Container sizing (docker-compose.aws.yml)
+
+| Variable | Default | Notes |
+|---|---|---|
+| `API_MEM_LIMIT` | `448M` | NestJS + Socket.IO container |
+| `PASSENGER_MEM_LIMIT` / `ADMIN_MEM_LIMIT` | `256M` each | Next.js SSR containers |
+| `DB_MEM_LIMIT` | `320M` | PostgreSQL + PostGIS |
+| `REDIS_MEM_LIMIT` | `96M` | pub/sub adapter plus route/cache keys |
+| `DRIVER_MEM_LIMIT` / `GATEWAY_MEM_LIMIT` | `48M` each | static nginx and reverse proxy |
+| `API_NODE_OPTIONS` | `--max-old-space-size=320` | V8 heap for the API |
+| `WEB_NODE_OPTIONS` | `--max-old-space-size=160` | V8 heap for both Next.js apps |
+
+Defaults total 1,472 MB, sized for the 2 GB plan. Keep the sum under ~75 % of
+physical RAM; raise the limits and heap sizes together on a 4 GB plan.
+
 ## Rules
 
 - Any variable named `ALLOW_*` should default to `false` outside local development.

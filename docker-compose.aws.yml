@@ -39,7 +39,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 320M
+          memory: ${DB_MEM_LIMIT:-320M}
         reservations:
           memory: 160M
     healthcheck:
@@ -63,7 +63,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 96M
+          memory: ${REDIS_MEM_LIMIT:-96M}
         reservations:
           memory: 32M
     healthcheck:
@@ -91,12 +91,12 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - NODE_OPTIONS=--max-old-space-size=320
+      - NODE_OPTIONS=${API_NODE_OPTIONS:---max-old-space-size=320}
       - DB_POOL_MAX=10
     deploy:
       resources:
         limits:
-          memory: 448M
+          memory: ${API_MEM_LIMIT:-448M}
         reservations:
           memory: 256M
 
@@ -131,11 +131,11 @@ services:
       - PORT=3000
       - NEXT_TELEMETRY_DISABLED=1
       - NEST_API_URL=http://gozipp-api:3000
-      - NODE_OPTIONS=--max-old-space-size=160
+      - NODE_OPTIONS=${WEB_NODE_OPTIONS:---max-old-space-size=160}
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: ${PASSENGER_MEM_LIMIT:-256M}
         reservations:
           memory: 128M
 
@@ -164,7 +164,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 48M
+          memory: ${DRIVER_MEM_LIMIT:-48M}
         reservations:
           memory: 16M
 
@@ -192,11 +192,11 @@ services:
       - PORT=3000
       - NEXT_TELEMETRY_DISABLED=1
       - NEST_API_URL=http://gozipp-api:3000
-      - NODE_OPTIONS=--max-old-space-size=160
+      - NODE_OPTIONS=${WEB_NODE_OPTIONS:---max-old-space-size=160}
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: ${ADMIN_MEM_LIMIT:-256M}
         reservations:
           memory: 128M
 
@@ -223,7 +223,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 48M
+          memory: ${GATEWAY_MEM_LIMIT:-48M}
         reservations:
           memory: 16M
 
