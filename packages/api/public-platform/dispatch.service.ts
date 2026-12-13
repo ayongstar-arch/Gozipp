@@ -158,18 +158,21 @@ export class DispatchService {
     return assignment;
   }
 
-  async updateProgress(assignmentId: string, status: 'EN_ROUTE' | 'IN_PROGRESS' | 'COMPLETED', actorId: string): Promise<PublicAssignmentEntity> {
+  async updateProgress(assignmentId: string, status: 'EN_ROUTE' | 'IN_PROGRESS' | 'COMPLETED' | 'ARRIVED' | 'ABORTED', actorId: string): Promise<PublicAssignmentEntity> {
     const assignment = await this.getAssignment(assignmentId);
     const allowedFrom: Record<string, string[]> = {
-      EN_ROUTE: ['ACCEPTED'],
-      IN_PROGRESS: ['ACCEPTED', 'EN_ROUTE'],
+      EN_ROUTE: ['ACCEPTED', 'ARRIVED'],
+      IN_PROGRESS: ['ACCEPTED', 'EN_ROUTE', 'ABORTED'],
       COMPLETED: ['ACCEPTED', 'EN_ROUTE', 'IN_PROGRESS'],
+      ARRIVED: ['IN_PROGRESS'],
+      ABORTED: [], // terminal: cannot transition from ABORTED
     };
     if (!allowedFrom[status].includes(assignment.status)) {
       throw new BadRequestException(`Cannot move an assignment from ${assignment.status} to ${status}`);
     }
     assignment.status = status;
     if (status === 'COMPLETED') assignment.resolved_at = new Date();
+    if (status === 'ABORTED') assignment.resolved_at = new Date();
     await this.assignmentRepo.save(assignment);
 
     const request = await this.findOne(assignment.request_id);

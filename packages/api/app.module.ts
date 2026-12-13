@@ -72,6 +72,7 @@ import { RoleNameMigration } from './common/role-normalize';
 import { PushService, PushTokenController } from './common/push.service';
 import { PublicPlatformModule } from './public-platform/public-platform.module';
 import { HospitalWheelchairModule } from './hospital-wheelchair/hospital-wheelchair.module';
+import { DisasterResponseModule } from './disaster-response/disaster-response.module';
 
 @Global()
 @Module({
@@ -79,6 +80,7 @@ import { HospitalWheelchairModule } from './hospital-wheelchair/hospital-wheelch
     AuthModule, // NEW
     PublicPlatformModule, // GOZIPP Public Foundation (additive; isolated from MOTO)
     HospitalWheelchairModule, // GOZIPP Hospital Wheelchair R1.0 (additive on PublicPlatformModule)
+    DisasterResponseModule, // GOZIPP Disaster Response R1.0 (additive on PublicPlatformModule)
     // 1. Config Module
     ConfigModule.forRoot({
       isGlobal: true,

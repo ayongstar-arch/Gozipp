@@ -1,0 +1,76 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  NetworkEnabledGuard,
+  NetworkJwtFamilyGuard,
+  NetworkTokenFamilies,
+} from '../public-platform/network-tenant.guards';
+import { DisasterAvailabilityService } from './disaster-availability.service';
+import { DisasterCapabilityService } from './disaster-capability.service';
+import { DisasterDispatchService } from './disaster-dispatch.service';
+import { DeclareProviderId } from './disaster-controller.util';
+import {
+  AssignmentProgressDto,
+  DeclineOfferDto,
+  SetAvailabilityDto,
+} from './disaster-response.dtos';
+
+/**
+ * Rescue / volunteer team API (DAR §4, §6, §12).
+ *
+ * NETWORK_PROVIDER tokens only. A team can see and answer only assignments that
+ * belong to its own provider id — it never receives another team's offers.
+ */
+@Controller('disaster/provider')
+@UseGuards(NetworkEnabledGuard, NetworkJwtFamilyGuard)
+@NetworkTokenFamilies('NETWORK_PROVIDER')
+export class DisasterProviderController {
+  constructor(
+    private readonly dispatch: DisasterDispatchService,
+    private readonly availability: DisasterAvailabilityService,
+    private readonly capabilities: DisasterCapabilityService,
+  ) {}
+
+  @Get('offers')
+  listOffers(@Req() req: any) {
+    return this.dispatch.listOffersForProvider(DeclareProviderId(req));
+  }
+
+  @Post('offers/:assignmentId/accept')
+  accept(@Req() req: any, @Param('assignmentId', ParseUUIDPipe) assignmentId: string) {
+    return this.dispatch.respond(assignmentId, 'ACCEPT', undefined, DeclareProviderId(req));
+  }
+
+  @Post('offers/:assignmentId/decline')
+  decline(
+    @Req() req: any,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: DeclineOfferDto,
+  ) {
+    return this.dispatch.respond(assignmentId, 'DECLINE', dto.reason, DeclareProviderId(req));
+  }
+
+  @Post('assignments/:assignmentId/progress')
+  progress(
+    @Req() req: any,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: AssignmentProgressDto,
+  ) {
+    return this.dispatch.progress(assignmentId, dto, DeclareProviderId(req));
+  }
+
+  @Get('availability')
+  getAvailability(@Req() req: any) {
+    return this.availability.get(DeclareProviderId(req));
+  }
+
+  @Post('availability')
+  setAvailability(@Req() req: any, @Body() dto: SetAvailabilityDto) {
+    const providerId = DeclareProviderId(req);
+    return this.availability.set(providerId, dto, providerId);
+  }
+
+  @Get('capabilities')
+  listCapabilities(@Req() req: any) {
+    return this.capabilities.list(DeclareProviderId(req));
+  }
+}

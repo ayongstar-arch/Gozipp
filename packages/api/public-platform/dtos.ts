@@ -3,7 +3,7 @@ import { IsString, IsNotEmpty, IsOptional, IsEnum, IsUUID, IsArray, IsNumber, Mi
 export const ORG_DOMAINS = ['EMERGENCY', 'HOSPITAL', 'RESIDENCE', 'COMMUNITY', 'TRANSIT', 'OTHER'] as const;
 export const PROVIDER_CATEGORIES = ['INDIVIDUAL', 'ORGANIZATION', 'FLEET_OPERATOR', 'PUBLIC_AGENCY'] as const;
 export const VERIFICATION_TYPES = ['IDENTITY', 'ORGANIZATION', 'VEHICLE', 'DRIVER_QUALIFICATION', 'SERVICE_ELIGIBILITY', 'SERVICE_AREA'] as const;
-export const SERVICE_DOMAINS = ['EMERGENCY', 'HOSPITAL', 'RESIDENCE', 'COMMUNITY', 'TRANSIT'] as const;
+export const SERVICE_DOMAINS = ['EMERGENCY', 'HOSPITAL', 'RESIDENCE', 'COMMUNITY', 'TRANSIT', 'DISASTER'] as const;
 
 export class CreateOrganizationDto {
   @IsString() @IsNotEmpty() @Length(2, 200)
