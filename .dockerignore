@@ -1,0 +1,31 @@
+# Keep Docker build contexts small and never ship local secrets or build output.
+.git
+.github
+.vscode
+.idea
+
+# Dependencies and generated output (rebuilt inside the image)
+**/node_modules
+**/.next
+**/.nxt
+**/.next_build
+**/.next_tmp
+**/dist
+**/out
+**/*.tsbuildinfo
+
+# Environment files must be injected as build args, never copied
+**/.env
+**/.env.*
+
+# Local runtime artifacts
+uploads
+coverage
+*.log
+temp.*
+*_bak
+*.zip
+*.exe
+
+# Documentation is not needed by any image
+docs

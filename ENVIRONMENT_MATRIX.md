@@ -82,12 +82,31 @@ Use this as the single source of truth when moving GOZIPP from local dev to stag
 | `OFF_ROUTE_MIN_SECONDS` | `15` | Minimum seconds outside the corridor before alerting (0–300) |
 | `OFF_ROUTE_COOLDOWN_SEC` | `120` | Minimum gap between repeated OFF_ROUTE alerts (30–3600) |
 
+## Build-time variables (container images)
+
+Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle, so these must be supplied when the image is built (GitHub Actions variables or `docker compose build --build-arg`). Setting them only at runtime has no effect.
+
+| Variable | Consumed by | Default in Dockerfile | Notes |
+|---|---|---|---|
+| `NEXT_PUBLIC_API_URL` | passenger, admin, driver | none (build fails) | Must be a browser-reachable URL, e.g. `https://api.gozipp.app` |
+| `NEST_API_URL` | passenger, admin | `http://gozipp-api:3000` | Internal Docker DNS for `/api/v1/*` rewrites; baked into `.nxt/routes-manifest.json` |
+| `NEXT_PUBLIC_SOCKET_URL` | passenger, driver | falls back to `NEXT_PUBLIC_API_URL` | Socket.IO endpoint |
+| `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_PRIVACY_URL`, `NEXT_PUBLIC_TERMS_URL` | passenger, driver | `https://gozipp.app/...` | Metadata, share links, legal links |
+| `NEXT_PUBLIC_DRIVER_APP_URL` | passenger | `https://drive.gozipp.app` | Driver app switch link |
+| `NEXT_PUBLIC_PASSENGER_URL` | admin | `https://gozipp.app` | Cross-app links |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | all web apps | empty | Optional while media goes through the Nest `/upload` endpoints |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | passenger, driver | empty | CAPTCHA disabled when empty |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | passenger, driver | empty | Web push disabled when empty |
+| `NEXT_PUBLIC_OTP_PROVIDER` | passenger, driver | `firebase` | Keep `firebase` in production |
+
+`.dockerignore` excludes `**/.env*`, so secrets can never leak into an image through `COPY . .`.
+
 ## Rules
 
 - Any variable named `ALLOW_*` should default to `false` outside local development.
 - Any credential placeholder must be replaced before staging.
 - If a variable is required by production boot checks, do not deploy without it.
 - Backend boot fails in production when `DB_*`, `REDIS_URL`, `JWT_SECRET`, `WALLET_SECRET`, `PIN_PEPPER` or `ALLOWED_ORIGINS` is missing; `JWT_SECRET` must be >= 64 chars and `PIN_PEPPER` >= 32 chars.
-- `NEST_API_URL` does not block API boot; if it is missing the web apps fall back to localhost and server-side calls will fail.
+- `NEST_API_URL` does not block API boot, but a missing value fails the admin image build and makes the passenger image proxy `/api/v1/*` to a dead host.
 - Phase 1 should never depend on mock OTP or registration bypass in staging or production.
 

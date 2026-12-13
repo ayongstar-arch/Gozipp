@@ -1,5 +1,16 @@
 # Build production images in CI and push them to GitHub Container Registry.
 # The 2 GB AWS Web Hosting (M-Growth) server only pulls these images; it never builds.
+#
+# Next.js bakes server rewrites and every NEXT_PUBLIC_* value into the bundle at
+# build time, so all environment-specific configuration is passed as build args
+# here. Configure them once as repository variables (Settings > Secrets and
+# variables > Actions > Variables):
+#   NEXT_PUBLIC_API_URL, NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_APP_URL,
+#   NEXT_PUBLIC_DRIVER_APP_URL, NEXT_PUBLIC_PASSENGER_URL,
+#   NEXT_PUBLIC_PRIVACY_URL, NEXT_PUBLIC_TERMS_URL,
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+#   NEXT_PUBLIC_TURNSTILE_SITE_KEY, NEXT_PUBLIC_FIREBASE_VAPID_KEY,
+#   NEXT_PUBLIC_OTP_PROVIDER, NEST_API_URL
 name: build-images
 
 on:
@@ -33,12 +44,97 @@ jobs:
         id: img
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/gozipp-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve build args
+        id: buildargs
+        env:
+          SVC: ${{ matrix.service }}
+          NEST_API_URL: ${{ vars.NEST_API_URL || 'http://gozipp-api:3000' }}
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_SOCKET_URL: ${{ vars.NEXT_PUBLIC_SOCKET_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL || 'https://gozipp.app' }}
+          NEXT_PUBLIC_DRIVER_APP_URL: ${{ vars.NEXT_PUBLIC_DRIVER_APP_URL || 'https://drive.gozipp.app' }}
+          NEXT_PUBLIC_PASSENGER_URL: ${{ vars.NEXT_PUBLIC_PASSENGER_URL || 'https://gozipp.app' }}
+          NEXT_PUBLIC_PRIVACY_URL: ${{ vars.NEXT_PUBLIC_PRIVACY_URL || 'https://gozipp.app/privacy' }}
+          NEXT_PUBLIC_TERMS_URL: ${{ vars.NEXT_PUBLIC_TERMS_URL || 'https://gozipp.app/terms' }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          NEXT_PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_VAPID_KEY }}
+          NEXT_PUBLIC_OTP_PROVIDER: ${{ vars.NEXT_PUBLIC_OTP_PROVIDER || 'firebase' }}
+        run: |
+          set -euo pipefail
+
+          if [ "$SVC" != "api" ] && [ -z "${NEXT_PUBLIC_API_URL:-}" ]; then
+            echo "::error::Repository variable NEXT_PUBLIC_API_URL is required to build $SVC (the app would call localhost)."
+            exit 1
+          fi
+
+          # Normalise optional values so `set -u` never trips on an unset variable.
+          : "${NEXT_PUBLIC_SOCKET_URL:=}"
+          : "${NEXT_PUBLIC_APP_URL:=}"
+          : "${NEXT_PUBLIC_DRIVER_APP_URL:=}"
+          : "${NEXT_PUBLIC_PASSENGER_URL:=}"
+          : "${NEXT_PUBLIC_PRIVACY_URL:=}"
+          : "${NEXT_PUBLIC_TERMS_URL:=}"
+          : "${NEXT_PUBLIC_SUPABASE_URL:=}"
+          : "${NEXT_PUBLIC_SUPABASE_ANON_KEY:=}"
+          : "${NEXT_PUBLIC_TURNSTILE_SITE_KEY:=}"
+          : "${NEXT_PUBLIC_FIREBASE_VAPID_KEY:=}"
+          : "${NEXT_PUBLIC_OTP_PROVIDER:=firebase}"
+
+          emit() { printf '%s=%s\n' "$1" "${2:-}"; }
+          shared() {
+            emit NEXT_PUBLIC_API_URL "$NEXT_PUBLIC_API_URL"
+            emit NEXT_PUBLIC_SOCKET_URL "${NEXT_PUBLIC_SOCKET_URL:-$NEXT_PUBLIC_API_URL}"
+            emit NEXT_PUBLIC_SUPABASE_URL "$NEXT_PUBLIC_SUPABASE_URL"
+            emit NEXT_PUBLIC_SUPABASE_ANON_KEY "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            emit NEXT_PUBLIC_TURNSTILE_SITE_KEY "$NEXT_PUBLIC_TURNSTILE_SITE_KEY"
+            emit NEXT_PUBLIC_FIREBASE_VAPID_KEY "$NEXT_PUBLIC_FIREBASE_VAPID_KEY"
+            emit NEXT_PUBLIC_OTP_PROVIDER "$NEXT_PUBLIC_OTP_PROVIDER"
+          }
+
+          {
+            echo 'args<<__BUILD_ARGS__'
+            case "$SVC" in
+              api)
+                : # no build-time configuration
+                ;;
+              passenger)
+                emit NEST_API_URL "$NEST_API_URL"
+                shared
+                emit NEXT_PUBLIC_APP_URL "$NEXT_PUBLIC_APP_URL"
+                emit NEXT_PUBLIC_DRIVER_APP_URL "$NEXT_PUBLIC_DRIVER_APP_URL"
+                emit NEXT_PUBLIC_PRIVACY_URL "$NEXT_PUBLIC_PRIVACY_URL"
+                emit NEXT_PUBLIC_TERMS_URL "$NEXT_PUBLIC_TERMS_URL"
+                ;;
+              admin)
+                emit NEST_API_URL "$NEST_API_URL"
+                emit NEXT_PUBLIC_API_URL "$NEXT_PUBLIC_API_URL"
+                emit NEXT_PUBLIC_PASSENGER_URL "$NEXT_PUBLIC_PASSENGER_URL"
+                emit NEXT_PUBLIC_SUPABASE_URL "$NEXT_PUBLIC_SUPABASE_URL"
+                emit NEXT_PUBLIC_SUPABASE_ANON_KEY "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+                ;;
+              driver)
+                shared
+                emit NEXT_PUBLIC_APP_URL "$NEXT_PUBLIC_APP_URL"
+                emit NEXT_PUBLIC_PRIVACY_URL "$NEXT_PUBLIC_PRIVACY_URL"
+                emit NEXT_PUBLIC_TERMS_URL "$NEXT_PUBLIC_TERMS_URL"
+                ;;
+              *)
+                echo "Unknown service: $SVC" >&2
+                exit 1
+                ;;
+            esac
+            echo '__BUILD_ARGS__'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.${{ matrix.service }}
           platforms: linux/amd64
           push: true
+          build-args: ${{ steps.buildargs.outputs.args }}
           tags: |
             ${{ steps.img.outputs.name }}:latest
             ${{ steps.img.outputs.name }}:${{ github.sha }}

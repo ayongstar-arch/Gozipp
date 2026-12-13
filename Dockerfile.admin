@@ -15,6 +15,21 @@ RUN npm install --legacy-peer-deps
 
 COPY . .
 
+# --- Build-time configuration (baked into the Next.js bundle) ---
+# /api/v1/admin, /upload and /public rewrites are compiled from NEST_API_URL,
+# and web-admin refuses to build in production without it.
+ARG NEST_API_URL=http://gozipp-api:3000
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_PASSENGER_URL=https://gozipp.app
+ARG NEXT_PUBLIC_SUPABASE_URL
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+ENV NEST_API_URL=$NEST_API_URL \
+    NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_PASSENGER_URL=$NEXT_PUBLIC_PASSENGER_URL \
+    NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
