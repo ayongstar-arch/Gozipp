@@ -21,3 +21,7 @@ docker image prune -f >/dev/null
 echo "Deployed tag: ${GOZIPP_IMAGE_TAG}"
 $COMPOSE ps --format 'table {{.Name}}\t{{.Status}}'
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
+
+echo
+echo "Nightly DB backup (install once, server time is UTC):"
+echo "  (crontab -l 2>/dev/null; echo '15 19 * * * cd $(pwd) && bash scripts/aws/backup-db.sh >> /var/log/gozipp-backup.log 2>&1') | crontab -"

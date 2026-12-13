@@ -1,0 +1,7 @@
+# Shell scripts, Dockerfiles and nginx configs must keep LF endings so they
+# still run on the Linux host when the repository is edited on Windows.
+*.sh                text eol=lf
+Dockerfile*         text eol=lf
+nginx/**            text eol=lf
+*.yml               text eol=lf
+*.yaml              text eol=lf
