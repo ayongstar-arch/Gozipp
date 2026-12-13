@@ -15,7 +15,9 @@ name: build-images
 
 on:
   push:
-    branches: [main]
+    # The feature branch is listed so images can be built before the branch is
+    # merged to main. Remove it once the merge is done.
+    branches: [main, security/auth-hardening-onboarding-adminapi]
   workflow_dispatch:
 
 permissions:
