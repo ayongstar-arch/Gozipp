@@ -211,6 +211,10 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      # TLS: certificates issued by scripts/aws/setup-tls.sh (read-only here)
+      - ./data/letsencrypt:/etc/letsencrypt:ro
+      - ./data/certbot-webroot:/var/www/certbot:ro
+      - ./data/nginx-tls:/etc/nginx/tls:ro
     depends_on:
       - gozipp-api
       - gozipp-passenger

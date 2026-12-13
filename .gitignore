@@ -56,3 +56,8 @@ temp.*
 *.exe
 __pycache__/
 .claude/settings.local.json
+
+# Host-side TLS state (certificates, ACME challenges, generated nginx config)
+/data/letsencrypt/
+/data/certbot-webroot/
+/data/nginx-tls/

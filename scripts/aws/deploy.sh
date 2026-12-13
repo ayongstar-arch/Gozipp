@@ -29,6 +29,9 @@ for flag in ALLOW_TEST_OTP ALLOW_REGISTRATION_WITHOUT_OTP MOCK_SMS SEED_DEMO_DAT
 done
 swapon --show | grep -q . || echo "WARNING: no swap active; run setup-vps.sh first (2 GB swap recommended)"
 
+# TLS state lives on the host and is bind-mounted into the gateway container.
+mkdir -p data/letsencrypt data/certbot-webroot data/nginx-tls
+
 $COMPOSE pull gozipp-api gozipp-passenger gozipp-admin gozipp-driver
 $COMPOSE up -d --no-build --remove-orphans
 docker image prune -f >/dev/null
@@ -38,5 +41,10 @@ $COMPOSE ps --format 'table {{.Name}}\t{{.Status}}'
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
 
 echo
+if [ ! -f data/nginx-tls/gozipp-ssl.conf ]; then
+  echo "HTTPS is not configured yet. Run once: bash scripts/aws/setup-tls.sh"
+fi
 echo "Nightly DB backup (install once, server time is UTC):"
 echo "  (crontab -l 2>/dev/null; echo '15 19 * * * cd $(pwd) && bash scripts/aws/backup-db.sh >> /var/log/gozipp-backup.log 2>&1') | crontab -"
+echo "Daily certificate renewal (install once):"
+echo "  (crontab -l 2>/dev/null; echo '15 3 * * * cd $(pwd) && bash scripts/aws/renew-tls.sh >> /var/log/gozipp-tls.log 2>&1') | crontab -"

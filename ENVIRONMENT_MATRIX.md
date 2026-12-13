@@ -101,6 +101,19 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 
 `.dockerignore` excludes `**/.env*`, so secrets can never leak into an image through `COPY . .`.
 
+## TLS (nginx + certbot on the same server)
+
+| Variable | Required | Notes |
+|---|---|---|
+| `TLS_EMAIL` | yes | Let's Encrypt contact address for expiry warnings |
+| `TLS_DOMAINS` | yes | Comma-separated SAN list; the first entry is the primary (`data/letsencrypt/live/<primary>`) |
+| `TLS_STAGING` | no | `true` while testing, to avoid Let's Encrypt rate limits |
+
+- `scripts/aws/setup-tls.sh` issues the certificate with the HTTP-01 webroot challenge, writes `data/nginx-tls/gozipp-ssl.conf` from `nginx/tls/gozipp-ssl.conf.example`, then reloads nginx.
+- `scripts/aws/renew-tls.sh` runs `certbot renew` and reloads nginx; install it as a daily cron job.
+- `data/letsencrypt`, `data/certbot-webroot` and `data/nginx-tls` are gitignored host directories bind-mounted into the gateway container.
+- Port 80 only serves ACME challenges and redirects to HTTPS (except `/health`, which stays reachable for ALB target groups).
+
 ## Rules
 
 - Any variable named `ALLOW_*` should default to `false` outside local development.
@@ -109,4 +122,5 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 - Backend boot fails in production when `DB_*`, `REDIS_URL`, `JWT_SECRET`, `WALLET_SECRET`, `PIN_PEPPER` or `ALLOWED_ORIGINS` is missing; `JWT_SECRET` must be >= 64 chars and `PIN_PEPPER` >= 32 chars.
 - `NEST_API_URL` does not block API boot, but a missing value fails the admin image build and makes the passenger image proxy `/api/v1/*` to a dead host.
 - Phase 1 should never depend on mock OTP or registration bypass in staging or production.
+- `ALLOWED_ORIGINS` in production must list the HTTPS origins (`https://gozipp.app`, `https://admin.gozipp.app`, `https://driver.gozipp.app`), matching `TLS_DOMAINS`.
 
