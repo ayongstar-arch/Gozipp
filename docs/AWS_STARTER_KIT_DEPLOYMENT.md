@@ -69,6 +69,7 @@ Mandatory changes from the example:
 | `ALLOWED_ORIGINS` | `https://gozipp.app,https://admin.gozipp.app,https://driver.gozipp.app` |
 | `TLS_EMAIL`, `TLS_DOMAINS` | `ops@gozipp.app`, `gozipp.app,www.gozipp.app,api.gozipp.app,admin.gozipp.app,driver.gozipp.app` |
 | `AWS_*`, `AWS_S3_BUCKET`, `AWS_S3_PRIVATE_BUCKET` | credentials + two distinct buckets |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | single-line service-account JSON (no files are mounted into the container) |
 
 `deploy.sh` refuses to run while `NODE_ENV=development`, `ALLOW_TEST_OTP=true`,
 `ALLOW_REGISTRATION_WITHOUT_OTP=true`, `MOCK_SMS=true` or `SEED_DEMO_DATA=true`.
