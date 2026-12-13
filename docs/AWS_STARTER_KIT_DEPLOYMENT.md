@@ -147,6 +147,7 @@ Checks container count, HTTP→HTTPS redirect, passenger/admin/driver pages,
 | 502 on API host | API container restarting (boot checks) | `docker compose -f docker-compose.aws.yml logs gozipp-api` |
 | WebSocket fails behind HTTPS | proxy headers | gateway already sets `Upgrade`/`Connection`; check the browser uses `wss://` |
 | OOM kills | 2 GB is tight | `docker stats`, keep Next heaps at 160 MB, consider a 4 GB plan |
+| API crash-loops with `Missing required production environment variables: AWS_*` | storage credentials absent | set `AWS_*` and both bucket names; otherwise uploads would be written to container disk and lost on the next deploy |
 
 ## 10. Known limits
 

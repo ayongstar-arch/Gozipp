@@ -9,7 +9,8 @@ COMPOSE="docker compose -f docker-compose.aws.yml"
 export GOZIPP_IMAGE_TAG="${1:-latest}"
 
 [ -f .env ] || { echo "Missing .env"; exit 1; }
-for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET WALLET_SECRET; do
+for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET WALLET_SECRET \
+         AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION AWS_S3_BUCKET AWS_S3_PRIVATE_BUCKET; do
   grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env"; exit 1; }
 done
 
