@@ -118,7 +118,7 @@ geom        geography(Point,4326)
 updated_at  timestamptz
 ```
 
-**映射 7 สถานะ §6.3 → 5 + 2 derived**
+**การแปลง 7 สถานะ §6.3 → 5 + 2 derived**
 | DAR | ที่เก็บจริง |
 |---|---|
 | Offline / Available / Assigned / On Mission / Temporarily Unavailable | `public_provider_availability.status` |
