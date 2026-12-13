@@ -3,6 +3,7 @@
 # ==============================================================================
 FROM node:20-alpine AS builder
 WORKDIR /app
+RUN apk add --no-cache python3 make g++
 
 COPY package*.json ./
 COPY apps/mobile-driver/package.json ./apps/mobile-driver/
@@ -11,7 +12,7 @@ COPY apps/web-passenger/package.json ./apps/web-passenger/
 COPY packages/api/package.json ./packages/api/
 COPY .npmrc ./
 
-RUN npm install --legacy-peer-deps
+RUN npm ci --legacy-peer-deps
 
 COPY . .
 RUN npm run build -w @gozipp/api

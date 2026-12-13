@@ -113,6 +113,7 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 - `scripts/aws/renew-tls.sh` runs `certbot renew` and reloads nginx; install it as a daily cron job.
 - `data/letsencrypt`, `data/certbot-webroot` and `data/nginx-tls` are gitignored host directories bind-mounted into the gateway container.
 - Port 80 only serves ACME challenges and redirects to HTTPS (except `/health`, which stays reachable for ALB target groups).
+- `ALERT_WEBHOOK_URL` (optional) receives a JSON `{"text": "..."}` POST from `scripts/aws/verify-deploy.sh --alert` when any check fails.
 
 ## Rules
 
