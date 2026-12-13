@@ -51,7 +51,7 @@ jobs:
         env:
           SVC: ${{ matrix.service }}
           NEST_API_URL: ${{ vars.NEST_API_URL || 'http://gozipp-api:3000' }}
-          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL || 'https://api.gozipp.app' }}
           NEXT_PUBLIC_SOCKET_URL: ${{ vars.NEXT_PUBLIC_SOCKET_URL }}
           NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL || 'https://gozipp.app' }}
           NEXT_PUBLIC_DRIVER_APP_URL: ${{ vars.NEXT_PUBLIC_DRIVER_APP_URL || 'https://drive.gozipp.app' }}
@@ -66,9 +66,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ "$SVC" != "api" ] && [ -z "${NEXT_PUBLIC_API_URL:-}" ]; then
-            echo "::error::Repository variable NEXT_PUBLIC_API_URL is required to build $SVC (the app would call localhost)."
-            exit 1
+          if [ "$SVC" != "api" ]; then
+            if printf '%s' "$NEXT_PUBLIC_API_URL" | grep -Eq 'localhost|127\.0\.0\.1|railway\.app'; then
+              echo "::error::NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} is a development/staging URL; production images must call the production API."
+              exit 1
+            fi
+            echo "Using NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} for ${SVC} (override with the repository variable of the same name)"
           fi
 
           # Normalise optional values so `set -u` never trips on an unset variable.
