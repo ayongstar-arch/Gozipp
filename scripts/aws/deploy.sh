@@ -12,6 +12,21 @@ export GOZIPP_IMAGE_TAG="${1:-latest}"
 for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET WALLET_SECRET; do
   grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env"; exit 1; }
 done
+
+# Guard against deploying a development .env or OTP/captcha bypasses to production.
+if grep -qE '^NODE_ENV=development' .env; then
+  echo "Refusing to deploy: .env still has NODE_ENV=development"
+  exit 1
+fi
+for flag in ALLOW_TEST_OTP ALLOW_REGISTRATION_WITHOUT_OTP MOCK_SMS SEED_DEMO_DATA; do
+  value=$(grep -E "^${flag}=" .env | tail -1 | cut -d= -f2- \
+    | sed -e 's/[[:space:]]*#.*//' -e 's/["[:space:]]//g' \
+    | tr '[:upper:]' '[:lower:]')
+  if [ "$value" = "true" ]; then
+    echo "Refusing to deploy: ${flag}=true is for local development only"
+    exit 1
+  fi
+done
 swapon --show | grep -q . || echo "WARNING: no swap active; run setup-vps.sh first (2 GB swap recommended)"
 
 $COMPOSE pull gozipp-api gozipp-passenger gozipp-admin gozipp-driver
