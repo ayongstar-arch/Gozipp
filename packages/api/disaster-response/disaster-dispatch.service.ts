@@ -135,36 +135,48 @@ export class DisasterDispatchService {
 
   /** DAR §7.3 — provider-facing: list current dispatch offers/proposals. */
   async listOffersForProvider(providerId: string): Promise<{
+    assignmentId: string;
     incidentId: string;
     category: string;
     priority: string;
     incidentState: string;
+    affectedCount: number | null;
+    addressText: string | null;
     distanceMeters: number;
+    offeredAt: Date | null;
   }[]> {
+    // Only this provider's own outstanding offers, and always with the
+    // assignment id — without it the team literally could not accept.
     const rows: any[] = await this.dataSource.query(
-      `SELECT i.id AS incident_id,
+      `SELECT a.id AS assignment_id,
+              i.id AS incident_id,
               i.category,
               i.priority,
               i.incident_state AS "incidentState",
+              i.affected_count AS "affectedCount",
+              i.address_text AS "addressText",
+              a.created_at AS "offeredAt",
               ST_Distance(pa.geom, i.geom) AS distance_meters
-       FROM public_provider_availability pa
-       JOIN public_providers p ON p.id = pa.provider_id AND p.status = 'ACTIVE'
-       JOIN public_incident_details i ON i.incident_state NOT IN ('RESOLVED','CANCELLED','REFERRED','UNABLE_TO_COMPLETE')
-         AND (ST_DWithin(pa.geom, i.geom, 50000) OR TRUE)
-       WHERE pa.provider_id = $1
-         AND pa.status = 'AVAILABLE'
-       GROUP BY i.id, i.category, i.priority, i.incident_state, ST_Distance(pa.geom, i.geom)
-       ORDER BY ST_Distance(pa.geom, i.geom) ASC
-      `,
+         FROM public_service_assignments a
+         JOIN public_service_requests r ON r.id = a.request_id
+         JOIN public_incident_details i ON i.request_id = r.id
+         LEFT JOIN public_provider_availability pa ON pa.provider_id = a.provider_id
+        WHERE a.provider_id = $1
+          AND a.status = 'ASSIGNED'
+        ORDER BY a.created_at ASC`,
       [providerId],
     );
 
     return rows.map((row) => ({
+      assignmentId: row.assignment_id,
       incidentId: row.incident_id,
       category: row.category,
       priority: row.priority,
-      incidentState: row.incident_state,
+      incidentState: row.incidentState,
+      affectedCount: row.affectedCount === null ? null : Number(row.affectedCount),
+      addressText: row.addressText ?? null,
       distanceMeters: row.distance_meters ? Number(row.distance_meters) : 999999,
+      offeredAt: row.offeredAt ?? null,
     }));
   }
 

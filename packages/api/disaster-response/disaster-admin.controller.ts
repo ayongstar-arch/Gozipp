@@ -20,6 +20,7 @@ import { DisasterCapabilityService } from './disaster-capability.service';
 import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterDispatchService } from './disaster-dispatch.service';
 import { DisasterMapService } from './disaster-map.service';
+import { DisasterInboxService } from './disaster-inbox.service';
 import {
   AssignIncidentDto,
   CloseIncidentDto,
@@ -59,7 +60,37 @@ export class DisasterAdminController {
     private readonly availability: DisasterAvailabilityService,
     private readonly dispatch: DisasterDispatchService,
     private readonly map: DisasterMapService,
+    private readonly inbox: DisasterInboxService,
   ) {}
+
+  /* ------------------------------------------------------- notifications */
+
+  /**
+   * The dispatch desk's own inbox. Socket events are instant but ephemeral; a
+   * dispatcher who opens the console after an incident was filed still needs to
+   * see it.
+   */
+  @Get('notifications')
+  @Roles(...DISASTER_READ_ROLES)
+  listNotifications(@Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    return this.inbox.list(
+      { kind: 'ADMIN' },
+      Number.isFinite(parsed) && parsed > 0 ? parsed : 50,
+    );
+  }
+
+  @Post('notifications/read-all')
+  @Roles(...DISASTER_ADMIN_ROLES)
+  readAllNotifications() {
+    return this.inbox.markAllRead({ kind: 'ADMIN' });
+  }
+
+  @Post('notifications/:notificationId/read')
+  @Roles(...DISASTER_ADMIN_ROLES)
+  readNotification(@Param('notificationId') notificationId: string) {
+    return this.inbox.markRead({ kind: 'ADMIN' }, notificationId);
+  }
 
   /* ------------------------------------------------------------ overview */
 

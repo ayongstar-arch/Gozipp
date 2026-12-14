@@ -1,10 +1,22 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import {
   NetworkEnabledGuard,
   NetworkJwtFamilyGuard,
   NetworkTokenFamilies,
 } from '../public-platform/network-tenant.guards';
 import { DisasterIncidentService } from './disaster-incident.service';
+import { DisasterAlertService } from './disaster-alert.service';
+import { DisasterInboxService } from './disaster-inbox.service';
 import { CreateIncidentDto } from './disaster-response.dtos';
 
 /**
@@ -18,7 +30,11 @@ import { CreateIncidentDto } from './disaster-response.dtos';
 @UseGuards(NetworkEnabledGuard, NetworkJwtFamilyGuard)
 @NetworkTokenFamilies('PASSENGER')
 export class DisasterCitizenController {
-  constructor(private readonly incidents: DisasterIncidentService) {}
+  constructor(
+    private readonly incidents: DisasterIncidentService,
+    private readonly alerts: DisasterAlertService,
+    private readonly inbox: DisasterInboxService,
+  ) {}
 
   @Post('requests')
   create(@Req() req: any, @Body() dto: CreateIncidentDto) {
@@ -38,5 +54,42 @@ export class DisasterCitizenController {
       return this.incidents.getById('00000000-0000-0000-0000-000000000000');
     }
     return incident;
+  }
+
+  /* ------------------------------------------------- in-app notifications */
+
+  /**
+   * The citizen's own inbox. Only the requester's user id is ever addressed, so
+   * one passenger can never read another passenger's disaster messages.
+   */
+  @Get('notifications')
+  listNotifications(@Req() req: any, @Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    return this.inbox.list(
+      { kind: 'USER', id: String(req.user?.id) },
+      Number.isFinite(parsed) && parsed > 0 ? parsed : 50,
+    );
+  }
+
+  @Post('notifications/read-all')
+  readAllNotifications(@Req() req: any) {
+    return this.inbox.markAllRead({ kind: 'USER', id: String(req.user?.id) });
+  }
+
+  @Post('notifications/:notificationId/read')
+  readNotification(@Req() req: any, @Param('notificationId') notificationId: string) {
+    return this.inbox.markRead({ kind: 'USER', id: String(req.user?.id) }, notificationId);
+  }
+
+  /* ----------------------------------------------------- public alert feed */
+
+  /** Published, public, unexpired alerts. The same feed the map/banner uses. */
+  @Get('alerts')
+  listAlerts(@Query('category') category?: string, @Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    return this.alerts.listPublic(
+      category,
+      Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 200) : 20,
+    );
   }
 }

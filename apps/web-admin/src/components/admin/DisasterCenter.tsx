@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { adminFetch } from '@/lib/adminApi';
+import { io, type Socket } from 'socket.io-client';
 import {
   AlertTriangle,
+  Bell,
   Building2,
   CheckCircle2,
   Loader2,
@@ -107,6 +109,22 @@ export default function DisasterCenter() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [overrideReason, setOverrideReason] = useState('');
 
+  const [inbox, setInbox] = useState<{ items: any[]; unread: number }>({ items: [], unread: 0 });
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const socketRef = useRef<Socket | null>(null);
+
+  const loadInbox = useCallback(async () => {
+    try {
+      setInbox(await adminFetch('/api/v1/admin/disaster/notifications'));
+    } catch {
+      // The inbox is an aid, never a reason to block the console.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadInbox();
+  }, [loadInbox]);
+
   const load = useCallback(async (which: Tab) => {
     setLoading(true);
     setError(null);
@@ -133,6 +151,52 @@ export default function DisasterCenter() {
   useEffect(() => {
     load(tab);
   }, [tab, load]);
+
+  /**
+   * Live desk feed: the `/disaster` namespace puts an admin token in the
+   * `disaster:admin` room, so a new incident or a team's answer shows up
+   * without pressing refresh. Socket is the instant signal; the inbox below is
+   * what survives a closed laptop.
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const wsBase = process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL || '';
+    const socket = io(`${wsBase}/disaster`, {
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+    });
+    socketRef.current = socket;
+
+    const onDisasterEvent = () => {
+      void loadInbox();
+      load(tab);
+    };
+    for (const event of [
+      'DISASTER_INCIDENT_CREATED',
+      'DISASTER_INCIDENT_UPDATED',
+      'DISASTER_OFFER_ACCEPTED',
+      'DISASTER_OFFER_DECLINED',
+      'DISASTER_SAFETY_UNCONFIRMED',
+      'DISASTER_ALERT_PUBLISHED',
+      'DISASTER_TEAM_AVAILABILITY',
+    ]) {
+      socket.on(event, onDisasterEvent);
+    }
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [load, loadInbox, tab]);
+
+  const markInboxRead = async () => {
+    try {
+      await adminFetch('/api/v1/admin/disaster/notifications/read-all', { method: 'POST' });
+      await loadInbox();
+    } catch {
+      // ignore
+    }
+  };
 
   const run = async (fn: () => Promise<any>, message: string) => {
     setError(null);
@@ -209,11 +273,52 @@ export default function DisasterCenter() {
             ตรวจรับเหตุ มอบหมายทีม ประกาศภัย และจัดการที่พักพิง — เฉพาะเจ้าหน้าที่เท่านั้น
           </p>
         </div>
-        <button className={btnCls} onClick={() => load(tab)} disabled={loading}>
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          รีเฟรช
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            className="relative rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-200 hover:bg-slate-800"
+            onClick={() => setInboxOpen((open) => !open)}
+            aria-label="การแจ้งเตือนศูนย์ภัยพิบัติ"
+          >
+            <Bell className="h-4 w-4" />
+            {inbox.unread > 0 && (
+              <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">
+                {inbox.unread}
+              </span>
+            )}
+          </button>
+          <button className={btnCls} onClick={() => load(tab)} disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            รีเฟรช
+          </button>
+        </div>
       </header>
+
+      {inboxOpen && (
+        <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-100">การแจ้งเตือนศูนย์ภัยพิบัติ</h2>
+            {inbox.unread > 0 && (
+              <button className="text-xs text-cyan-300 underline" onClick={() => void markInboxRead()}>
+                อ่านทั้งหมด
+              </button>
+            )}
+          </div>
+          {inbox.items.length === 0 && <p className="text-xs text-slate-500">ยังไม่มีการแจ้งเตือน</p>}
+          <ul className="divide-y divide-slate-800">
+            {inbox.items.slice(0, 20).map((item) => (
+              <li key={item.id} className="py-2">
+                <p className={`text-sm ${item.readAt ? 'text-slate-400' : 'font-medium text-slate-100'}`}>
+                  {item.title}
+                </p>
+                <p className="text-xs text-slate-400">{item.body}</p>
+                <p className="text-[10px] text-slate-500">
+                  {new Date(item.createdAt).toLocaleString('th-TH')}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {error && <div className="rounded-lg border border-rose-800 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">{error}</div>}
       {notice && <div className="rounded-lg border border-emerald-800 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-200">{notice}</div>}

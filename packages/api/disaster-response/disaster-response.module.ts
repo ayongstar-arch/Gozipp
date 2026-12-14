@@ -9,6 +9,7 @@ import { DisasterHazardService } from './disaster-hazard.service';
 import { DisasterLocationService } from './disaster-location.service';
 import { DisasterMapService } from './disaster-map.service';
 import { DisasterNotifyService } from './disaster-notify.service';
+import { DisasterInboxService } from './disaster-inbox.service';
 import { DisasterRetentionService } from './disaster-retention.service';
 import { DisasterSafetyGateService } from './disaster-safety-gate.service';
 import { DisasterResponseGateway } from './disaster-response.gateway';
@@ -34,6 +35,7 @@ import { DisasterAdminController } from './disaster-admin.controller';
     DisasterLocationService,
     DisasterMapService,
     DisasterNotifyService,
+    DisasterInboxService,
     DisasterRetentionService,
     DisasterSafetyGateService,
     DisasterResponseGateway,

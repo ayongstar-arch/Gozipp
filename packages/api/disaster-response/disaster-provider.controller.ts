@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import {
   NetworkEnabledGuard,
   NetworkJwtFamilyGuard,
@@ -7,6 +7,7 @@ import {
 import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterCapabilityService } from './disaster-capability.service';
 import { DisasterDispatchService } from './disaster-dispatch.service';
+import { DisasterInboxService } from './disaster-inbox.service';
 import { DeclareProviderId } from './disaster-controller.util';
 import {
   AssignmentProgressDto,
@@ -28,6 +29,7 @@ export class DisasterProviderController {
     private readonly dispatch: DisasterDispatchService,
     private readonly availability: DisasterAvailabilityService,
     private readonly capabilities: DisasterCapabilityService,
+    private readonly inbox: DisasterInboxService,
   ) {}
 
   @Get('offers')
@@ -72,5 +74,30 @@ export class DisasterProviderController {
   @Get('capabilities')
   listCapabilities(@Req() req: any) {
     return this.capabilities.list(DeclareProviderId(req));
+  }
+
+  /* ------------------------------------------------- in-app notifications */
+
+  /** The team's own inbox: offers, expiries and dispatch decisions. */
+  @Get('notifications')
+  listNotifications(@Req() req: any, @Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    return this.inbox.list(
+      { kind: 'PROVIDER', id: DeclareProviderId(req) },
+      Number.isFinite(parsed) && parsed > 0 ? parsed : 50,
+    );
+  }
+
+  @Post('notifications/read-all')
+  readAllNotifications(@Req() req: any) {
+    return this.inbox.markAllRead({ kind: 'PROVIDER', id: DeclareProviderId(req) });
+  }
+
+  @Post('notifications/:notificationId/read')
+  readNotification(@Req() req: any, @Param('notificationId') notificationId: string) {
+    return this.inbox.markRead(
+      { kind: 'PROVIDER', id: DeclareProviderId(req) },
+      notificationId,
+    );
   }
 }
