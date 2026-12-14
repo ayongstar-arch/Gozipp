@@ -15,12 +15,14 @@ import { DisasterResponseGateway } from './disaster-response.gateway';
 
 import { DisasterCitizenController } from './disaster-citizen.controller';
 import { DisasterProviderController } from './disaster-provider.controller';
+import { DisasterAdminController } from './disaster-admin.controller';
 
 @Module({
   imports: [PublicPlatformModule],
   controllers: [
     DisasterCitizenController,
     DisasterProviderController,
+    DisasterAdminController,
   ],
   providers: [
     DisasterIncidentService,

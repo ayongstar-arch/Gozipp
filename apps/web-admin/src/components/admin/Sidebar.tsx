@@ -17,6 +17,7 @@ import {
   LifeBuoy,
   Megaphone,
   UserCog,
+  Siren,
   PanelLeftClose,
   PanelLeft,
   X,
@@ -45,6 +46,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'zones', label: 'พื้นที่ให้บริการ & โซนนำร่อง', permission: 'view_warroom', icon: MapPinned, badge: 'PILOT' },
       { id: 'queue', label: 'คิววิน & จุดตั้งวิน', permission: 'manage_queue', icon: ListOrdered },
       { id: 'broadcast', label: 'ส่งประกาศข่าวสารสด', permission: 'manage_broadcast', icon: Megaphone },
+      { id: 'disaster', label: 'ศูนย์ภัยพิบัติ & ช่วยเหลือ', permission: 'manage_disaster', icon: Siren, badge: 'DAR' },
     ],
   },
   {

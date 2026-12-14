@@ -20,6 +20,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string[] }
   finance: { title: 'บัญชีแยกประเภท (GP 0%), เติมแต้ม, คืนเงิน & แคมเปญ', breadcrumb: ['GOZIPP Control', 'Governance', 'Finance & Campaigns'] },
   support: { title: 'ศูนย์บริการลูกค้า ข้อพิพาท & ตรวจสอบย้อนรอยทริป (CS Helpdesk)', breadcrumb: ['GOZIPP Control', 'Governance', 'CS Helpdesk'] },
   broadcast: { title: 'ศูนย์ส่งประกาศข่าวสาร & แจ้งเตือนรายพื้นที่ (Broadcast CMS)', breadcrumb: ['GOZIPP Control', 'Operations', 'Broadcast CMS'] },
+  disaster: { title: 'ศูนย์ภัยพิบัติ & ช่วยเหลือ (Disaster Response DAR)', breadcrumb: ['GOZIPP Control', 'Operations', 'Disaster Center'] },
   staff: { title: 'จัดการบัญชีพนักงาน Admin, บทบาท RBAC & ขอบเขตจังหวัด', breadcrumb: ['GOZIPP Control', 'Governance', 'Staff & RBAC'] },
   audit: { title: 'บันทึกตรวจสอบความปลอดภัย (Audit Trail)', breadcrumb: ['GOZIPP Control', 'Governance', 'Audit Logs'] },
 };

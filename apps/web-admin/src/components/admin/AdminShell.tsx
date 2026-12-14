@@ -17,6 +17,7 @@ import BroadcastCenterPanel from './BroadcastCenterPanel';
 import SupportDisputeCenter from './SupportDisputeCenter';
 import StaffManagementPanel from './StaffManagementPanel';
 import AuditLogViewer from './AuditLogViewer';
+import DisasterCenter from './DisasterCenter';
 import { useAdminStore } from '@/stores/adminStore';
 
 export default function AdminShell() {
@@ -46,6 +47,8 @@ export default function AdminShell() {
         return <FinancePromotionsPanel />;
       case 'broadcast':
         return <BroadcastCenterPanel />;
+      case 'disaster':
+        return <DisasterCenter />;
       case 'support':
         return <SupportDisputeCenter />;
       case 'staff':

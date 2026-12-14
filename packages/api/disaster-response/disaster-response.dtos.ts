@@ -300,3 +300,12 @@ export class AlertListQueryDto {
   @IsInt() @Min(1) @Max(200) @IsOptional()
   limit?: number;
 }
+
+/** Dispatcher update of a shelter/relief point: new state and, when known, live occupancy. */
+export class UpdateShelterStatusDto {
+  @IsIn(SHELTER_STATUSES as unknown as string[])
+  status: string;
+
+  @IsInt() @Min(0) @Max(100000) @IsOptional()
+  occupancy?: number;
+}

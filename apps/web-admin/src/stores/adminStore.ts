@@ -13,6 +13,7 @@ export type AdminSection =
   | 'finance'
   | 'support'
   | 'broadcast'
+  | 'disaster'
   | 'staff'
   | 'audit';
 
@@ -57,29 +58,29 @@ const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
   SUPER_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
     'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'manage_support',
-    'manage_broadcast', 'manage_staff', 'view_audit',
+    'manage_broadcast', 'manage_disaster', 'manage_staff', 'view_audit',
   ],
   ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
     'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'manage_support',
-    'manage_broadcast', 'view_audit',
+    'manage_broadcast', 'manage_disaster', 'view_audit',
   ],
   OPERATIONS: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_queue',
-    'manage_directory', 'manage_safety', 'manage_support', 'manage_broadcast',
+    'manage_directory', 'manage_safety', 'manage_support', 'manage_broadcast', 'manage_disaster',
   ],
   SECURITY: [
     'view_dashboard', 'view_warroom', 'manage_safety', 'manage_staff', 'view_audit',
   ],
   SAFETY: [
-    'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_safety', 'manage_support', 'view_audit',
+    'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_safety', 'manage_support', 'manage_disaster', 'view_audit',
   ],
   FINANCE: [
     'view_dashboard', 'manage_pricing', 'manage_finance', 'view_audit',
   ],
   REGIONAL_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_queue', 'manage_directory',
-    'manage_support', 'manage_broadcast',
+    'manage_support', 'manage_broadcast', 'manage_disaster',
   ],
   WIN_LEADER: [
     'view_dashboard', 'manage_queue', 'manage_kyc',
