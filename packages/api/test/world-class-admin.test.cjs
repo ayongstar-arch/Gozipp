@@ -111,7 +111,9 @@ test('Phase 1: Unified StationService, #1 Queue Override, and GP 0% Moto+Taxi Pr
     distanceKm: 2.0,
   });
   assert.equal(motoEst.driverCommissionPct, 0);
-  assert.equal(motoEst.driverEarnings, motoEst.estimatedFare);
+  // GP 0%: driver receives 100% of the fare. `driverEarnings` was removed from
+  // FareEstimateResult; the breakdown still states the split explicitly.
+  assert.equal(motoEst.breakdown.driverReceivesPct, 100);
   assert.equal(motoEst.requiresPoints, 3);
 
   const taxiEst = fareSvc.estimateFare({
@@ -124,7 +126,7 @@ test('Phase 1: Unified StationService, #1 Queue Override, and GP 0% Moto+Taxi Pr
     durationMins: 20,
   });
   assert.equal(taxiEst.driverCommissionPct, 0);
-  assert.equal(taxiEst.driverEarnings, taxiEst.estimatedFare);
+  assert.equal(taxiEst.breakdown.driverReceivesPct, 100);
   assert.equal(taxiEst.requiresPoints, 6);
 });
 

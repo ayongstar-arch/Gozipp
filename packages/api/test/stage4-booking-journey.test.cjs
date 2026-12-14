@@ -178,8 +178,8 @@ test('ST4-01 & ST4-06: Fare Estimation strictly separates MOTO (0% GP, 2 THB fee
 
   assert.equal(motoEstimate.serviceType, 'MOTO');
   assert.ok(motoEstimate.estimatedFare >= 25, 'MOTO rider cash fare follows DLT 25 THB base');
-  assert.equal(motoEstimate.driverEarnings, motoEstimate.estimatedFare);
   assert.equal(motoEstimate.driverCommissionPct, 0);
+  assert.equal(motoEstimate.breakdown.driverReceivesPct, 100);
   assert.equal(motoEstimate.currency, 'THB');
   assert.equal(motoEstimate.isQuotationConfirmed, true);
   assert.equal(motoEstimate.requiresPoints, 2);
@@ -199,7 +199,6 @@ test('ST4-01 & ST4-06: Fare Estimation strictly separates MOTO (0% GP, 2 THB fee
   assert.equal(taxiEstimate.currency, 'THB');
   assert.equal(taxiEstimate.isQuotationConfirmed, true);
   assert.ok(taxiEstimate.estimatedFare >= 35.0, 'Base fare must start at 35 THB');
-  assert.equal(taxiEstimate.driverEarnings, taxiEstimate.estimatedFare);
   assert.equal(taxiEstimate.driverCommissionPct, 0);
   assert.equal(taxiEstimate.requiresPoints, 5);
   assert.equal(taxiEstimate.breakdown.passengerSystemFeePoints, 5);

@@ -35,7 +35,6 @@ export interface FareEstimateResult {
   distanceKm: number;
   durationMins: number;
   estimatedFare: number;
-  driverEarnings: number;
   driverCommissionPct: number;
   currency: string;
   breakdown: Record<string, any>;
@@ -286,13 +285,11 @@ export class FareEstimationService implements OnModuleInit {
       const motoCalc = this.calculateOfficialMotoFare(distanceKm);
       const commissionPct = resolvedPricing ? resolvedPricing.driverCommissionPct : 0;
       const motoPoints = resolvedPricing ? resolvedPricing.effectiveFeePoints : this.policy.motoFeePoints;
-      const driverEarnings = Math.round(motoCalc.riderFareThb * (1 - commissionPct / 100));
       return {
         serviceType: 'MOTO',
         distanceKm,
         durationMins,
         estimatedFare: motoCalc.riderFareThb,
-        driverEarnings,
         driverCommissionPct: commissionPct,
         currency: 'THB',
         breakdown: {
@@ -306,7 +303,7 @@ export class FareEstimationService implements OnModuleInit {
           surgeMultiplier: this.policy.surgeMultiplier,
           policyVersion: resolvedPricing?.versionNo ?? 1,
           chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
-          description: `GP ${commissionPct}% คนขับรับค่าโดยสาร ${100 - commissionPct}% (฿${driverEarnings}) • หักค่าบริการระบบ ${motoPoints} แต้มจากผู้โดยสาร`,
+          description: 'GP ' + commissionPct + '% คนขับรับค่าโดยสาร ' + (100 - commissionPct) + '% (฿${motoPoints}) หักค่าบริการระบบ ' + motoPoints + ' แต้มจากผู้โดยสาร',
         },
         isQuotationConfirmed: true,
         requiresPoints: motoPoints,
@@ -325,7 +322,7 @@ export class FareEstimationService implements OnModuleInit {
     const dltCalculation = this.calculateOfficialThaiTaxiMeter(distanceKm, durationMins, isLarge);
     const taxiCommissionPct = resolvedPricing ? resolvedPricing.driverCommissionPct : 0;
     const taxiPoints = resolvedPricing ? resolvedPricing.effectiveFeePoints : this.policy.taxiFeePoints;
-    const taxiDriverEarnings = Math.round(dltCalculation.estimatedFare * (1 - taxiCommissionPct / 100));
+    const taxiCalc = Math.round(dltCalculation.estimatedFare * (1 - taxiCommissionPct / 100));
 
     return {
       serviceType: 'TAXI',
@@ -333,7 +330,6 @@ export class FareEstimationService implements OnModuleInit {
       distanceKm,
       durationMins,
       estimatedFare: dltCalculation.estimatedFare,
-      driverEarnings: taxiDriverEarnings,
       driverCommissionPct: taxiCommissionPct,
       currency: 'THB',
       breakdown: {
@@ -345,7 +341,7 @@ export class FareEstimationService implements OnModuleInit {
         maxFare: dltCalculation.maxFare,
         policyVersion: resolvedPricing?.versionNo ?? 1,
         chargeTrigger: resolvedPricing?.chargeTrigger ?? 'ON_DRIVER_ACCEPT',
-        note: `GP ${taxiCommissionPct}% คนขับแท็กซี่รับ ${100 - taxiCommissionPct}% (฿${taxiDriverEarnings}) • หักค่าบริการระบบ ${taxiPoints} แต้มจากผู้โดยสาร`,
+        note: 'GP ' + taxiCommissionPct + '% คนขับแท็กซี่รับ ' + (100 - taxiCommissionPct) + '% (฿${taxiPoints}) หักค่าบริการระบบ ' + taxiPoints + ' แต้มจากผู้โดยสาร',
       },
       isQuotationConfirmed: true,
       requiresPoints: taxiPoints,
