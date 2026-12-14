@@ -14,6 +14,7 @@ import {
   Siren,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/services/api';
+import { enableDisasterPush } from '@/lib/disasterPush';
 
 /** DAR citizen surface: file a request, watch its state, read verified alerts. */
 
@@ -92,6 +93,9 @@ export default function DisasterCitizenView() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
   const [bellOpen, setBellOpen] = useState(false);
+  const [pushState, setPushState] = useState<'idle' | 'enabled' | 'denied' | 'unsupported' | 'failed'>(
+    'idle',
+  );
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -171,6 +175,24 @@ export default function DisasterCitizenView() {
           <p className="text-xs text-slate-500">GOZIPP ช่วยเหลือสาธารณประโยชน์ · ไม่มีค่าใช้จ่าย</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            className="rounded-full border border-slate-300 px-3 py-2 text-xs"
+            onClick={async () => {
+              const result = await enableDisasterPush('USER');
+              setPushState(result);
+              setNotice(
+                result === 'enabled'
+                  ? 'เปิดแจ้งเตือนบนอุปกรณ์นี้แล้ว แม้ปิดแอปก็จะได้รับแจ้งเตือน'
+                  : result === 'denied'
+                    ? 'คุณไม่อนุญาตการแจ้งเตือน เปิดได้จากตั้งค่าเบราว์เซอร์'
+                    : result === 'unsupported'
+                      ? 'เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนแบบปิดแอป'
+                      : 'เปิดแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่',
+              );
+            }}
+          >
+            {pushState === 'enabled' ? 'เปิดแจ้งเตือนแล้ว' : 'เปิดแจ้งเตือน'}
+          </button>
           <button
             className="relative rounded-full border border-slate-300 p-2"
             onClick={() => setBellOpen((open) => !open)}

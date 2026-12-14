@@ -96,7 +96,9 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 | `NEXT_PUBLIC_PASSENGER_URL` | admin | `https://gozipp.app` | Cross-app links |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | all web apps | empty | Optional while media goes through the Nest `/upload` endpoints |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | passenger, driver | empty | CAPTCHA disabled when empty |
-| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | passenger, driver | empty | Web push disabled when empty |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | passenger, driver, admin | empty | Web push disabled when empty; disaster push (citizen/team/desk) needs it in all three |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` / `FIREBASE_SERVICE_ACCOUNT_PATH` | api | empty | Required for the API to send push; without it disaster push is a no-op and socket + inbox still work |
+| `DISASTER_PUSH_ENABLED` | api | unset | Set `false` to disable disaster Web Push without touching the code |
 | `NEXT_PUBLIC_OTP_PROVIDER` | passenger, driver | `firebase` | Keep `firebase` in production |
 
 `.dockerignore` excludes `**/.env*`, so secrets can never leak into an image through `COPY . .`.

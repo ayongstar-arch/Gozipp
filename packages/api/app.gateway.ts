@@ -46,7 +46,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   ) { }
 
   async onModuleInit() {
-    await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'admin:trip:intervention', 'admin:broadcast');
+    await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'ride:accepted', 'ride:driver-arriving', 'ride:trip-completed', 'ride:trip-cancelled', 'admin:trip:intervention', 'admin:broadcast');
     this.subscriber.on('message', (channel, data) => {
       if (channel === 'ride:requested') {
         void this.offerTripToNextDriver(data);
@@ -57,6 +57,49 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
             this.server.to(`user:${payload.preferredDriverId}`).emit('RIDE_SCHEDULED', payload);
           }
           this.server.to('admin').emit('ADMIN_TRIP_UPDATED', payload);
+        } catch {}
+      } else if (channel === 'ride:accepted') {
+        // Passenger push: notify that driver accepted the trip
+        try {
+          const evt = JSON.parse(data);
+          this.server.to('admin').emit('ADMIN_TRIP_UPDATED', evt);
+          if (evt.passengerId) {
+            // Also notify passenger via push (will be handled by subscriber below)
+            this.server.to(`user:${evt.passengerId}`).emit('TRIP_ACCEPT', {
+              tripId: evt.tripId,
+              driver: evt.driver,
+            });
+          }
+        } catch {}
+      } else if (channel === 'ride:driver-arriving') {
+        // Passenger push: driver is arriving
+        try {
+          const evt = JSON.parse(data);
+          if (evt.passengerId) {
+            this.server.to(`user:${evt.passengerId}`).emit('DRIVER_ARRIVING', {
+              tripId: evt.tripId,
+            });
+          }
+        } catch {}
+      } else if (channel === 'ride:trip-completed') {
+        // Passenger push: trip completed
+        try {
+          const evt = JSON.parse(data);
+          if (evt.passengerId) {
+            this.server.to(`user:${evt.passengerId}`).emit('TRIP_COMPLETED', {
+              tripId: evt.tripId,
+            });
+          }
+        } catch {}
+      } else if (channel === 'ride:trip-cancelled') {
+        // Passenger push: trip cancelled
+        try {
+          const evt = JSON.parse(data);
+          if (evt.passengerId) {
+            this.server.to(`user:${evt.passengerId}`).emit('TRIP_CANCELLED', {
+              tripId: evt.tripId,
+            });
+          }
         } catch {}
       } else if (channel === 'admin:trip:intervention') {
         try {
@@ -398,6 +441,12 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       if (offeredDriverId !== user.userId) throw new UnauthorizedException('Trip was not offered to this driver');
       const result = await this.driverService.acceptTrip(data);
       await this.redis.hdel(`trip:${data.tripId}`, 'offeredDriverId');
+      // Publish ride accepted event for passenger push notification
+      await this.redis.publish('ride:accepted', JSON.stringify({
+        tripId: data.tripId,
+        passengerId: result.passengerId,
+        driver: result.driver,
+      }));
       client.join(`trip:${data.tripId}`);
       this.server.to(`user:${result.passengerId}`).emit('TRIP_ACCEPT', {
         tripId: data.tripId,
@@ -416,6 +465,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const [offeredDriverId, stationId] = await this.redis.hmget(`trip:${data.tripId}`, 'offeredDriverId', 'stationId');
     if (offeredDriverId !== user.userId) return;
     await this.redis.hdel(`trip:${data.tripId}`, 'offeredDriverId');
+    // Publish ride cancelled event for passenger push notification
+    await this.redis.publish('ride:trip-cancelled', JSON.stringify({ tripId: data.tripId }));
     if (stationId) await this.fairQueueService.handleTimeout(stationId, user.userId);
     await this.offerTripToNextDriver(data.tripId);
   }
@@ -429,6 +480,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     if (!user || user.role !== 'DRIVER') return;
     try {
       const result = await this.driverService.markDriverArrived(user.userId, data.tripId, data);
+      // Publish driver arriving event for passenger push notification
+      await this.redis.publish('ride:driver-arriving', JSON.stringify({ tripId: data.tripId }));
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', {
         tripId: data.tripId,
         status: 'DRIVER_ARRIVED',
@@ -460,6 +513,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     if (!user || user.role !== 'DRIVER') return;
     try {
       await this.driverService.completeTrip({ driverId: user.userId, tripId: data.tripId });
+      // Publish trip completed event for passenger push notification
+      await this.redis.publish('ride:trip-completed', JSON.stringify({ tripId: data.tripId }));
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', { tripId: data.tripId, status: 'COMPLETED' });
       this.server.to(`trip:${data.tripId}`).emit('TRIP_COMPLETE', { tripId: data.tripId });
     } catch (e) {

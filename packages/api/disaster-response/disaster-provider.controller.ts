@@ -8,6 +8,7 @@ import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterCapabilityService } from './disaster-capability.service';
 import { DisasterDispatchService } from './disaster-dispatch.service';
 import { DisasterInboxService } from './disaster-inbox.service';
+import { DisasterPushService } from './disaster-push.service';
 import { DeclareProviderId } from './disaster-controller.util';
 import {
   AssignmentProgressDto,
@@ -30,6 +31,7 @@ export class DisasterProviderController {
     private readonly availability: DisasterAvailabilityService,
     private readonly capabilities: DisasterCapabilityService,
     private readonly inbox: DisasterInboxService,
+    private readonly push: DisasterPushService,
   ) {}
 
   @Get('offers')
@@ -99,5 +101,24 @@ export class DisasterProviderController {
       { kind: 'PROVIDER', id: DeclareProviderId(req) },
       notificationId,
     );
+  }
+
+  /* ------------------------------------------------------------- push tokens */
+
+  /** Background Web Push for this team's devices, so an offer is not missed. */
+  @Post('push-token')
+  async registerPushToken(@Req() req: any, @Body() body: { token?: string }) {
+    const token = String(body?.token || '').trim();
+    if (token.length < 20 || token.length > 4096) return { success: false };
+    await this.push.addToken('provider', DeclareProviderId(req), token);
+    return { success: true };
+  }
+
+  @Post('push-token/remove')
+  async removePushToken(@Req() req: any, @Body() body: { token?: string }) {
+    if (body?.token) {
+      await this.push.removeToken('provider', DeclareProviderId(req), String(body.token));
+    }
+    return { success: true };
   }
 }

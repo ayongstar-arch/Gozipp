@@ -21,6 +21,7 @@ import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterDispatchService } from './disaster-dispatch.service';
 import { DisasterMapService } from './disaster-map.service';
 import { DisasterInboxService } from './disaster-inbox.service';
+import { DisasterPushService } from './disaster-push.service';
 import {
   AssignIncidentDto,
   CloseIncidentDto,
@@ -61,6 +62,7 @@ export class DisasterAdminController {
     private readonly dispatch: DisasterDispatchService,
     private readonly map: DisasterMapService,
     private readonly inbox: DisasterInboxService,
+    private readonly push: DisasterPushService,
   ) {}
 
   /* ------------------------------------------------------- notifications */
@@ -90,6 +92,23 @@ export class DisasterAdminController {
   @Roles(...DISASTER_ADMIN_ROLES)
   readNotification(@Param('notificationId') notificationId: string) {
     return this.inbox.markRead({ kind: 'ADMIN' }, notificationId);
+  }
+
+  /** Background Web Push for the dispatch desk (closed tab still alerts). */
+  @Post('push-token')
+  @Roles(...DISASTER_ADMIN_ROLES)
+  async registerPushToken(@Req() req: any, @Body() body: { token?: string }) {
+    const token = String(body?.token || '').trim();
+    if (token.length < 20 || token.length > 4096) return { success: false };
+    await this.push.addToken('admin', undefined, token);
+    return { success: true };
+  }
+
+  @Post('push-token/remove')
+  @Roles(...DISASTER_ADMIN_ROLES)
+  async removePushToken(@Body() body: { token?: string }) {
+    if (body?.token) await this.push.removeToken('admin', undefined, String(body.token));
+    return { success: true };
   }
 
   /* ------------------------------------------------------------ overview */

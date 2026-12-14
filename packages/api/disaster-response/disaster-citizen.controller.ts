@@ -17,6 +17,7 @@ import {
 import { DisasterIncidentService } from './disaster-incident.service';
 import { DisasterAlertService } from './disaster-alert.service';
 import { DisasterInboxService } from './disaster-inbox.service';
+import { DisasterPushService } from './disaster-push.service';
 import { CreateIncidentDto } from './disaster-response.dtos';
 
 /**
@@ -34,6 +35,7 @@ export class DisasterCitizenController {
     private readonly incidents: DisasterIncidentService,
     private readonly alerts: DisasterAlertService,
     private readonly inbox: DisasterInboxService,
+    private readonly push: DisasterPushService,
   ) {}
 
   @Post('requests')
@@ -81,8 +83,30 @@ export class DisasterCitizenController {
     return this.inbox.markRead({ kind: 'USER', id: String(req.user?.id) }, notificationId);
   }
 
-  /* ----------------------------------------------------- public alert feed */
+  /* ------------------------------------------------------------- push tokens */
 
+  /**
+   * Registers this browser for Disaster Web Push (FCM). The token is bound to
+   * the authenticated passenger, so one user can never register a device onto
+   * someone else's requests.
+   */
+  @Post('push-token')
+  async registerPushToken(@Req() req: any, @Body() body: { token?: string }) {
+    const token = String(body?.token || '').trim();
+    if (token.length < 20 || token.length > 4096) return { success: false };
+    await this.push.addToken('user', String(req.user?.id), token);
+    return { success: true };
+  }
+
+  @Post('push-token/remove')
+  async removePushToken(@Req() req: any, @Body() body: { token?: string }) {
+    if (body?.token) {
+      await this.push.removeToken('user', String(req.user?.id), String(body.token));
+    }
+    return { success: true };
+  }
+
+  /* ----------------------------------------------------- public alert feed */
   /** Published, public, unexpired alerts. The same feed the map/banner uses. */
   @Get('alerts')
   listAlerts(@Query('category') category?: string, @Query('limit') limit?: string) {

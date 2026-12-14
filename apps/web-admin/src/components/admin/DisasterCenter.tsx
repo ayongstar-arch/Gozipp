@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { adminFetch } from '@/lib/adminApi';
+import { enableAdminDisasterPush } from '@/lib/disasterPush';
 import { io, type Socket } from 'socket.io-client';
 import {
   AlertTriangle,
@@ -111,6 +112,9 @@ export default function DisasterCenter() {
 
   const [inbox, setInbox] = useState<{ items: any[]; unread: number }>({ items: [], unread: 0 });
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [pushState, setPushState] = useState<'idle' | 'enabled' | 'denied' | 'unsupported' | 'failed'>(
+    'idle',
+  );
   const socketRef = useRef<Socket | null>(null);
 
   const loadInbox = useCallback(async () => {
@@ -274,6 +278,24 @@ export default function DisasterCenter() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+            onClick={async () => {
+              const result = await enableAdminDisasterPush();
+              setPushState(result);
+              setNotice(
+                result === 'enabled'
+                  ? 'เปิดแจ้งเตือนปิดแท็บแล้ว ศูนย์จะได้รับแจ้งเตือนแม้ไม่มีแท็บเปิดอยู่'
+                  : result === 'denied'
+                    ? 'ไม่ได้รับอนุญาตการแจ้งเตือนจากเบราว์เซอร์'
+                    : result === 'unsupported'
+                      ? 'เบราว์เซอร์นี้ไม่รองรับ Web Push'
+                      : 'เปิดแจ้งเตือนไม่สำเร็จ',
+              );
+            }}
+          >
+            {pushState === 'enabled' ? 'Push เปิดแล้ว' : 'เปิด Push'}
+          </button>
           <button
             className="relative rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-200 hover:bg-slate-800"
             onClick={() => setInboxOpen((open) => !open)}

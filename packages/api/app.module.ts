@@ -36,6 +36,7 @@ import { DriverService } from './driver.service';
 import { PassengerController, RideController, PublicTrackController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
+import { PassengerPushService } from './passenger-push.service';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -201,6 +202,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     MapService,
     DriverService,
     PassengerService,
+    PassengerPushService,
     AdminService,
     AiService,
     CreditService,

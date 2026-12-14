@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { io, type Socket } from 'socket.io-client';
 import { Bell, Check, Loader2, MapPin, RefreshCw, Siren, Truck, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/services/api';
+import { enableDisasterPush } from '@/lib/disasterPush';
 
 /** DAR team surface: availability, offers, mission progress and the team inbox. */
 
@@ -81,6 +82,7 @@ export default function DisasterProviderView() {
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
+  const [pushEnabled, setPushEnabled] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -207,10 +209,18 @@ export default function DisasterProviderView() {
     setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })));
   };
 
-  const askPermission = () => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      void Notification.requestPermission();
-    }
+  const askPermission = async () => {
+    const result = await enableDisasterPush('PROVIDER');
+    setPushEnabled(result === 'enabled');
+    setNotice(
+      result === 'enabled'
+        ? 'เปิดแจ้งเตือนบนอุปกรณ์นี้แล้ว แม้ปิดแอปก็จะได้รับงานใหม่'
+        : result === 'denied'
+          ? 'คุณไม่อนุญาตการแจ้งเตือน เปิดได้จากตั้งค่าเบราว์เซอร์'
+          : result === 'unsupported'
+            ? 'เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนแบบปิดแอป'
+            : 'เปิดแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่',
+    );
   };
 
   if (!authed) {
@@ -268,9 +278,9 @@ export default function DisasterProviderView() {
               {availability?.status ? `ปัจจุบัน: ${availability.status}` : 'ยังไม่เคยรายงานสถานะ'}
             </p>
           </div>
-          <button className={ghost} onClick={askPermission}>
+          <button className={ghost} onClick={() => void askPermission()}>
             <Bell className="h-4 w-4" />
-            เปิดการแจ้งเตือนเบราว์เซอร์
+            {pushEnabled ? 'เปิดแจ้งเตือนแล้ว' : 'เปิดแจ้งเตือนปิดแอป'}
           </button>
         </div>
         <div className="flex flex-wrap gap-2">

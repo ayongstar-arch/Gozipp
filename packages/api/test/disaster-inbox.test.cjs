@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const { DisasterInboxService } = require('../dist/disaster-response/disaster-inbox.service.js');
 const { DisasterNotifyService } = require('../dist/disaster-response/disaster-notify.service.js');
+const { DisasterPushService } = require('../dist/disaster-response/disaster-push.service.js');
 
 function fakeGateway() {
   const emits = [];
@@ -163,4 +164,69 @@ test('inbox read failures degrade to the memory copy instead of throwing', async
   await broken.deliver(target, { type: 'A', title: 'still here', body: 'b' });
   const listed = await broken.list(target);
   assert.equal(listed.items[0].title, 'still here');
+});
+
+/* ---------------------------------------------------------------- Web Push */
+
+test('push tokens: stored per audience and recipient, removable, never shared', async () => {
+  const push = new DisasterPushService();
+
+  await push.addToken('user', 'u1', 'token-a');
+  await push.addToken('provider', 'p1', 'token-b');
+  await push.addToken('admin', undefined, 'token-c');
+
+  assert.deepEqual(await push.tokens('user', 'u1'), ['token-a']);
+  assert.deepEqual(await push.tokens('provider', 'p1'), ['token-b']);
+  assert.deepEqual(await push.tokens('admin'), ['token-c']);
+  assert.deepEqual(await push.tokens('user', 'u2'), []);
+
+  assert.equal(push.key('user', 'u1'), 'disaster:push:tokens:user:u1');
+  assert.equal(push.key('admin'), 'disaster:push:tokens:admin');
+  assert.equal(push.key('user', 'u1').startsWith('push:tokens:'), false, 'must not reuse MOTO keys');
+
+  await push.removeToken('user', 'u1', 'token-a');
+  assert.deepEqual(await push.tokens('user', 'u1'), []);
+});
+
+test('push is a no-op without Firebase credentials, not an error', async () => {
+  const push = new DisasterPushService();
+  await push.addToken('admin', undefined, 'x'.repeat(40));
+  const result = await push.send('admin', undefined, { title: 't', body: 'b' });
+  assert.equal(result.sent, 0);
+});
+
+test('closed-tab alerts: an incident pushes the desk, an offer pushes only that team', async () => {
+  const sent = [];
+  const fakePush = {
+    async send(audience, id, payload) {
+      sent.push({ audience, id, title: payload.title });
+      return { sent: 1 };
+    },
+  };
+  const notify = new DisasterNotifyService(fakeGateway(), new DisasterInboxService(), fakePush);
+
+  await notify.incidentCreated(incident());
+  assert.equal(sent[0].audience, 'admin');
+  assert.match(sent[0].title, /P3/, 'push title carries the priority');
+  assert.equal(sent.length, 1, 'citizen is not woken up just because a request was filed');
+
+  sent.length = 0;
+  await notify.incidentUpdated(incident({ incidentState: 'EN_ROUTE' }));
+  assert.deepEqual(sent.map((s) => [s.audience, s.id]), [['user', 'user-42']]);
+
+  sent.length = 0;
+  await notify.offerNew('prov-7', { assignmentId: 'a1' });
+  assert.deepEqual(sent.map((s) => [s.audience, s.id]), [['provider', 'prov-7']]);
+});
+
+test('a failing push transport never breaks the incident flow', async () => {
+  const broken = {
+    async send() {
+      throw new Error('fcm down');
+    },
+  };
+  const notify = new DisasterNotifyService(fakeGateway(), new DisasterInboxService(), broken);
+  await notify.incidentCreated(incident());
+  const admin = await new DisasterInboxService().list({ kind: 'ADMIN' });
+  assert.equal(admin.items.length, 0, 'inbox of the other instance stays empty, no throw occurred');
 });
