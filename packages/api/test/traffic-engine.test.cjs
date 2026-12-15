@@ -220,4 +220,80 @@ test('eta estimate() never throws when the traffic query fails', async () => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// traffic_segment_ref geometry (per-way reference row for map overlays)
+// ---------------------------------------------------------------------------
+
+const tracePoint = (i, lat, lng) => ({ id: `p${i}`, driverId: 'd1', lat, lng, observedAt: i * 1000, speedKph: 30 });
+
+test('segment refs build one LineString per matched way', () => {
+  const edges = [
+    { way_id: 11, speed: 40, speed_limit: 50 },
+    { way_id: 22, speed: 30, speed_limit: 0 },
+  ];
+  const points = [
+    tracePoint(0, 13.75, 100.5),
+    tracePoint(1, 13.7505, 100.5),
+    tracePoint(2, 13.751, 100.5),
+    tracePoint(3, 13.752, 100.51),
+  ];
+  const matched = [
+    { edge_index: 0, distance_along_edge: 0.1 },
+    { edge_index: 0, distance_along_edge: 0.5 },
+    { edge_index: 1, distance_along_edge: 0.2 },
+    { edge_index: 1, distance_along_edge: 0.6 },
+  ];
+
+  const refs = worker().computeSegmentRefs(points, edges, matched);
+  const byId = new Map(refs.map((r) => [r.segmentId, r]));
+
+  assert.equal(refs.length, 2);
+  assert.equal(byId.get('11').geometry.type, 'LineString');
+  assert.deepEqual(byId.get('11').geometry.coordinates, [
+    [100.5, 13.75],
+    [100.5, 13.7505],
+  ]);
+  assert.equal(byId.get('11').referenceSpeedKph, 50); // speed_limit wins
+  assert.equal(byId.get('22').referenceSpeedKph, 30); // falls back to edge.speed
+  assert.deepEqual(byId.get('22').geometry.coordinates, [
+    [100.5, 13.751],
+    [100.51, 13.752],
+  ]);
+});
+
+test('segment refs collapse GPS jitter and drop unmatched points', () => {
+  const edges = [{ way_id: 11, speed: 40, speed_limit: 50 }];
+  const points = [
+    tracePoint(0, 13.75, 100.5),
+    tracePoint(1, 13.750001, 100.5), // ~0.1 m apart -> collapsed
+    tracePoint(2, 13.751, 100.5),
+  ];
+  const matched = [
+    { edge_index: 0, distance_along_edge: 0.1 },
+    { edge_index: 0, distance_along_edge: 0.2 },
+    { edge_index: 0, distance_along_edge: 0.9, type: 'unmatched' },
+  ];
+
+  const refs = worker().computeSegmentRefs(points, edges, matched);
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].pointCount, 1);
+  assert.equal(refs[0].geometry.type, 'Point');
+});
+
+test('segment refs accept Valhalla matched lat/lon when present', () => {
+  const edges = [{ way_id: 11, speed: 40, speed_limit: 50 }];
+  const points = [tracePoint(0, 13.75, 100.5), tracePoint(1, 13.76, 100.51)];
+  const matched = [
+    { edge_index: 0, distance_along_edge: 0.1, lat: 13.7502, lon: 100.5002 },
+    { edge_index: 0, distance_along_edge: 0.5, lat: 13.7508, lon: 100.5008 },
+  ];
+
+  const refs = worker().computeSegmentRefs(points, edges, matched);
+  assert.deepEqual(refs[0].geometry.coordinates, [
+    [100.5002, 13.7502],
+    [100.5008, 13.7508],
+  ]);
+  assert.ok(Math.abs(refs[0].centerLat - 13.7505) < 1e-9);
+});
+
 test.after(() => { Module._load = originalLoad; });

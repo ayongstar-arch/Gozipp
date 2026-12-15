@@ -13,9 +13,13 @@ interface TraceEdge {
 }
 
 interface MatchedPoint {
+  point_index?: number;
   edge_index?: number;
   distance_along_edge?: number; // fraction 0..1 along the edge
   type?: string;
+  // Present only when requested from Valhalla; observed coords are used otherwise.
+  lat?: number;
+  lon?: number;
 }
 
 interface ObsPoint {
@@ -38,7 +42,39 @@ interface EdgeSample {
   sampleTs: string;
 }
 
+/** GeoJSON shape stored in `traffic_segment_ref.geometry` (lng/lat order). */
+interface SegmentGeometry {
+  type: 'LineString' | 'Point';
+  coordinates: number[][];
+}
+
+/** Reference row (per OSM way) used by map overlays. */
+interface SegmentRef {
+  segmentId: string;
+  referenceSpeedKph: number;
+  centerLat: number;
+  centerLng: number;
+  geometry: SegmentGeometry;
+  pointCount: number;
+}
+
 const clamp01 = (v: number) => (isNaN(v) ? 0 : Math.max(0, Math.min(1, v)));
+
+/** Consecutive trace points closer than this are collapsed (GPS jitter). */
+const MIN_REF_POINT_SPACING_M = 5;
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 /**
  * RTP Phase 2 — Traffic aggregation worker.
@@ -91,7 +127,14 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
     matchedObservations: number;
     error?: string;
   }> {
-    const summary = { skipped: false, windows: 0, samples: 0, matchedObservations: 0, error: undefined as string | undefined };
+    const summary = {
+      skipped: false,
+      windows: 0,
+      samples: 0,
+      segmentRefs: 0,
+      matchedObservations: 0,
+      error: undefined as string | undefined,
+    };
     let acquired = false;
     try {
       const got = await this.redis.set('lock:traffic-aggregation', '1', 'EX', 280, 'NX');
@@ -133,6 +176,7 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
       }
 
       const allSamples: EdgeSample[] = [];
+      const refById = new Map<string, SegmentRef>();
       const processedIds: string[] = [];
 
       for (const points of groups.values()) {
@@ -145,8 +189,13 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
           }
           summary.windows++;
           try {
-            const samples = await this.mapMatchWindow(win);
+            const { samples, refs } = await this.mapMatchWindow(win);
             allSamples.push(...samples);
+            for (const ref of refs) {
+              // Keep the longest polyline seen this run; runs are idempotent per way.
+              const prev = refById.get(ref.segmentId);
+              if (!prev || ref.pointCount >= prev.pointCount) refById.set(ref.segmentId, ref);
+            }
             // Only mark processed on success; transient Valhalla failures retry next run.
             processedIds.push(...win.map((p) => p.id));
           } catch (err: any) {
@@ -158,6 +207,10 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
       if (allSamples.length > 0) {
         await this.insertSamples(allSamples);
         summary.samples = allSamples.length;
+      }
+      if (refById.size > 0) {
+        await this.upsertSegmentRefs([...refById.values()]);
+        summary.segmentRefs = refById.size;
       }
       summary.matchedObservations = processedIds.length;
 
@@ -203,7 +256,9 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Map-match one window against Valhalla and turn it into per-edge speed samples. */
-  private async mapMatchWindow(points: ObsPoint[]): Promise<EdgeSample[]> {
+  private async mapMatchWindow(
+    points: ObsPoint[],
+  ): Promise<{ samples: EdgeSample[]; refs: SegmentRef[] }> {
     const body = {
       shape: points.map((p) => ({ lat: p.lat, lon: p.lng })),
       costing: 'auto',
@@ -227,7 +282,69 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
     const resp = await axios.post(`${this.valhallaUrl}/trace_attributes`, body, { timeout: 15000 });
     const edges: TraceEdge[] = resp.data?.edges || [];
     const matched: MatchedPoint[] = resp.data?.matched_points || [];
-    return this.computeEdgeSamples(points, edges, matched);
+    return {
+      samples: this.computeEdgeSamples(points, edges, matched),
+      refs: this.computeSegmentRefs(points, edges, matched),
+    };
+  }
+
+  /**
+   * Build the per-way reference geometry stored in `traffic_segment_ref`.
+   *
+   * Geometry is the observed trace while the vehicle was on that way (not the
+   * routed edge centreline), so its resolution equals the GPS sampling rate.
+   * `matched.lat/lon` is used when Valhalla returns it; otherwise the raw
+   * observation coordinate is used, which needs no extra API attribute.
+   */
+  computeSegmentRefs(points: ObsPoint[], edges: TraceEdge[], matched: MatchedPoint[]): SegmentRef[] {
+    const n = Math.min(matched.length, points.length);
+    const byWay = new Map<string, { coords: number[][]; ref: number }>();
+
+    for (let i = 0; i < n; i++) {
+      const m = matched[i];
+      if (!m || m.edge_index == null || m.type === 'unmatched') continue;
+
+      const ed = edges[m.edge_index];
+      const wayId = ed?.way_id;
+      if (!wayId) continue;
+
+      const ref = ed?.speed_limit && ed.speed_limit > 0 ? ed.speed_limit : Number(ed?.speed ?? 0);
+      if (!ref || ref <= 0) continue;
+
+      const lat = typeof m.lat === 'number' && isFinite(m.lat) ? m.lat : points[i].lat;
+      const lng = typeof m.lon === 'number' && isFinite(m.lon) ? m.lon : points[i].lng;
+      if (!isFinite(lat) || !isFinite(lng)) continue;
+
+      const key = String(wayId);
+      const entry = byWay.get(key) || { coords: [], ref };
+      const last = entry.coords[entry.coords.length - 1];
+      // Collapse GPS jitter so the polyline stays small and smooth.
+      if (last && haversineMeters(last[1], last[0], lat, lng) < MIN_REF_POINT_SPACING_M) {
+        entry.ref = ref;
+        byWay.set(key, entry);
+        continue;
+      }
+      entry.coords.push([lng, lat]);
+      entry.ref = ref;
+      byWay.set(key, entry);
+    }
+
+    return [...byWay.entries()].map(([segmentId, entry]) => {
+      const coords = entry.coords;
+      const latSum = coords.reduce((s, c) => s + c[1], 0);
+      const lngSum = coords.reduce((s, c) => s + c[0], 0);
+      return {
+        segmentId,
+        referenceSpeedKph: entry.ref,
+        centerLat: latSum / coords.length,
+        centerLng: lngSum / coords.length,
+        geometry:
+          coords.length >= 2
+            ? { type: 'LineString' as const, coordinates: coords }
+            : { type: 'Point' as const, coordinates: coords },
+        pointCount: coords.length,
+      };
+    });
   }
 
   /**
@@ -357,8 +474,40 @@ export class TrafficAggregationWorker implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async markAggregated(ids: string[]) {
-    const CHUNK = 500;
+  /** Upsert per-way reference rows (geometry for map overlays). */
+  private async upsertSegmentRefs(refs: SegmentRef[]) {
+    const CHUNK = 100;
+    for (let start = 0; start < refs.length; start += CHUNK) {
+      const chunk = refs.slice(start, start + CHUNK);
+      const placeholders: string[] = [];
+      const params: any[] = [];
+      let i = 1;
+      for (const r of chunk) {
+        placeholders.push(`($${i++}, $${i++}, $${i++}, $${i++}, $${i++}::jsonb, NOW())`);
+        params.push(
+          r.segmentId,
+          r.referenceSpeedKph,
+          r.centerLat,
+          r.centerLng,
+          JSON.stringify(r.geometry),
+        );
+      }
+      await this.dataSource.query(
+        `INSERT INTO traffic_segment_ref
+           (segment_id, reference_speed_kph, center_lat, center_lng, geometry, updated_at)
+         VALUES ${placeholders.join(', ')}
+         ON CONFLICT (segment_id) DO UPDATE SET
+           reference_speed_kph = EXCLUDED.reference_speed_kph,
+           center_lat = EXCLUDED.center_lat,
+           center_lng = EXCLUDED.center_lng,
+           geometry = EXCLUDED.geometry,
+           updated_at = NOW()`,
+        params,
+      );
+    }
+  }
+
+  private async markAggregated(ids: string[]) {    const CHUNK = 500;
     for (let start = 0; start < ids.length; start += CHUNK) {
       const chunk = ids.slice(start, start + CHUNK);
       const placeholders = chunk.map((_, idx) => `$${idx + 1}`).join(', ');
