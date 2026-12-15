@@ -35,9 +35,11 @@ import { DriverLocationController, TrafficController } from './traffic/traffic.c
 import { TrafficService } from './traffic/traffic.service';
 import { TrafficEtaService } from './traffic/traffic-eta.service';
 import { TrafficAggregationWorker } from './traffic/traffic-aggregation.worker';
+import { RoutingController } from './routing/routing.controller';
+import { RoutingService } from './routing/routing.service';
 import { DriverService } from './driver.service';
 
-import { PassengerController, RideController, PublicTrackController } from './passenger.controller';
+import { PassengerController, PublicTrackController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
 import { PassengerPushService } from './passenger-push.service';
@@ -188,7 +190,6 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     TripController,
     PassengerController,
     OtpController,
-    RideController,
     PublicTrackController,
     AdminController,
     HealthController,
@@ -197,6 +198,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     ServicePricingController,
     DriverLocationController,
     TrafficController,
+    RoutingController,
   ],
   providers: [
     PushService,
@@ -230,6 +232,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     TrafficService,
     TrafficEtaService,
     TrafficAggregationWorker,
+    RoutingService,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {
