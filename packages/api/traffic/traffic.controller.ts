@@ -3,7 +3,8 @@ import { TrafficService } from './traffic.service';
 import { TrafficAggregationWorker } from './traffic-aggregation.worker';
 import { AuthGuard, RolesGuard } from '../common/guards';
 import { Roles } from '../common/decorators';
-import { LocationBatchDto, TrafficQueryDto } from './traffic.dto';
+import { LocationBatchDto, TrafficQueryDto, TrafficEtaQueryDto } from './traffic.dto';
+import { TrafficEtaService } from './traffic-eta.service';
 
 /**
  * Driver GPS batch upload (Mobile doc 06/12 data contract).
@@ -31,12 +32,29 @@ export class DriverLocationController {
 export class TrafficController {
   constructor(
     private readonly trafficService: TrafficService,
+    private readonly trafficEtaService: TrafficEtaService,
     private readonly aggregationWorker: TrafficAggregationWorker,
   ) {}
 
   @Get('segments')
   async segments(@Query() query: TrafficQueryDto) {
     return this.trafficService.getSegments(query.lat, query.lng, query.radius);
+  }
+
+  /**
+   * Traffic-aware ETA for display only (never pricing/meter).
+   * Route: GET /api/v1/traffic/eta
+   * Returns free-flow values when TRAFFIC_INTELLIGENCE_ENABLED is off.
+   */
+  @Get('eta')
+  async eta(@Query() query: TrafficEtaQueryDto) {
+    return this.trafficEtaService.estimate({
+      originLat: query.originLat,
+      originLng: query.originLng,
+      destLat: query.destLat,
+      destLng: query.destLng,
+      freeFlowMins: query.freeFlowMins,
+    });
   }
 
   /**

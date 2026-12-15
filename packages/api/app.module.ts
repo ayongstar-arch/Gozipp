@@ -33,6 +33,7 @@ import { AppGateway } from './app.gateway';
 import { DriverController, TripController } from './driver.controller';
 import { DriverLocationController, TrafficController } from './traffic/traffic.controller';
 import { TrafficService } from './traffic/traffic.service';
+import { TrafficEtaService } from './traffic/traffic-eta.service';
 import { TrafficAggregationWorker } from './traffic/traffic-aggregation.worker';
 import { DriverService } from './driver.service';
 
@@ -227,6 +228,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     RouteDeviationService,
     ServicePricingService,
     TrafficService,
+    TrafficEtaService,
     TrafficAggregationWorker,
     {
       provide: 'REDIS_CLIENT',

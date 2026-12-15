@@ -93,3 +93,40 @@ export class TrafficQueryDto {
   @Max(50000)
   radius?: number;
 }
+
+/**
+ * Query for the traffic-aware (display-only) ETA.
+ * Matching the endpoint, the result never feeds fare/meter.
+ */
+export class TrafficEtaQueryDto {
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  originLat: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  originLng: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  destLat: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  destLng: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(600)
+  freeFlowMins?: number;
+}

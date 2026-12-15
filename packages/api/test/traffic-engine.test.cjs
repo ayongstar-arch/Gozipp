@@ -20,6 +20,7 @@ Module._load = function (request, parent, isMain) {
 
 const { TrafficAggregationWorker } = require('../dist/traffic/traffic-aggregation.worker.js');
 const { TrafficService } = require('../dist/traffic/traffic.service.js');
+const { TrafficEtaService } = require('../dist/traffic/traffic-eta.service.js');
 
 const worker = () => new TrafficAggregationWorker({});
 const point = (i, speedKph) => ({ id: `p${i}`, driverId: 'd1', lat: 13.75, lng: 100.5, observedAt: i * 1000, speedKph });
@@ -134,6 +135,89 @@ test('aggregation pass releases its Redis lock', async () => {
   const summary = await worker().runOnce();
   assert.equal(summary.skipped, false);
   assert.ok(lockLog.includes('lock:traffic-aggregation'), `del calls: ${JSON.stringify(lockLog)}`);
+});
+
+// ---------------------------------------------------------------------------
+// Traffic-aware ETA (display only, flag gated, never feeds fare)
+// ---------------------------------------------------------------------------
+
+const etaService = () => new TrafficEtaService({ query: async () => [] });
+const trip = { originLat: 13.75, originLng: 100.5, destLat: 13.8, destLng: 100.55, freeFlowMins: 20 };
+
+test('eta corridor samples start at origin and end at destination', () => {
+  const points = etaService().corridorPoints(13.75, 100.5, 13.8, 100.55, 5);
+  assert.equal(points.length, 5);
+  assert.deepEqual(points[0], { lat: 13.75, lng: 100.5 });
+  assert.deepEqual(points[4], { lat: 13.8, lng: 100.55 });
+  assert.ok(Math.abs(points[2].lat - 13.775) < 1e-9);
+});
+
+test('eta without traffic data falls back to free flow', () => {
+  const result = etaService().computeEta({ ...trip, enabled: true }, []);
+  assert.equal(result.source, 'FREE_FLOW');
+  assert.equal(result.factor, 1);
+  assert.equal(result.trafficMins, 20);
+  assert.equal(result.delayMins, 0);
+  assert.equal(result.confidence, 'NONE');
+  assert.equal(result.appliesToFare, false);
+});
+
+test('eta weights segments by confidence and reports the worst confidence', () => {
+  const result = etaService().computeEta({ ...trip, enabled: true }, [
+    { index_value: 1.3, confidence: 'HIGH' },
+    { index_value: 0.9, confidence: 'HIGH' },
+    { index_value: 1.5, confidence: 'LOW' },
+  ]);
+  // (1.3*3 + 0.9*3 + 1.5*1) / 7 = 1.157 -> 20 * 1.157 = 23.1 -> 23
+  assert.ok(Math.abs(result.factor - 1.157) < 0.002, `factor=${result.factor}`);
+  assert.equal(result.trafficMins, 23);
+  assert.equal(result.delayMins, 3);
+  assert.equal(result.confidence, 'HIGH');
+  assert.equal(result.coveredSegments, 3);
+  assert.equal(result.source, 'TRAFFIC');
+  assert.equal(result.appliesToFare, false);
+});
+
+test('eta clamps implausible factors and ignores NONE confidence', () => {
+  const slow = etaService().computeEta({ ...trip, enabled: true }, [{ index_value: 5, confidence: 'MEDIUM' }]);
+  const fast = etaService().computeEta({ ...trip, enabled: true }, [{ index_value: 0.1, confidence: 'MEDIUM' }]);
+  const none = etaService().computeEta({ ...trip, enabled: true }, [{ index_value: 2, confidence: 'NONE' }]);
+  assert.equal(slow.factor, 1.6);
+  assert.equal(fast.factor, 0.7);
+  assert.equal(none.factor, 1);
+  assert.equal(none.source, 'FREE_FLOW');
+});
+
+test('eta is flag gated: disabled ignores traffic rows', () => {
+  const result = etaService().computeEta({ ...trip, enabled: false }, [{ index_value: 1.4, confidence: 'HIGH' }]);
+  assert.equal(result.enabled, false);
+  assert.equal(result.factor, 1);
+  assert.equal(result.coveredSegments, 0);
+  assert.equal(result.source, 'FREE_FLOW');
+  assert.equal(result.appliesToFare, false);
+});
+
+test('eta derives free-flow minutes from distance when the caller has none', () => {
+  const svc = etaService();
+  const result = svc.computeEta({ originLat: 13.75, originLng: 100.5, destLat: 13.8, destLng: 100.55, enabled: true }, []);
+  const km = svc.distanceKm(13.75, 100.5, 13.8, 100.55);
+  assert.ok(Math.abs(result.distanceKm - km) < 0.02, `distance=${result.distanceKm} vs ${km}`);
+  // 25 kph free flow
+  assert.equal(result.freeFlowMins, Math.max(1, Math.round((km / 25) * 60)));
+});
+
+test('eta estimate() never throws when the traffic query fails', async () => {
+  const svc = new TrafficEtaService({ query: async () => { throw new Error('relation missing'); } });
+  process.env.TRAFFIC_INTELLIGENCE_ENABLED = '1';
+  try {
+    const result = await svc.estimate(trip);
+    assert.equal(result.enabled, true);
+    assert.equal(result.source, 'FREE_FLOW');
+    assert.equal(result.factor, 1);
+    assert.equal(result.appliesToFare, false);
+  } finally {
+    delete process.env.TRAFFIC_INTELLIGENCE_ENABLED;
+  }
 });
 
 test.after(() => { Module._load = originalLoad; });
