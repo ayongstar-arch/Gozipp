@@ -824,6 +824,37 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(
       `CREATE INDEX IF NOT EXISTS idx_traffic_edge_samples_ts ON traffic_edge_samples(sample_ts);`,
     );
+
+    // Driver points wallet (RECRUIT / share awards). Kept separate from the
+    // passenger wallet so the passenger ledger queries stay untouched.
+    await this.safeQuery(
+      `ALTER TABLE drivers ADD COLUMN IF NOT EXISTS points_balance NUMERIC(10, 2) NOT NULL DEFAULT 0;`,
+    );
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_wallet (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id UUID UNIQUE NOT NULL,
+        point_balance NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_wallet_transactions (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id UUID NOT NULL,
+        type VARCHAR(30) NOT NULL,
+        point_change NUMERIC(10, 2) NOT NULL,
+        reference_id VARCHAR(100),
+        trip_id UUID,
+        status VARCHAR(20) NOT NULL DEFAULT 'SUCCESS',
+        signature TEXT,
+        note TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_driver_wallet_txn_driver ON driver_wallet_transactions(driver_id, created_at DESC);`,
+    );
   }
 
   private async safeQuery(sql: string) {

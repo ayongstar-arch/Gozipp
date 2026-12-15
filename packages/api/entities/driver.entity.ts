@@ -51,6 +51,10 @@ export class DriverEntity {
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   total_earnings: number;
 
+  // Points-only wallet balance (driver_wallet is the ledger source of truth).
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  points_balance: number;
+
   @Column({ nullable: true })
   profile_pic_url: string;
 

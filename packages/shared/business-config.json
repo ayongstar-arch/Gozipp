@@ -1,0 +1,22 @@
+{
+  "welcomePoints": {
+    "passenger": 50,
+    "driver": 100
+  },
+  "referralPoints": {
+    "perReferral": 20,
+    "bonusAfter": 5,
+    "bonusAmount": 50
+  },
+  "sharePoints": {
+    "passengerShare": 10,
+    "driverShare": 25,
+    "shareBonusThreshold": 5,
+    "shareBonusAmount": 50
+  },
+  "pointsExchange": {
+    "pointsPerFareUnit": 20,
+    "fareUnitThb": 100,
+    "enablePointsPayment": true
+  }
+}

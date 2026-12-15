@@ -11,6 +11,8 @@ import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhook
 const TABLE_WALLET = 'wallet';
 const TABLE_WALLET_TXN = 'wallet_transactions';
 const TABLE_PAYMENT_TXN = 'payment_transactions';
+const TABLE_DRIVER_WALLET = 'driver_wallet';
+const TABLE_DRIVER_WALLET_TXN = 'driver_wallet_transactions';
 
 @Injectable()
 export class CreditService {
@@ -704,6 +706,98 @@ export class CreditService {
       throw err;
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  // ===================================================================
+  // DRIVER POINTS WALLET (RECRUIT / share awards — points only, no payouts)
+  // ===================================================================
+
+  /** Current points balance of a driver (read model on `drivers.points_balance`). */
+  async getDriverBalance(driverId: string): Promise<number> {
+    const rows = await this.dataSource.query(
+      `SELECT COALESCE(points_balance, 0) AS bal FROM drivers WHERE id = $1`,
+      [driverId],
+    );
+    return rows.length ? Number(rows[0].bal) || 0 : 0;
+  }
+
+  /**
+   * Award points to a driver wallet (driver recruit / share bonus).
+   *
+   * Same guarantees as the passenger ledger: Redis lock per driver, one DB
+   * transaction, `drivers.points_balance` kept in sync as a read model, and a
+   * signed `driver_wallet_transactions` row. Points only — no cash withdrawal.
+   */
+  async addDriverBonusPoints(
+    driverId: string,
+    points: number,
+    note = 'Driver bonus',
+    referenceId?: string,
+    type = 'BONUS',
+  ): Promise<{ success: boolean; newBalance: number }> {
+    if (!(points > 0)) {
+      throw new BadRequestException('points must be a positive number');
+    }
+
+    const lockKey = `lock:driver:${driverId}:credit`;
+    const locked = await this.redis.set(lockKey, 'LOCKED', 'EX', 5, 'NX');
+    if (locked !== 'OK') {
+      throw new ServiceUnavailableException('Driver wallet is busy, please retry');
+    }
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const found = await queryRunner.query(`SELECT id FROM drivers WHERE id = $1 FOR UPDATE`, [driverId]);
+      if (!found.length) {
+        throw new BadRequestException('Driver not found');
+      }
+
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_DRIVER_WALLET} (driver_id, point_balance, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (driver_id)
+         DO UPDATE SET point_balance = ${TABLE_DRIVER_WALLET}.point_balance + EXCLUDED.point_balance,
+                       updated_at = NOW()`,
+        [driverId, points],
+      );
+
+      await queryRunner.query(
+        `UPDATE drivers SET points_balance = COALESCE(points_balance, 0) + $1, updated_at = NOW()
+          WHERE id = $2`,
+        [points, driverId],
+      );
+
+      // Read the balance back through the ledger row, so concurrent awards
+      // cannot return a stale value.
+      const balanceRow = await queryRunner.query(
+        `SELECT point_balance FROM ${TABLE_DRIVER_WALLET} WHERE driver_id = $1`,
+        [driverId],
+      );
+
+      const txPayload = { userId: driverId, type, change: points, ts: Date.now() };
+      const signature = signTransaction(txPayload, this.txSecret);
+
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_DRIVER_WALLET_TXN}
+           (driver_id, type, point_change, reference_id, status, signature, note, created_at)
+         VALUES ($1, $2, $3, $4, 'SUCCESS', $5, $6, NOW())`,
+        [driverId, type, points, referenceId || `REF-${Date.now()}`, signature, note],
+      );
+
+      await queryRunner.commitTransaction();
+      const newBalance = Number(balanceRow?.[0]?.point_balance ?? 0) || 0;
+      this.logger.log(`Driver wallet bonus: Driver ${driverId} +${points} pts (${type})`);
+      return { success: true, newBalance };
+    } catch (err: any) {
+      await queryRunner.rollbackTransaction();
+      this.logger.error(`Driver bonus points failed for Driver ${driverId}: ${err?.message || err}`);
+      throw err;
+    } finally {
+      await queryRunner.release();
+      await this.redis.del(lockKey).catch(() => undefined);
     }
   }
 
