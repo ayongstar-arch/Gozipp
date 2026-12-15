@@ -736,6 +736,94 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pricing_policy_version INTEGER;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pricing_snapshot JSONB;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS points_charge_status VARCHAR(30);`);
+
+    // Traffic Intelligence (RTP Phase 2) — raw GPS observations + materialised segments
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS traffic_segment_observations (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id UUID,
+        batch_id VARCHAR(80) NOT NULL,
+        seq INTEGER NOT NULL,
+        lat DOUBLE PRECISION NOT NULL,
+        lng DOUBLE PRECISION NOT NULL,
+        speed_kph DOUBLE PRECISION,
+        accuracy_m DOUBLE PRECISION,
+        heading DOUBLE PRECISION,
+        observed_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (batch_id, seq)
+      );
+    `);
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_obs_observed_at ON traffic_segment_observations(observed_at);`,
+    );
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_obs_driver ON traffic_segment_observations(driver_id, observed_at);`,
+    );
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS traffic_segments_current (
+        segment_id VARCHAR(120) PRIMARY KEY,
+        center_lat DOUBLE PRECISION,
+        center_lng DOUBLE PRECISION,
+        index_value DOUBLE PRECISION,
+        traffic_level VARCHAR(20),
+        confidence VARCHAR(20) NOT NULL DEFAULT 'NONE',
+        sample_count INTEGER NOT NULL DEFAULT 0,
+        observed_speed_kph DOUBLE PRECISION,
+        reference_speed_kph DOUBLE PRECISION,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_seg_center ON traffic_segments_current(center_lat, center_lng);`,
+    );
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS traffic_segment_ref (
+        segment_id VARCHAR(120) PRIMARY KEY,
+        reference_speed_kph DOUBLE PRECISION,
+        center_lat DOUBLE PRECISION,
+        center_lng DOUBLE PRECISION,
+        geometry JSONB,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    // Aggregation support: edge-level samples + processing cursor.
+    await this.safeQuery(
+      `ALTER TABLE traffic_segment_observations ADD COLUMN IF NOT EXISTS aggregated_at TIMESTAMPTZ;`,
+    );
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_obs_unaggregated ON traffic_segment_observations(observed_at) WHERE aggregated_at IS NULL;`,
+    );
+    await this.safeQuery(`ALTER TABLE traffic_segments_current ADD COLUMN IF NOT EXISTS driver_count INTEGER NOT NULL DEFAULT 0;`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS traffic_edge_samples (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        segment_id VARCHAR(120) NOT NULL,
+        driver_id UUID,
+        observed_speed_kph DOUBLE PRECISION NOT NULL,
+        reference_speed_kph DOUBLE PRECISION NOT NULL,
+        weight_km DOUBLE PRECISION,
+        center_lat DOUBLE PRECISION,
+        center_lng DOUBLE PRECISION,
+        sample_ts TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(
+      `ALTER TABLE traffic_edge_samples ADD COLUMN IF NOT EXISTS driver_id UUID;`,
+    );
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_edge_samples_seg_driver ON traffic_edge_samples(segment_id, driver_id);`,
+    );
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_edge_samples_seg_ts ON traffic_edge_samples(segment_id, sample_ts);`,
+    );
+    await this.safeQuery(
+      `CREATE INDEX IF NOT EXISTS idx_traffic_edge_samples_ts ON traffic_edge_samples(sample_ts);`,
+    );
   }
 
   private async safeQuery(sql: string) {

@@ -31,6 +31,9 @@ import { OutboxEventEntity } from './entities/outbox-event.entity';
 import { AppGateway } from './app.gateway';
 
 import { DriverController, TripController } from './driver.controller';
+import { DriverLocationController, TrafficController } from './traffic/traffic.controller';
+import { TrafficService } from './traffic/traffic.service';
+import { TrafficAggregationWorker } from './traffic/traffic-aggregation.worker';
 import { DriverService } from './driver.service';
 
 import { PassengerController, RideController, PublicTrackController } from './passenger.controller';
@@ -191,6 +194,8 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     CreditController,
     UploadController, // NEW
     ServicePricingController,
+    DriverLocationController,
+    TrafficController,
   ],
   providers: [
     PushService,
@@ -221,6 +226,8 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     SupportGovernanceService,
     RouteDeviationService,
     ServicePricingService,
+    TrafficService,
+    TrafficAggregationWorker,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {
