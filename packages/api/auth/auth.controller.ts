@@ -115,6 +115,7 @@ export class AuthController {
         if (!before.exists && body.acceptTerms && this.dataSource) {
             await recordConsent((q, p) => this.dataSource!.query(q, p), (result as any).user?.phone || body.phoneNumber, {
                 acceptTerms: true, marketingOptIn: body.marketingOptIn, role, ip: req.ip,
+                trafficAnalysisOptIn: body.trafficAnalysisOptIn,
                 userAgent: req.headers?.['user-agent'], source: 'FIREBASE',
             }, true);
         }

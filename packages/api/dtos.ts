@@ -210,6 +210,11 @@ export class PassengerRequestOtpDto {
   @IsOptional()
   @IsBoolean()
   marketingOptIn?: boolean;
+
+  /** PDPA: driver consent for aggregated traffic analysis of location data. */
+  @IsOptional()
+  @IsBoolean()
+  trafficAnalysisOptIn?: boolean;
 }
 
 export class PassengerVerifyOtpDto {
@@ -267,6 +272,11 @@ export class FirebaseVerifyDto {
   @IsOptional()
   @IsBoolean()
   marketingOptIn?: boolean;
+
+  /** PDPA: driver consent for aggregated traffic analysis of location data. */
+  @IsOptional()
+  @IsBoolean()
+  trafficAnalysisOptIn?: boolean;
 
   @IsString()
   @IsNotEmpty()

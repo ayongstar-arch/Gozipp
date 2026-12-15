@@ -9,6 +9,8 @@ export interface OtpRequestContext {
   /** PDPA consent captured on the registration screen. */
   acceptTerms?: boolean;
   marketingOptIn?: boolean;
+  /** PDPA purpose: driver location data used for aggregated traffic analysis. */
+  trafficAnalysisOptIn?: boolean;
   role?: string;
   userAgent?: string;
 }
@@ -81,6 +83,7 @@ export function otpContextFrom(req: any, body: any): OtpRequestContext {
     captchaToken: body?.captchaToken,
     acceptTerms: body?.acceptTerms === true,
     marketingOptIn: body?.marketingOptIn === true,
+    trafficAnalysisOptIn: body?.trafficAnalysisOptIn === true,
     role: body?.role,
     userAgent: req?.headers?.['user-agent'],
   };

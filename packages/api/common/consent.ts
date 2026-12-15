@@ -11,6 +11,8 @@ export type QueryFn = (sql: string, params?: any[]) => Promise<any>;
 export interface ConsentInput {
   acceptTerms?: boolean;
   marketingOptIn?: boolean;
+  /** PDPA purpose: driver location data used for aggregated traffic analysis. */
+  trafficAnalysisOptIn?: boolean;
   role?: 'PASSENGER' | 'DRIVER' | string;
   ip?: string;
   userAgent?: string;
@@ -59,7 +61,11 @@ export async function recordConsent(query: QueryFn, phone: string, input: Consen
     ['PRIVACY', privacyVersion(), true],
     ['MARKETING', privacyVersion(), input.marketingOptIn === true],
   ];
-  if (role === 'DRIVER') rows.push(['DRIVER_DOCUMENTS', privacyVersion(), true]);
+  if (role === 'DRIVER') {
+    rows.push(['DRIVER_DOCUMENTS', privacyVersion(), true]);
+    // Explicit grant/deny record for the traffic-analysis purpose (PDPA).
+    rows.push(['TRAFFIC_ANALYSIS', privacyVersion(), input.trafficAnalysisOptIn === true]);
+  }
   try {
     await ensureConsentTable(query);
     for (const [type, version, granted] of rows) {

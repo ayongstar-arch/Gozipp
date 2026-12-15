@@ -11,11 +11,29 @@ test('registration without accepted terms is refused', () => {
   assert.doesNotThrow(() => assertConsent({ acceptTerms: true }));
 });
 
-test('consent rows record terms, privacy, marketing choice and driver documents', async () => {
+test('consent rows record terms, privacy, marketing choice, driver documents and traffic analysis', async () => {
   const inserts = [];
   const q = async (sql, params) => { if (sql.startsWith('INSERT')) inserts.push(params); return []; };
-  await recordConsent(q, '0812345678', { acceptTerms: true, marketingOptIn: false, role: 'DRIVER', ip: '1.1.1.1' });
-  assert.deepEqual(inserts.map((p) => [p[2], p[4]]), [['TERMS', true], ['PRIVACY', true], ['MARKETING', false], ['DRIVER_DOCUMENTS', true]]);
+  await recordConsent(q, '0812345678', { acceptTerms: true, marketingOptIn: false, trafficAnalysisOptIn: true, role: 'DRIVER', ip: '1.1.1.1' });
+  assert.deepEqual(inserts.map((p) => [p[2], p[4]]), [
+    ['TERMS', true],
+    ['PRIVACY', true],
+    ['MARKETING', false],
+    ['DRIVER_DOCUMENTS', true],
+    ['TRAFFIC_ANALYSIS', true],
+  ]);
+});
+
+test('passengers have no traffic-analysis row; drivers without consent record a deny', async () => {
+  const driverRows = [];
+  const qDriver = async (sql, params) => { if (sql.startsWith('INSERT')) driverRows.push([params[2], params[4]]); return []; };
+  await recordConsent(qDriver, '0812345678', { acceptTerms: true, role: 'DRIVER' });
+  assert.deepEqual(driverRows.find((r) => r[0] === 'TRAFFIC_ANALYSIS'), ['TRAFFIC_ANALYSIS', false]);
+
+  const passengerRows = [];
+  const qPassenger = async (sql, params) => { if (sql.startsWith('INSERT')) passengerRows.push([params[2], params[4]]); return []; };
+  await recordConsent(qPassenger, '0899999999', { acceptTerms: true, role: 'PASSENGER', trafficAnalysisOptIn: true });
+  assert.equal(passengerRows.some((r) => r[0] === 'TRAFFIC_ANALYSIS'), false);
 });
 
 test('consent write failure blocks sign-up (503)', async () => {
