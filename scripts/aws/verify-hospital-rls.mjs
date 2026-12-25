@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { Client } = require(path.resolve('packages/api/node_modules/pg'));
+const { Client } = require(require.resolve('pg', { paths: [path.resolve('packages/api'), process.cwd()] }));
 
 function loadDotEnvIfPresent() {
   const p = path.resolve('.env');
