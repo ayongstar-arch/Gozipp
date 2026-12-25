@@ -1,5 +1,15 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { PublicPlatformModule } from '../public-platform/public-platform.module';
+import { PublicServiceRequestEntity } from '../public-platform/entities/public-service-request.entity';
+import { PublicAssignmentEntity } from '../public-platform/entities/public-assignment.entity';
+import { PublicProviderEntity } from '../public-platform/entities/public-provider.entity';
+import { PublicDisasterAlertEntity } from './entities/public-disaster-alert.entity';
+import { PublicHazardZoneEntity } from './entities/public-hazard-zone.entity';
+import { PublicIncidentDetailsEntity } from './entities/public-incident-details.entity';
+import { PublicProviderAvailabilityEntity } from './entities/public-provider-availability.entity';
+import { PublicProviderCapabilityEntity } from './entities/public-provider-capability.entity';
+import { PublicShelterEntity } from './entities/public-shelter.entity';
 import { DisasterIncidentService } from './disaster-incident.service';
 import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterCapabilityService } from './disaster-capability.service';
@@ -20,7 +30,20 @@ import { DisasterProviderController } from './disaster-provider.controller';
 import { DisasterAdminController } from './disaster-admin.controller';
 
 @Module({
-  imports: [PublicPlatformModule],
+  imports: [
+    PublicPlatformModule,
+    TypeOrmModule.forFeature([
+      PublicDisasterAlertEntity,
+      PublicHazardZoneEntity,
+      PublicIncidentDetailsEntity,
+      PublicProviderAvailabilityEntity,
+      PublicProviderCapabilityEntity,
+      PublicShelterEntity,
+      PublicServiceRequestEntity,
+      PublicAssignmentEntity,
+      PublicProviderEntity,
+    ]),
+  ],
   controllers: [
     DisasterCitizenController,
     DisasterProviderController,
