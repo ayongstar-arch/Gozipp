@@ -26,7 +26,9 @@ async function hwOrgFetch<T = any>(path: string, init: RequestInit = {}): Promis
   const res = await fetch(path, { ...init, headers, credentials: 'include' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.message || `HTTP ${res.status}`);
+    const err = new Error(data?.message || `HTTP ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return data as T;
 }
@@ -111,10 +113,13 @@ export default function HospitalWheelchairConsole() {
   const [asHomeZoneId, setAsHomeZoneId] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [authRequired, setAuthRequired] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
     setErrorMsg(null);
     try {
       const [b, t, s, a, r] = await Promise.all([
@@ -129,6 +134,7 @@ export default function HospitalWheelchairConsole() {
       setStaffAdminList(Array.isArray(s) ? s : []);
       setAssets(Array.isArray(a) ? a : []);
       setReport(r);
+      setAuthRequired(false);
 
       if (!deskPickupPointId && t?.pickupPoints?.[0]?.id) {
         setDeskPickupPointId(t.pickupPoints[0].id);
@@ -139,10 +145,17 @@ export default function HospitalWheelchairConsole() {
       if (!ptZoneId && t?.zones?.[0]?.id) setPtZoneId(t.zones[0].id);
       if (!asHomeZoneId && t?.zones?.[0]?.id) setAsHomeZoneId(t.zones[0].id);
     } catch (err: any) {
+      const needsAuth = err?.status === 401 || err?.status === 403;
+      setAuthRequired(needsAuth);
       setErrorMsg(
-        err?.message ||
-          'กรุณาเข้าสู่ระบบ /org พร้อมยืนยัน MFA ก่อนเข้าใช้งาน Hospital Wheelchair Console',
+        needsAuth
+          ? 'กรุณาเข้าสู่ระบบ /org พร้อมยืนยัน MFA ก่อนเข้าใช้งาน Hospital Wheelchair Console'
+          : err?.message
+            ? `ไม่สามารถเชื่อมต่อข้อมูลได้ (${err.message}) — กรุณาตรวจสอบการเข้าสู่ระบบ /org (MFA) หรือสถานะเซิร์ฟเวอร์ API`
+            : 'กรุณาเข้าสู่ระบบ /org พร้อมยืนยัน MFA ก่อนเข้าใช้งาน Hospital Wheelchair Console',
       );
+    } finally {
+      setLoading(false);
     }
   }, [deskPickupPointId, flrBuildingId, znBuildingId, znFloorId, ptZoneId, asHomeZoneId]);
 
@@ -482,26 +495,50 @@ export default function HospitalWheelchairConsole() {
           <div className="flex items-center gap-2">
             <a
               href="/org"
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 no-underline border border-slate-700 text-xs font-bold inline-flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> กลับ Organization Portal
             </a>
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 border-0 cursor-pointer text-xs font-extrabold inline-flex items-center gap-1"
             >
               <RefreshCw className="w-3.5 h-3.5" /> รีเฟรชข้อมูลสด
             </button>
           </div>
         </header>
 
-        {errorMsg && (
-          <div className="bg-red-950/70 border border-red-500/50 text-red-200 rounded-xl p-3 text-xs flex justify-between items-center">
-            <span>{errorMsg}</span>
-            <button type="button" onClick={() => setErrorMsg(null)}>
-              <X className="w-4 h-4" />
-            </button>
+        {(authRequired || errorMsg) && (
+          <div
+            role="alert"
+            className="bg-amber-950/70 border border-amber-500/60 text-amber-100 rounded-xl p-3.5 text-xs flex flex-wrap justify-between items-center gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                {errorMsg ||
+                  'กรุณาเข้าสู่ระบบ /org พร้อมยืนยัน MFA ก่อนเข้าใช้งาน Hospital Wheelchair Console'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href="/org"
+                className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-extrabold no-underline"
+              >
+                ไปหน้าเข้าสู่ระบบ /org (MFA)
+              </a>
+              {!authRequired && (
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg(null)}
+                  className="bg-transparent border-0 text-current cursor-pointer p-1"
+                  aria-label="ปิดการแจ้งเตือน"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -510,7 +547,12 @@ export default function HospitalWheelchairConsole() {
             <span className="flex items-center gap-1.5">
               <Check className="w-4 h-4 text-emerald-400" /> {notice}
             </span>
-            <button type="button" onClick={() => setNotice(null)}>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="bg-transparent border-0 text-current cursor-pointer p-1"
+              aria-label="ปิดข้อความ"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -528,10 +570,10 @@ export default function HospitalWheelchairConsole() {
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`px-4 py-2 rounded-xl transition-all ${
+              className={`px-4 py-2 rounded-xl border-0 cursor-pointer transition-all ${
                 tab === key
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-300 hover:bg-slate-800'
+                  ? 'bg-emerald-500 text-slate-950 font-extrabold'
+                  : 'bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white'
               }`}
             >
               {label}
@@ -1252,55 +1294,74 @@ export default function HospitalWheelchairConsole() {
           </div>
         )}
 
-        {tab === 'REPORTS' && report && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <div className="text-xs text-slate-400">คำขอทั้งหมด (30 วัน)</div>
-                <div className="text-2xl font-extrabold text-white">{report.totalRequests}</div>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <div className="text-xs text-slate-400">เสร็จสิ้นสำเร็จ</div>
-                <div className="text-2xl font-extrabold text-emerald-400">
-                  {report.completedRequests}
+        {tab === 'REPORTS' &&
+          (report ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                  <div className="text-xs text-slate-400">คำขอทั้งหมด (30 วัน)</div>
+                  <div className="text-2xl font-extrabold text-white">{report.totalRequests}</div>
+                </div>
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                  <div className="text-xs text-slate-400">เสร็จสิ้นสำเร็จ</div>
+                  <div className="text-2xl font-extrabold text-emerald-400">
+                    {report.completedRequests}
+                  </div>
+                </div>
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                  <div className="text-xs text-slate-400">เวลารอจัดสรรเฉลี่ย</div>
+                  <div className="text-2xl font-extrabold text-sky-400">
+                    {report.avgDispatchSeconds} วินาที
+                  </div>
+                </div>
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                  <div className="text-xs text-slate-400">Supervisor Overrides</div>
+                  <div className="text-2xl font-extrabold text-amber-300">
+                    {report.supervisorOverrideCount}
+                  </div>
                 </div>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <div className="text-xs text-slate-400">เวลารอจัดสรรเฉลี่ย</div>
-                <div className="text-2xl font-extrabold text-sky-400">
-                  {report.avgDispatchSeconds} วินาที
-                </div>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <div className="text-xs text-slate-400">Supervisor Overrides</div>
-                <div className="text-2xl font-extrabold text-amber-300">
-                  {report.supervisorOverrideCount}
-                </div>
-              </div>
-            </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-              <h2 className="font-bold text-sm text-white flex items-center gap-1.5">
-                <BarChart3 className="w-4 h-4 text-emerald-400" /> ประวัติคำขอล่าสุด
-              </h2>
-              {(report.recentHistory || []).map((h: any) => (
-                <div
-                  key={h.id}
-                  className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs flex justify-between"
-                >
-                  <div>
-                    <span className="font-bold text-white">{h.status}</span> •{' '}
-                    {h.zone_name} ({h.pickup_label}) • {h.patient_display_label}
-                  </div>
-                  <div className="text-slate-400">
-                    {h.staff_display_name || '-'} •{' '}
-                    {new Date(h.created_at).toLocaleString()}
-                  </div>
-                </div>
-              ))}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h2 className="font-bold text-sm text-white flex items-center gap-1.5">
+                  <BarChart3 className="w-4 h-4 text-emerald-400" /> ประวัติคำขอล่าสุด
+                </h2>
+                {(report.recentHistory || []).length === 0 ? (
+                  <p className="text-xs text-slate-400">ยังไม่มีประวัติคำขอในช่วง 30 วันที่ผ่านมา</p>
+                ) : (
+                  (report.recentHistory || []).map((h: any) => (
+                    <div
+                      key={h.id}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs flex justify-between"
+                    >
+                      <div>
+                        <span className="font-bold text-white">{h.status}</span> •{' '}
+                        {h.zone_name} ({h.pickup_label}) • {h.patient_display_label}
+                      </div>
+                      <div className="text-slate-400">
+                        {h.staff_display_name || '-'} •{' '}
+                        {new Date(h.created_at).toLocaleString()}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-3 text-xs text-slate-300">
+              <BarChart3 className="w-8 h-8 text-slate-500 mx-auto" />
+              <div className="font-bold text-sm text-white">
+                {loading
+                  ? 'กำลังโหลดรายงาน SLA และประวัติบริการ...'
+                  : 'ยังไม่มีข้อมูลรายงาน SLA หรือยังไม่ได้เชื่อมต่อ API'}
+              </div>
+              <p className="text-slate-400 max-w-md mx-auto">
+                {loading
+                  ? 'กรุณารอสักครู่ระบบกำลังดึงข้อมูลจากเซิร์ฟเวอร์'
+                  : 'กรุณาเข้าสู่ระบบ /org ด้วยบัญชี ORG_DISPATCHER หรือ ORG_ADMIN (MFA) แล้วกดรีเฟรชข้อมูลสด'}
+              </p>
+            </div>
+          ))}
       </div>
     </div>
   );
