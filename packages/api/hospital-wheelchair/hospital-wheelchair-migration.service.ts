@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { isHospitalPiiKeyConfigured } from './hospital-wheelchair.constants';
+import {
+  formatUnknownError,
+  isHospitalPiiKeyConfigured,
+} from './hospital-wheelchair.constants';
 import {
   HOSPITAL_MIGRATION_STATEMENTS,
   HOSPITAL_RLS_TABLES,
@@ -25,8 +28,8 @@ export class HospitalWheelchairMigrationService implements OnModuleInit {
     try {
       await this.runMigrations();
       this.logger.log('✅ Hospital Wheelchair R1.0 schema verified and up-to-date.');
-    } catch (err: any) {
-      this.logger.warn(`Hospital Wheelchair schema setup skipped: ${err?.message || err}`);
+    } catch (err: unknown) {
+      this.logger.warn(`Hospital Wheelchair schema setup skipped: ${formatUnknownError(err)}`);
     }
   }
 
@@ -63,8 +66,8 @@ export class HospitalWheelchairMigrationService implements OnModuleInit {
   private async safeQuery(sql: string) {
     try {
       await this.dataSource.query(sql);
-    } catch (err: any) {
-      this.logger.debug(`Hospital migration note: ${err?.message || err}`);
+    } catch (err: unknown) {
+      this.logger.debug(`Hospital migration note: ${formatUnknownError(err)}`);
     }
   }
 }

@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
@@ -11,6 +12,7 @@ import {
   CreateWheelchairAssetDto,
   UpdateWheelchairAssetStatusDto,
 } from './hospital-wheelchair.dtos';
+import { isPgUniqueViolation } from './hospital-wheelchair.constants';
 
 @Injectable()
 export class HospitalAssetService {
@@ -58,6 +60,9 @@ export class HospitalAssetService {
             dto.homeZoneId || null,
           ],
         );
+        if (!rows?.length) {
+          throw new InternalServerErrorException('ไม่สามารถบันทึกข้อมูลรถเข็นได้');
+        }
         await this.audit.record(
           'ORG_MEMBER',
           ctx.actorId,
@@ -67,8 +72,8 @@ export class HospitalAssetService {
           { organizationId: ctx.organizationId, assetCode },
         );
         return rows[0];
-      } catch (err: any) {
-        if (err?.code === '23505') {
+      } catch (err: unknown) {
+        if (isPgUniqueViolation(err)) {
           throw new ConflictException(`รหัสรถเข็น "${assetCode}" มีอยู่ในโรงพยาบาลนี้แล้ว`);
         }
         throw err;

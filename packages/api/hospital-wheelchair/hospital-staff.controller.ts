@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseUUIDPipe,
@@ -18,6 +19,7 @@ import { HospitalActiveStaffGuard } from './hospital-active-staff.guard';
 import { HospitalStaffContext, HospitalStaffService } from './hospital-staff.service';
 import { HospitalDispatchService } from './hospital-dispatch.service';
 import { HospitalLifecycleService } from './hospital-lifecycle.service';
+import { HospitalStaffRequest } from './hospital-wheelchair.constants';
 import {
   RespondHospitalOfferDto,
   StaffPresenceDto,
@@ -34,23 +36,29 @@ export class HospitalStaffController {
     private readonly lifecycle: HospitalLifecycleService,
   ) {}
 
-  private staffCtx(req: any): HospitalStaffContext {
+  private staffCtx(req: HospitalStaffRequest): HospitalStaffContext {
+    const staffId = req.hospitalStaff?.id;
+    const providerId = req.user?.id;
+    const organizationId = req.tenant?.organizationId;
+    if (!staffId || !providerId || !organizationId) {
+      throw new ForbiddenException('Missing verified hospital staff context');
+    }
     return {
-      staffId: req.hospitalStaff.id,
-      providerId: req.user.id,
-      organizationId: req.tenant.organizationId,
-      employeeCode: req.hospitalStaff.employee_code,
-      status: req.hospitalStaff.status,
+      staffId,
+      providerId,
+      organizationId,
+      employeeCode: req.hospitalStaff?.employee_code || '',
+      status: req.hospitalStaff?.status || '',
     };
   }
 
   @Get('portal')
-  getPortalContext(@Req() req: any) {
+  getPortalContext(@Req() req: HospitalStaffRequest) {
     return this.staffService.getStaffPortalContext(this.staffCtx(req));
   }
 
   @Post('presence')
-  updatePresence(@Body() dto: StaffPresenceDto, @Req() req: any) {
+  updatePresence(@Body() dto: StaffPresenceDto, @Req() req: HospitalStaffRequest) {
     return this.staffService.updatePresence(this.staffCtx(req), dto);
   }
 
@@ -58,7 +66,7 @@ export class HospitalStaffController {
   respondOffer(
     @Param('offerId', ParseUUIDPipe) offerId: string,
     @Body() dto: RespondHospitalOfferDto,
-    @Req() req: any,
+    @Req() req: HospitalStaffRequest,
   ) {
     return this.dispatch.respondToOffer(this.staffCtx(req), offerId, dto);
   }
@@ -67,7 +75,7 @@ export class HospitalStaffController {
   transitionRequest(
     @Param('id', ParseUUIDPipe) requestId: string,
     @Body() dto: TransitionHospitalRequestDto,
-    @Req() req: any,
+    @Req() req: HospitalStaffRequest,
   ) {
     return this.lifecycle.transitionByStaff(this.staffCtx(req), requestId, dto);
   }

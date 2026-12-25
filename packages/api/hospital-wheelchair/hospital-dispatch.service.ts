@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -25,8 +26,10 @@ import {
 } from './hospital-wheelchair.dtos';
 import {
   decryptPatientPhone,
+  formatUnknownError,
   generateOpaqueToken,
   hashOpaqueToken,
+  HOSPITAL_DEFAULT_ZONE_SLA_SECONDS,
   HOSPITAL_EMERGENCY_NOTICE,
   HOSPITAL_MAX_OFFER_CANDIDATES,
   HOSPITAL_OFFER_TIMEOUT_SECONDS,
@@ -37,6 +40,8 @@ import {
 
 @Injectable()
 export class HospitalDispatchService {
+  private readonly logger = new Logger(HospitalDispatchService.name);
+
   constructor(
     private readonly rls: TenantRlsService,
     private readonly topology: HospitalTopologyService,
@@ -68,13 +73,16 @@ export class HospitalDispatchService {
       acquired = true;
     } catch (err) {
       if (err instanceof ConflictException) throw err;
+      this.logger.warn(`Dispatch Redis lock unavailable for ${requestId}: ${formatUnknownError(err)}`);
     }
 
     try {
       return await fn();
     } finally {
       if (acquired) {
-        await this.redis.del(lockKey).catch(() => {});
+        await this.redis.del(lockKey).catch((err: unknown) => {
+          this.logger.warn(`Failed releasing dispatch lock ${lockKey}: ${formatUnknownError(err)}`);
+        });
       }
     }
   }
@@ -430,7 +438,9 @@ export class HospitalDispatchService {
                 hospitalRedisKeys.staffHeartbeat(organizationId, staff.id),
               );
               hasFreshHeartbeat = Boolean(hb);
-            } catch {}
+            } catch (err: unknown) {
+              this.logger.warn(`Failed checking Redis heartbeat for staff ${staff.id}: ${formatUnknownError(err)}`);
+            }
             const lastActiveMs = staff.last_active_at
               ? new Date(staff.last_active_at).getTime()
               : 0;
@@ -472,7 +482,9 @@ export class HospitalDispatchService {
                 'completed_count',
               );
               completedCount = Number(cnt || 0);
-            } catch {}
+            } catch (err: unknown) {
+              this.logger.warn(`Failed reading Redis metrics for staff ${staff.id}: ${formatUnknownError(err)}`);
+            }
           }
           const workloadBalance = 1 / (1 + completedCount * 0.25);
 
@@ -580,7 +592,9 @@ export class HospitalDispatchService {
               outcome.offerId,
             );
             await this.redis.sadd(hospitalRedisKeys.activeOfferOrgsSet, organizationId);
-          } catch {}
+          } catch (err: unknown) {
+            this.logger.warn(`Failed tracking offer expiry ${outcome.offerId} in Redis: ${formatUnknownError(err)}`);
+          }
         }
         this.gateway?.emitHospitalOffer((outcome as any).providerId, organizationId, {
           offerId: outcome.offerId,
@@ -781,7 +795,9 @@ export class HospitalDispatchService {
     if (this.redis) {
       await this.redis
         .zrem(hospitalRedisKeys.offerExpiringZset(ctx.organizationId), offerId)
-        .catch(() => {});
+        .catch((err: unknown) => {
+          this.logger.warn(`Failed removing responded offer ${offerId} from ZSET: ${formatUnknownError(err)}`);
+        });
     }
 
     if (res.action === 'REJECTED') {
@@ -1013,7 +1029,9 @@ export class HospitalDispatchService {
             hospitalRedisKeys.offerExpiringZset(ctx.organizationId),
             ...outcome.cancelledOfferIds,
           )
-          .catch(() => {});
+          .catch((err: unknown) => {
+            this.logger.warn(`Failed removing superseded offers during assign for ${requestId}: ${formatUnknownError(err)}`);
+          });
       }
 
       await this.audit.record(
@@ -1119,7 +1137,9 @@ export class HospitalDispatchService {
             hospitalRedisKeys.offerExpiringZset(ctx.organizationId),
             ...outcome.cancelledOfferIds,
           )
-          .catch(() => {});
+          .catch((err: unknown) => {
+            this.logger.warn(`Failed removing superseded offers during cancel for ${requestId}: ${formatUnknownError(err)}`);
+          });
       }
 
       await this.audit.record(
@@ -1212,7 +1232,7 @@ export class HospitalDispatchService {
       const nowMs = Date.now();
       const formattedRequests = (openRequests || []).map((r: any) => {
         const plainPhone = decryptPatientPhone(r.patient_phone_enc);
-        const slaTarget = Number(r.sla_target_seconds || 300);
+        const slaTarget = Number(r.sla_target_seconds || HOSPITAL_DEFAULT_ZONE_SLA_SECONDS);
         const waitSec = Math.max(
           0,
           Math.floor((nowMs - new Date(r.created_at).getTime()) / 1000),

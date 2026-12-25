@@ -54,7 +54,7 @@ jobs:
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL || 'https://api.gozipp.app' }}
           NEXT_PUBLIC_SOCKET_URL: ${{ vars.NEXT_PUBLIC_SOCKET_URL }}
           NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL || 'https://gozipp.app' }}
-          NEXT_PUBLIC_DRIVER_APP_URL: ${{ vars.NEXT_PUBLIC_DRIVER_APP_URL || 'https://drive.gozipp.app' }}
+          NEXT_PUBLIC_DRIVER_APP_URL: ${{ vars.NEXT_PUBLIC_DRIVER_APP_URL || 'https://driver.gozipp.app' }}
           NEXT_PUBLIC_PASSENGER_URL: ${{ vars.NEXT_PUBLIC_PASSENGER_URL || 'https://gozipp.app' }}
           NEXT_PUBLIC_PRIVACY_URL: ${{ vars.NEXT_PUBLIC_PRIVACY_URL || 'https://gozipp.app/privacy' }}
           NEXT_PUBLIC_TERMS_URL: ${{ vars.NEXT_PUBLIC_TERMS_URL || 'https://gozipp.app/terms' }}

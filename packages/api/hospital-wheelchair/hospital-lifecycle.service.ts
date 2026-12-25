@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import { HospitalAssetService } from './hospital-asset.service';
 import { HospitalStaffContext } from './hospital-staff.service';
 import { TransitionHospitalRequestDto } from './hospital-wheelchair.dtos';
 import {
+  formatUnknownError,
   HOSPITAL_ALLOWED_STAFF_TRANSITIONS,
   HospitalRequestStatus,
   hospitalRedisKeys,
@@ -22,6 +24,8 @@ import {
 
 @Injectable()
 export class HospitalLifecycleService {
+  private readonly logger = new Logger(HospitalLifecycleService.name);
+
   constructor(
     private readonly rls: TenantRlsService,
     private readonly assets: HospitalAssetService,
@@ -134,7 +138,9 @@ export class HospitalLifecycleService {
         const key = hospitalRedisKeys.staffMetrics(ctx.organizationId, ctx.staffId);
         await this.redis.hincrby(key, 'completed_count', 1);
         await this.redis.expire(key, 86400);
-      } catch {}
+      } catch (err: unknown) {
+        this.logger.warn(`Failed incrementing Redis metrics for staff ${ctx.staffId}: ${formatUnknownError(err)}`);
+      }
     }
 
     if (toStatus === 'SAFETY_HOLD') {

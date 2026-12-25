@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { TenantRlsService } from '../public-platform/tenant-rls.service';
@@ -16,7 +17,9 @@ import {
 import {
   generateOpaqueToken,
   hashOpaqueToken,
+  HOSPITAL_DEFAULT_ZONE_SLA_SECONDS,
   HOSPITAL_EMERGENCY_NOTICE,
+  isPgUniqueViolation,
 } from './hospital-wheelchair.constants';
 
 @Injectable()
@@ -69,6 +72,9 @@ export class HospitalTopologyService {
            RETURNING *`,
           [ctx.organizationId, code, dto.name.trim()],
         );
+        if (!rows?.length) {
+          throw new InternalServerErrorException('ไม่สามารถบันทึกข้อมูลอาคารได้');
+        }
         await this.audit.record(
           'ORG_MEMBER',
           ctx.actorId,
@@ -78,8 +84,8 @@ export class HospitalTopologyService {
           { organizationId: ctx.organizationId, code },
         );
         return rows[0];
-      } catch (err: any) {
-        if (err?.code === '23505') {
+      } catch (err: unknown) {
+        if (isPgUniqueViolation(err)) {
           throw new ConflictException(`รหัสอาคาร "${code}" มีอยู่ในโรงพยาบาลนี้แล้ว`);
         }
         throw err;
@@ -103,9 +109,12 @@ export class HospitalTopologyService {
            RETURNING *`,
           [ctx.organizationId, dto.buildingId, dto.floorNumber, dto.label.trim()],
         );
+        if (!rows?.length) {
+          throw new InternalServerErrorException('ไม่สามารถบันทึกข้อมูลชั้นได้');
+        }
         return rows[0];
-      } catch (err: any) {
-        if (err?.code === '23505') {
+      } catch (err: unknown) {
+        if (isPgUniqueViolation(err)) {
           throw new ConflictException(`ชั้น ${dto.floorNumber} มีอยู่ในอาคารนี้แล้ว`);
         }
         throw err;
@@ -136,9 +145,12 @@ export class HospitalTopologyService {
             dto.floorId,
             zoneCode,
             dto.name.trim(),
-            dto.slaTargetSeconds ?? 300,
+            dto.slaTargetSeconds ?? HOSPITAL_DEFAULT_ZONE_SLA_SECONDS,
           ],
         );
+        if (!rows?.length) {
+          throw new InternalServerErrorException('ไม่สามารถบันทึก Service Zone ได้');
+        }
         await this.audit.record(
           'ORG_MEMBER',
           ctx.actorId,
@@ -148,8 +160,8 @@ export class HospitalTopologyService {
           { organizationId: ctx.organizationId, zoneCode },
         );
         return rows[0];
-      } catch (err: any) {
-        if (err?.code === '23505') {
+      } catch (err: unknown) {
+        if (isPgUniqueViolation(err)) {
           throw new ConflictException(`รหัสโซน "${zoneCode}" มีอยู่ในโรงพยาบาลนี้แล้ว`);
         }
         throw err;
@@ -187,6 +199,9 @@ export class HospitalTopologyService {
             dto.isDestinationAllowed ?? true,
           ],
         );
+        if (!rows?.length) {
+          throw new InternalServerErrorException('ไม่สามารถบันทึกจุดรับรถเข็นได้');
+        }
         await this.audit.record(
           'ORG_MEMBER',
           ctx.actorId,
@@ -199,8 +214,8 @@ export class HospitalTopologyService {
           ...rows[0],
           qrToken: rawQrToken,
         };
-      } catch (err: any) {
-        if (err?.code === '23505') {
+      } catch (err: unknown) {
+        if (isPgUniqueViolation(err)) {
           throw new ConflictException(`รหัสจุดรับ "${pointCode}" มีอยู่ในโรงพยาบาลนี้แล้ว`);
         }
         throw err;

@@ -11,7 +11,12 @@ import { TenantRlsService } from '../public-platform/tenant-rls.service';
 import { PublicNetworkGateway } from '../public-platform/public-network.gateway';
 import { isNetworkKillSwitchEnabled } from '../public-platform/network-tenant.guards';
 import { HospitalDispatchService } from './hospital-dispatch.service';
-import { hospitalRedisKeys } from './hospital-wheelchair.constants';
+import {
+  formatUnknownError,
+  HOSPITAL_RETENTION_DAYS,
+  HOSPITAL_UUID_REGEX,
+  hospitalRedisKeys,
+} from './hospital-wheelchair.constants';
 
 @Injectable()
 export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnModuleDestroy {
@@ -63,10 +68,14 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
         return { expiredIds: [] };
       }
 
-      const orgIds = await this.redis
+      const rawOrgIds = await this.redis
         .smembers(hospitalRedisKeys.activeOfferOrgsSet)
-        .catch(() => []);
-      if (!orgIds?.length) {
+        .catch((err: unknown) => {
+          this.logger.warn(`Failed reading active hospital offer org index: ${formatUnknownError(err)}`);
+          return [] as string[];
+        });
+      const orgIds = (rawOrgIds || []).filter((id) => HOSPITAL_UUID_REGEX.test(id));
+      if (!orgIds.length) {
         return { expiredIds: [] };
       }
 
@@ -74,14 +83,38 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
 
       for (const orgId of orgIds) {
         const zsetKey = hospitalRedisKeys.offerExpiringZset(orgId);
-        const candidateIds = await this.redis
+        const rawCandidateIds = await this.redis
           .zrangebyscore(zsetKey, '-inf', String(nowMs), 'LIMIT', 0, 25)
-          .catch(() => []);
+          .catch((err: unknown) => {
+            this.logger.warn(`Failed scanning offer ZSET for org ${orgId}: ${formatUnknownError(err)}`);
+            return [] as string[];
+          });
+
+        const invalidIds = (rawCandidateIds || []).filter(
+          (id) => typeof id !== 'string' || !HOSPITAL_UUID_REGEX.test(id),
+        );
+        if (invalidIds.length > 0) {
+          this.logger.warn(`Pruning ${invalidIds.length} malformed offer id(s) from ${zsetKey}`);
+          await this.redis.zrem(zsetKey, ...invalidIds).catch((err: unknown) => {
+            this.logger.warn(`Failed pruning malformed offer ids in ${zsetKey}: ${formatUnknownError(err)}`);
+          });
+        }
+
+        const candidateIds = (rawCandidateIds || []).filter(
+          (id) => typeof id === 'string' && HOSPITAL_UUID_REGEX.test(id),
+        );
 
         if (!candidateIds.length) {
-          const remaining = await this.redis.zcard(zsetKey).catch(() => 0);
+          const remaining = await this.redis.zcard(zsetKey).catch((err: unknown) => {
+            this.logger.warn(`Failed checking zcard for ${zsetKey}: ${formatUnknownError(err)}`);
+            return -1;
+          });
           if (remaining === 0) {
-            await this.redis.srem(hospitalRedisKeys.activeOfferOrgsSet, orgId).catch(() => {});
+            await this.redis
+              .srem(hospitalRedisKeys.activeOfferOrgsSet, orgId)
+              .catch((err: unknown) => {
+                this.logger.warn(`Failed removing idle org ${orgId} from offer index: ${formatUnknownError(err)}`);
+              });
           }
           continue;
         }
@@ -118,7 +151,9 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
           return rows || [];
         });
 
-        await this.redis.zrem(zsetKey, ...candidateIds).catch(() => {});
+        await this.redis.zrem(zsetKey, ...candidateIds).catch((err: unknown) => {
+          this.logger.warn(`Failed removing expired offers from ${zsetKey}: ${formatUnknownError(err)}`);
+        });
 
         for (const row of expiredRows) {
           expiredIds.push(row.id);
@@ -128,9 +163,9 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
           });
           await this.dispatch
             .dispatchNextCandidate(row.request_id, orgId)
-            .catch((err) =>
+            .catch((err: unknown) =>
               this.logger.warn(
-                `Hospital expiry redispatch failed for ${row.request_id}: ${err?.message || err}`,
+                `Hospital expiry redispatch failed for ${row.request_id}: ${formatUnknownError(err)}`,
               ),
             );
         }
@@ -143,8 +178,9 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
   }
 
   /**
-   * PDPA Retention Rule (90 Days): removes encrypted patient phone and masks display label
-   * on terminal requests older than 90 days while retaining operational SLA analytics.
+   * PDPA Retention Rule: removes encrypted patient phone and masks display label
+   * on terminal requests older than HOSPITAL_RETENTION_DAYS (default 90) while
+   * retaining operational SLA analytics.
    */
   async runRetentionSweep(): Promise<{ anonymizedRequests: number }> {
     return this.rls.runWithDiscoveryRlsBypass(async (mgr) => {
@@ -155,9 +191,10 @@ export class HospitalOfferExpiryAndRetentionWorker implements OnModuleInit, OnMo
              pii_anonymized_at = NOW(),
              updated_at = NOW()
          WHERE status IN ('COMPLETED', 'CANCELLED')
-           AND created_at < NOW() - INTERVAL '90 days'
+           AND created_at < NOW() - ($1::int * INTERVAL '1 day')
            AND pii_anonymized_at IS NULL
          RETURNING id`,
+        [HOSPITAL_RETENTION_DAYS],
       );
       return { anonymizedRequests: (rows || []).length };
     });

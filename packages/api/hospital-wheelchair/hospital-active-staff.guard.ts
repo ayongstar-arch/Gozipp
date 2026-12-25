@@ -5,6 +5,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { TenantRlsService } from '../public-platform/tenant-rls.service';
+import { HospitalStaffRequest } from './hospital-wheelchair.constants';
+
+interface StaffProfileRow {
+  id: string;
+  employee_code: string;
+  status: string;
+}
 
 /**
  * Ensures the authenticated NETWORK_PROVIDER maps to an ACTIVE hospital_staff_profiles
@@ -14,36 +21,36 @@ import { TenantRlsService } from '../public-platform/tenant-rls.service';
 export class HospitalActiveStaffGuard implements CanActivate {
   constructor(private readonly rls: TenantRlsService) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest();
-    const providerId: string | undefined = req.user?.id;
-    const orgId: string | undefined = req.tenant?.organizationId || req.user?.orgId;
+  private throwNotActive(message: string): never {
+    throw new ForbiddenException({
+      statusCode: 403,
+      errorCode: 'HOSPITAL_STAFF_NOT_ACTIVE',
+      message,
+    });
+  }
 
-    if (!providerId || !orgId) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        errorCode: 'HOSPITAL_STAFF_NOT_ACTIVE',
-        message: 'ไม่พบข้อมูลบัญชีพนักงานโรงพยาบาล',
-      });
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<HospitalStaffRequest>();
+    const providerId = req.user?.id;
+    const resolvedOrgId = req.tenant?.organizationId || (req as { user?: { orgId?: string } }).user?.orgId;
+
+    if (!providerId || !resolvedOrgId) {
+      this.throwNotActive('ไม่พบข้อมูลบัญชีพนักงานโรงพยาบาล');
     }
 
-    const staff = await this.rls.runInTenantTx(orgId, async (mgr) => {
-      const rows = await mgr.query(
+    const staff = await this.rls.runInTenantTx(resolvedOrgId, async (mgr) => {
+      const rows = (await mgr.query(
         `SELECT s.*
          FROM hospital_staff_profiles s
          WHERE s.provider_id = $1 AND s.organization_id = $2
          LIMIT 1`,
-        [providerId, orgId],
-      );
+        [providerId, resolvedOrgId],
+      )) as StaffProfileRow[];
       return rows?.[0] || null;
     });
 
     if (!staff || staff.status !== 'ACTIVE') {
-      throw new ForbiddenException({
-        statusCode: 403,
-        errorCode: 'HOSPITAL_STAFF_NOT_ACTIVE',
-        message: 'บัญชีพนักงานโรงพยาบาลยังไม่เปิดใช้งานหรือถูกระงับสิทธิ์แล้ว',
-      });
+      this.throwNotActive('บัญชีพนักงานโรงพยาบาลยังไม่เปิดใช้งานหรือถูกระงับสิทธิ์แล้ว');
     }
 
     req.hospitalStaff = staff;

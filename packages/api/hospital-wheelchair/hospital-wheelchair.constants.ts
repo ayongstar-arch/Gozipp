@@ -78,6 +78,43 @@ export const HOSPITAL_ALLOWED_STAFF_TRANSITIONS: Record<string, HospitalRequestS
 
 export const HOSPITAL_OFFER_TIMEOUT_SECONDS = 20;
 export const HOSPITAL_MAX_OFFER_CANDIDATES = 3;
+export const HOSPITAL_DEFAULT_ZONE_SLA_SECONDS = 300;
+export const HOSPITAL_RETENTION_DAYS = Math.max(
+  30,
+  Math.min(3650, parseInt(process.env.HOSPITAL_RETENTION_DAYS || '90', 10) || 90),
+);
+
+export const HOSPITAL_OFFER_DECISIONS = ['ACCEPT', 'REJECT'] as const;
+export type HospitalOfferDecision = (typeof HOSPITAL_OFFER_DECISIONS)[number];
+
+export const HOSPITAL_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface HospitalOrgRequest {
+  tenant?: { organizationId?: string };
+  user?: { id?: string; role?: string };
+}
+
+export interface HospitalStaffRequest extends HospitalOrgRequest {
+  hospitalStaff?: {
+    id?: string;
+    employee_code?: string;
+    status?: string;
+  };
+}
+
+export function isPgUniqueViolation(err: unknown): boolean {
+  return Boolean(
+    err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err as { code?: unknown }).code === '23505',
+  );
+}
+
+export function formatUnknownError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 export const HOSPITAL_EMERGENCY_NOTICE = {
   emergencyCallNumber: '1669',

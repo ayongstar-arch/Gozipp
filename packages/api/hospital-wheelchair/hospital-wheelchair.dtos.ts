@@ -15,6 +15,7 @@ import {
 import {
   HOSPITAL_ASSET_STATUSES,
   HOSPITAL_CHANNELS,
+  HOSPITAL_OFFER_DECISIONS,
   HOSPITAL_PRIORITIES,
   HOSPITAL_REQUEST_STATUSES,
   HOSPITAL_SERVICE_MODES,
@@ -23,6 +24,7 @@ import {
   HOSPITAL_WHEELCHAIR_TYPES,
   HospitalAssetStatus,
   HospitalChannel,
+  HospitalOfferDecision,
   HospitalPriority,
   HospitalRequestStatus,
   HospitalServiceMode,
@@ -171,8 +173,8 @@ export class StaffPresenceDto {
 }
 
 export class RespondHospitalOfferDto {
-  @IsEnum(['ACCEPT', 'REJECT'])
-  decision!: 'ACCEPT' | 'REJECT';
+  @IsEnum(HOSPITAL_OFFER_DECISIONS)
+  decision!: HospitalOfferDecision;
 
   @IsOptional()
   @IsString()

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseUUIDPipe,
@@ -23,6 +24,7 @@ import { HospitalTopologyService } from './hospital-topology.service';
 import { HospitalStaffService } from './hospital-staff.service';
 import { HospitalAssetService } from './hospital-asset.service';
 import { HospitalDispatchService } from './hospital-dispatch.service';
+import { HospitalOrgRequest } from './hospital-wheelchair.constants';
 import {
   CreateHospitalBuildingDto,
   CreateHospitalFloorDto,
@@ -46,59 +48,69 @@ export class HospitalAdminController {
     private readonly dispatch: HospitalDispatchService,
   ) {}
 
-  private actor(req: any): OrgActorContext {
-    return {
-      organizationId: req.tenant.organizationId,
-      actorId: req.user.id,
-      actorRole: req.user.role,
-    };
+  private orgId(req: HospitalOrgRequest): string {
+    const id = req.tenant?.organizationId;
+    if (!id) {
+      throw new ForbiddenException('Missing verified hospital organization context');
+    }
+    return id;
+  }
+
+  private actor(req: HospitalOrgRequest): OrgActorContext {
+    const organizationId = this.orgId(req);
+    const actorId = req.user?.id;
+    const actorRole = req.user?.role;
+    if (!actorId || !actorRole) {
+      throw new ForbiddenException('Missing verified organization actor context');
+    }
+    return { organizationId, actorId, actorRole };
   }
 
   @Get('topology')
   @OrgRoles('ORG_VIEWER')
-  listTopology(@Req() req: any) {
-    return this.topology.listTopology(req.tenant.organizationId);
+  listTopology(@Req() req: HospitalOrgRequest) {
+    return this.topology.listTopology(this.orgId(req));
   }
 
   @Post('topology/buildings')
   @OrgRoles('ORG_ADMIN')
-  createBuilding(@Body() dto: CreateHospitalBuildingDto, @Req() req: any) {
+  createBuilding(@Body() dto: CreateHospitalBuildingDto, @Req() req: HospitalOrgRequest) {
     return this.topology.createBuilding(this.actor(req), dto);
   }
 
   @Post('topology/floors')
   @OrgRoles('ORG_ADMIN')
-  createFloor(@Body() dto: CreateHospitalFloorDto, @Req() req: any) {
+  createFloor(@Body() dto: CreateHospitalFloorDto, @Req() req: HospitalOrgRequest) {
     return this.topology.createFloor(this.actor(req), dto);
   }
 
   @Post('topology/zones')
   @OrgRoles('ORG_ADMIN')
-  createZone(@Body() dto: CreateHospitalZoneDto, @Req() req: any) {
+  createZone(@Body() dto: CreateHospitalZoneDto, @Req() req: HospitalOrgRequest) {
     return this.topology.createZone(this.actor(req), dto);
   }
 
   @Post('topology/pickup-points')
   @OrgRoles('ORG_ADMIN')
-  createPickupPoint(@Body() dto: CreateHospitalPickupPointDto, @Req() req: any) {
+  createPickupPoint(@Body() dto: CreateHospitalPickupPointDto, @Req() req: HospitalOrgRequest) {
     return this.topology.createPickupPoint(this.actor(req), dto);
   }
 
   @Post('topology/pickup-points/:id/regenerate-qr')
   @OrgRoles('ORG_ADMIN')
-  regenerateQr(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+  regenerateQr(@Param('id', ParseUUIDPipe) id: string, @Req() req: HospitalOrgRequest) {
     return this.topology.regeneratePickupQr(this.actor(req), id);
   }
 
   @Get('staff')
   @OrgRoles('ORG_DISPATCHER')
-  listStaff(@Req() req: any) {
-    return this.staff.listStaff(req.tenant.organizationId);
+  listStaff(@Req() req: HospitalOrgRequest) {
+    return this.staff.listStaff(this.orgId(req));
   }
 
   @Post('staff')
   @OrgRoles('ORG_ADMIN')
-  createStaff(@Body() dto: CreateHospitalStaffDto, @Req() req: any) {
+  createStaff(@Body() dto: CreateHospitalStaffDto, @Req() req: HospitalOrgRequest) {
     return this.staff.createStaff(this.actor(req), dto);
   }
 
@@ -107,7 +119,7 @@ export class HospitalAdminController {
   inviteStaff(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: InviteHospitalStaffDto,
-    @Req() req: any,
+    @Req() req: HospitalOrgRequest,
   ) {
     return this.staff.inviteStaff(this.actor(req), id, dto);
   }
@@ -117,20 +129,20 @@ export class HospitalAdminController {
   updateStaffStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateHospitalStaffStatusDto,
-    @Req() req: any,
+    @Req() req: HospitalOrgRequest,
   ) {
     return this.staff.updateStaffStatus(this.actor(req), id, dto);
   }
 
   @Get('wheelchairs')
   @OrgRoles('ORG_DISPATCHER')
-  listAssets(@Req() req: any) {
-    return this.assets.listAssets(req.tenant.organizationId);
+  listAssets(@Req() req: HospitalOrgRequest) {
+    return this.assets.listAssets(this.orgId(req));
   }
 
   @Post('wheelchairs')
   @OrgRoles('ORG_ADMIN')
-  createAsset(@Body() dto: CreateWheelchairAssetDto, @Req() req: any) {
+  createAsset(@Body() dto: CreateWheelchairAssetDto, @Req() req: HospitalOrgRequest) {
     return this.assets.createAsset(this.actor(req), dto);
   }
 
@@ -139,7 +151,7 @@ export class HospitalAdminController {
   updateAssetStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWheelchairAssetStatusDto,
-    @Req() req: any,
+    @Req() req: HospitalOrgRequest,
   ) {
     return this.assets.updateAssetStatus(this.actor(req), id, dto);
   }
@@ -147,10 +159,10 @@ export class HospitalAdminController {
   @Get('reports/sla')
   @OrgRoles('ORG_DISPATCHER')
   getSlaReport(
-    @Req() req: any,
+    @Req() req: HospitalOrgRequest,
     @Query('from') fromIso?: string,
     @Query('to') toIso?: string,
   ) {
-    return this.dispatch.getSlaReport(req.tenant.organizationId, fromIso, toIso);
+    return this.dispatch.getSlaReport(this.orgId(req), fromIso, toIso);
   }
 }

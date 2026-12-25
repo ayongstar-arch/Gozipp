@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -20,6 +21,7 @@ import {
   UpdateHospitalStaffStatusDto,
 } from './hospital-wheelchair.dtos';
 import {
+  formatUnknownError,
   HOSPITAL_SERVICE_MODES,
   hospitalRedisKeys,
 } from './hospital-wheelchair.constants';
@@ -34,6 +36,8 @@ export interface HospitalStaffContext {
 
 @Injectable()
 export class HospitalStaffService {
+  private readonly logger = new Logger(HospitalStaffService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly rls: TenantRlsService,
@@ -417,7 +421,9 @@ export class HospitalStaffService {
     await this.dataSource.query(
       `UPDATE public_providers SET current_status = $2, last_seen_at = NOW() WHERE id = $1`,
       [ctx.providerId, dto.isOnline ? 'ONLINE' : 'OFFLINE'],
-    ).catch(() => {});
+    ).catch((err: unknown) => {
+      this.logger.warn(`Failed syncing public_providers status for ${ctx.providerId}: ${formatUnknownError(err)}`);
+    });
 
     if (this.redis) {
       try {
@@ -447,7 +453,9 @@ export class HospitalStaffService {
             [updated.previousZoneId, updated.staff.current_zone_id].filter(Boolean),
           );
         }
-      } catch {}
+      } catch (err: unknown) {
+        this.logger.warn(`Failed updating Redis presence for staff ${ctx.staffId}: ${formatUnknownError(err)}`);
+      }
     }
 
     return updated.staff;
@@ -460,7 +468,8 @@ export class HospitalStaffService {
     try {
       await this.redis.set(`network:provider:setup:${phone}`, tokenHash, 'EX', 86400);
       return token;
-    } catch {
+    } catch (err: unknown) {
+      this.logger.warn(`Failed storing hospital staff setup token in Redis: ${formatUnknownError(err)}`);
       return undefined;
     }
   }
@@ -474,6 +483,8 @@ export class HospitalStaffService {
           await this.redis.srem(hospitalRedisKeys.onlineZoneSet(orgId, z), staffId);
         }
       }
-    } catch {}
+    } catch (err: unknown) {
+      this.logger.warn(`Failed clearing Redis presence for staff ${staffId}: ${formatUnknownError(err)}`);
+    }
   }
 }
