@@ -22,10 +22,13 @@ DB_NAME="$(get_env DB_NAME)"; DB_NAME="${DB_NAME:-gozipp_db}"
 BUCKET="$(get_env AWS_S3_PRIVATE_BUCKET)"; BUCKET="${BUCKET:-$(get_env AWS_S3_BUCKET)}"
 REGION="$(get_env AWS_REGION)"; REGION="${REGION:-ap-southeast-1}"
 
+USE_ROLE="$(get_env AWS_USE_INSTANCE_ROLE | tr '[:upper:]' '[:lower:]')"
 [ -n "$BUCKET" ] || { echo "Set AWS_S3_PRIVATE_BUCKET in .env" >&2; exit 1; }
-for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-  [ -n "$(get_env "$key")" ] || { echo "Missing $key in .env" >&2; exit 1; }
-done
+if [ "$USE_ROLE" != "true" ]; then
+  for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+    [ -n "$(get_env "$key")" ] || { echo "Missing $key in .env (or set AWS_USE_INSTANCE_ROLE=true)" >&2; exit 1; }
+  done
+fi
 
 COMPOSE="docker compose -f docker-compose.aws.yml"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -44,17 +47,22 @@ if [ "$SIZE" -lt 1024 ]; then
 fi
 
 echo "==> Uploading s3://${BUCKET}/${KEY} (${SIZE} bytes)"
-docker run --rm -i \
-  -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
-  -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
-  -e AWS_DEFAULT_REGION="$REGION" \
-  amazon/aws-cli s3 cp - "s3://${BUCKET}/${KEY}"
-
-echo "==> Verifying object size"
-docker run --rm \
-  -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
-  -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
-  -e AWS_DEFAULT_REGION="$REGION" \
-  amazon/aws-cli s3 ls "s3://${BUCKET}/${KEY}" | awk '{print "remote size:", $3}'
+if [ "$USE_ROLE" = "true" ] && command -v aws >/dev/null 2>&1; then
+  aws s3 cp "$TMP" "s3://${BUCKET}/${KEY}" --region "$REGION"
+  echo "==> Verifying object size"
+  aws s3 ls "s3://${BUCKET}/${KEY}" --region "$REGION" | awk '{print "remote size:", $3}'
+else
+  docker run --rm -i \
+    -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
+    -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
+    -e AWS_DEFAULT_REGION="$REGION" \
+    amazon/aws-cli s3 cp - "s3://${BUCKET}/${KEY}" < "$TMP"
+  echo "==> Verifying object size"
+  docker run --rm \
+    -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
+    -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
+    -e AWS_DEFAULT_REGION="$REGION" \
+    amazon/aws-cli s3 ls "s3://${BUCKET}/${KEY}" | awk '{print "remote size:", $3}'
+fi
 
 echo "Backup complete: s3://${BUCKET}/${KEY}"

@@ -9,14 +9,19 @@ COMPOSE="docker compose -f docker-compose.aws.yml"
 export GOZIPP_IMAGE_TAG="${1:-latest}"
 
 [ -f .env ] || { echo "Missing .env"; exit 1; }
-for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET PIN_PEPPER WALLET_SECRET \
-         AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION AWS_S3_BUCKET AWS_S3_PRIVATE_BUCKET; do
-  grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env"; exit 1; }
-done
-
 get_env_val() {
   grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/[[:space:]]*#.*//' -e 's/^"//' -e 's/"$//'
 }
+use_role=$(printf '%s' "$(get_env_val AWS_USE_INSTANCE_ROLE)" | tr '[:upper:]' '[:lower:]')
+for v in DB_PASSWORD REDIS_PASSWORD JWT_SECRET PIN_PEPPER WALLET_SECRET \
+         AWS_REGION AWS_S3_BUCKET AWS_S3_PRIVATE_BUCKET; do
+  grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env"; exit 1; }
+done
+if [ "$use_role" != "true" ]; then
+  for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+    grep -qE "^${v}=.+" .env || { echo "Missing ${v} in .env (or set AWS_USE_INSTANCE_ROLE=true)"; exit 1; }
+  done
+fi
 jwt_len=$(printf '%s' "$(get_env_val JWT_SECRET)" | wc -c | tr -d ' ')
 pin_len=$(printf '%s' "$(get_env_val PIN_PEPPER)" | wc -c | tr -d ' ')
 [ "${jwt_len:-0}" -ge 64 ] || { echo "Refusing to deploy: JWT_SECRET must be >= 64 chars (got ${jwt_len})"; exit 1; }

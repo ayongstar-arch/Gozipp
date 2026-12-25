@@ -15,6 +15,7 @@ get_env() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's
 DB_USER="$(get_env DB_USER)"; DB_USER="${DB_USER:-gozipp_user}"
 DB_NAME="$(get_env DB_NAME)"; DB_NAME="${DB_NAME:-gozipp_db}"
 REGION="$(get_env AWS_REGION)"; REGION="${REGION:-ap-southeast-1}"
+USE_ROLE="$(get_env AWS_USE_INSTANCE_ROLE | tr '[:upper:]' '[:lower:]')"
 
 COMPOSE="docker compose -f docker-compose.aws.yml"
 
@@ -28,11 +29,15 @@ TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 case "$SOURCE" in
   s3://*)
     echo "==> Downloading $SOURCE"
-    docker run --rm -i \
-      -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
-      -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
-      -e AWS_DEFAULT_REGION="$REGION" \
-      amazon/aws-cli s3 cp "$SOURCE" - > "$TMP"
+    if [ "$USE_ROLE" = "true" ] && command -v aws >/dev/null 2>&1; then
+      aws s3 cp "$SOURCE" "$TMP" --region "$REGION"
+    else
+      docker run --rm -i \
+        -e AWS_ACCESS_KEY_ID="$(get_env AWS_ACCESS_KEY_ID)" \
+        -e AWS_SECRET_ACCESS_KEY="$(get_env AWS_SECRET_ACCESS_KEY)" \
+        -e AWS_DEFAULT_REGION="$REGION" \
+        amazon/aws-cli s3 cp "$SOURCE" - > "$TMP"
+    fi
     ;;
   *)
     cp "$SOURCE" "$TMP"

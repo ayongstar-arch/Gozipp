@@ -21,6 +21,7 @@ export class S3Service {
 
     const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
     const secretAccessKey = this.configService.get<string>('AWS_SECRET_ACCESS_KEY');
+    const useInstanceRole = this.configService.get<string>('AWS_USE_INSTANCE_ROLE') === 'true';
     const region = this.configService.get<string>('AWS_REGION') || 'ap-southeast-1';
     const endpoint = this.configService.get<string>('S3_ENDPOINT') || this.configService.get<string>('AWS_ENDPOINT_URL');
 
@@ -37,6 +38,12 @@ export class S3Service {
         ? 'Cloudflare R2'
         : (endpoint ? `Custom S3 (${endpoint})` : 'AWS S3');
       this.logger.log(`Storage client initialized successfully with provider: ${providerLabel}`);
+    } else if (useInstanceRole) {
+      this.s3Client = new S3Client({
+        region: endpoint ? (region || 'auto') : region,
+        endpoint: endpoint || undefined,
+      });
+      this.logger.log('Storage client initialized successfully with provider: AWS S3 (IAM Instance Role)');
     } else {
       this.logger.warn('Storage credentials missing. Falling back to local storage.');
     }

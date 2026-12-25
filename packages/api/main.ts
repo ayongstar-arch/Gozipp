@@ -15,13 +15,14 @@ import { corsOriginValidator } from './common/cors.util';
 function validateProductionEnvironment() {
   if (process.env.NODE_ENV !== 'production') return;
 
+  const useInstanceRole = process.env.AWS_USE_INSTANCE_ROLE === 'true';
   const required = [
     'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME',
     'REDIS_URL', 'JWT_SECRET', 'WALLET_SECRET', 'PIN_PEPPER', 'ALLOWED_ORIGINS',
     // Object storage: media and KYC documents must never land on container
     // disk, which is wiped on every deploy (see S3Service local fallback).
-    'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_REGION',
-    'AWS_S3_BUCKET', 'AWS_S3_PRIVATE_BUCKET',
+    ...(useInstanceRole ? [] : ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']),
+    'AWS_REGION', 'AWS_S3_BUCKET', 'AWS_S3_PRIVATE_BUCKET',
   ];
   // ThaiBulkSMS keys are only required when the deprecated ThaiBulkSMS OTP
   // fallback is enabled. Firebase Phone Auth is the MASTER provider.
@@ -45,7 +46,7 @@ function validateProductionEnvironment() {
   if (process.env.ALLOW_REGISTRATION_WITHOUT_OTP === 'true') {
     throw new Error('ALLOW_REGISTRATION_WITHOUT_OTP must be disabled in production');
   }
-  if (/your-aws|change-me/i.test(process.env.AWS_ACCESS_KEY_ID)) {
+  if (!useInstanceRole && /your-aws|change-me/i.test(process.env.AWS_ACCESS_KEY_ID || '')) {
     throw new Error('AWS_ACCESS_KEY_ID still contains the placeholder value');
   }
   if (

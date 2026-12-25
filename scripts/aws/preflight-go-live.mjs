@@ -96,16 +96,27 @@ else if (/localhost|127\.0\.0\.1|\*/i.test(origins)) fail('ALLOWED_ORIGINS conta
 else pass(`ALLOWED_ORIGINS configured (${origins.split(',').length} origin(s))`);
 
 // Storage
-requireNonEmpty('AWS_ACCESS_KEY_ID');
-requireNonEmpty('AWS_SECRET_ACCESS_KEY');
+const useInstanceRole = (env.get('AWS_USE_INSTANCE_ROLE') || '').trim().toLowerCase() === 'true';
+const allowSingleBucket = (env.get('ALLOW_SINGLE_S3_BUCKET') || '').trim().toLowerCase() === 'true';
+if (useInstanceRole) {
+  pass('AWS_USE_INSTANCE_ROLE=true (using IAM Instance Role; static AWS keys not required)');
+} else {
+  requireNonEmpty('AWS_ACCESS_KEY_ID');
+  requireNonEmpty('AWS_SECRET_ACCESS_KEY');
+}
 requireNonEmpty('AWS_REGION');
 const pubBucket = (env.get('AWS_S3_BUCKET') || '').trim();
 const privBucket = (env.get('AWS_S3_PRIVATE_BUCKET') || '').trim();
 if (!pubBucket) fail('AWS_S3_BUCKET is missing');
 else pass('AWS_S3_BUCKET set');
 if (!privBucket) fail('AWS_S3_PRIVATE_BUCKET is missing');
-else if (pubBucket && privBucket === pubBucket) fail('AWS_S3_PRIVATE_BUCKET must differ from AWS_S3_BUCKET');
-else pass('AWS_S3_PRIVATE_BUCKET set & distinct');
+else if (pubBucket && privBucket === pubBucket) {
+  if (allowSingleBucket) {
+    console.log(`  WARN  AWS_S3_PRIVATE_BUCKET shares single bucket '${privBucket}' (ALLOW_SINGLE_S3_BUCKET=true; keep bucket private & KYC under private/)`);
+  } else {
+    fail('AWS_S3_PRIVATE_BUCKET must differ from AWS_S3_BUCKET');
+  }
+} else pass('AWS_S3_PRIVATE_BUCKET set & distinct');
 
 // TLS
 requireNonEmpty('TLS_EMAIL');
