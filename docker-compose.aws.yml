@@ -117,7 +117,7 @@ services:
         NEXT_PUBLIC_FIREBASE_VAPID_KEY: ${NEXT_PUBLIC_FIREBASE_VAPID_KEY:-}
         NEXT_PUBLIC_OTP_PROVIDER: ${NEXT_PUBLIC_OTP_PROVIDER:-firebase}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://gozipp.app}
-        NEXT_PUBLIC_DRIVER_APP_URL: ${NEXT_PUBLIC_DRIVER_APP_URL:-https://drive.gozipp.app}
+        NEXT_PUBLIC_DRIVER_APP_URL: ${NEXT_PUBLIC_DRIVER_APP_URL:-https://driver.gozipp.app}
         NEXT_PUBLIC_PRIVACY_URL: ${NEXT_PUBLIC_PRIVACY_URL:-https://gozipp.app/privacy}
         NEXT_PUBLIC_TERMS_URL: ${NEXT_PUBLIC_TERMS_URL:-https://gozipp.app/terms}
     container_name: gozipp-passenger
