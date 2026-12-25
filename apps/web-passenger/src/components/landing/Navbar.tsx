@@ -55,12 +55,12 @@ export default function Navbar() {
             </Link>
 
             {/* Desktop Menu */}
-            <div className="hidden md:flex items-center space-x-8">
+            <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
               {navLinks.map((link) => (
                 <Link
                   key={link.name}
                   href={link.href}
-                  className="text-gray-300 hover:text-[#A3FF3F] font-medium transition-colors text-sm uppercase tracking-wider"
+                  className="text-gray-300 hover:text-[#A3FF3F] font-medium transition-colors text-sm uppercase tracking-wider whitespace-nowrap"
                 >
                   {link.name}
                 </Link>
@@ -68,27 +68,27 @@ export default function Navbar() {
             </div>
 
             {/* Desktop Actions */}
-            <div className="hidden md:flex items-center space-x-4">
+            <div className="hidden lg:flex items-center space-x-4 shrink-0">
               <button className="text-gray-300 hover:text-white transition-colors flex items-center gap-1">
                 <Globe className="w-4 h-4" />
                 <span className="text-sm font-medium">TH</span>
               </button>
               <Link
                 href="/passenger"
-                className="text-white hover:text-[#A3FF3F] font-medium transition-colors flex items-center gap-2 text-sm"
+                className="text-white hover:text-[#A3FF3F] font-medium transition-colors flex items-center gap-2 text-sm whitespace-nowrap"
               >
                 เข้าสู่ระบบ
               </Link>
               <Link
                 href="/passenger"
-                className="bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] px-6 py-2.5 rounded-full font-bold transition-all shadow-[0_0_20px_rgba(163,255,63,0.3)] hover:shadow-[0_0_30px_rgba(163,255,63,0.6)] flex items-center gap-2 text-sm hover:scale-105"
+                className="bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] px-6 py-2.5 rounded-full font-bold transition-all shadow-[0_0_20px_rgba(163,255,63,0.3)] hover:shadow-[0_0_30px_rgba(163,255,63,0.6)] flex items-center gap-2 text-sm hover:scale-105 whitespace-nowrap"
               >
                 สมัครผู้โดยสาร
               </Link>
             </div>
 
             {/* Mobile Menu Button */}
-            <div className="md:hidden flex items-center">
+            <div className="lg:hidden flex items-center">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 className="text-white hover:text-[#A3FF3F] transition-colors p-2"
@@ -108,7 +108,7 @@ export default function Navbar() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: '100%' }}
             transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-            className="fixed inset-0 z-40 bg-[#04070B] flex flex-col pt-6 px-6 md:hidden overflow-y-auto"
+            className="fixed inset-0 z-40 bg-[#04070B] flex flex-col pt-6 px-6 lg:hidden overflow-y-auto"
           >
             {/* Drawer Header with Prominent Brand Logo */}
             <div className="flex items-center justify-between pb-6 mb-6 border-b border-gray-800">
