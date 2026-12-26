@@ -13,7 +13,7 @@ import ChatModal from './ChatModal';
 import SOSButton from './SOSButton';
 import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp, resolveOtpProvider } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import VehicleManager from './VehicleManager';
 import TripSummaryModal, { CompletedTrip } from './TripSummaryModal';
@@ -334,7 +334,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let sent = false;
-            const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
+            const otpProvider = await resolveOtpProvider();
 
             if (otpProvider !== 'thaibulksms') {
                 try {
@@ -489,7 +489,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let idToken: string | null = null;
-            const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
+            const otpProvider = await resolveOtpProvider();
 
             if (otpProvider !== 'thaibulksms') {
                 try {

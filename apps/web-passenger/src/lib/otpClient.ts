@@ -9,32 +9,72 @@ const REQ_PREFIX = 'gozipp_otp_req_';
 const BUILD_SITE_KEY = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '').trim();
 const TURNSTILE_OTP_ACTION = 'otp_request';
 
-let runtimeSiteKeyPromise: Promise<string | undefined> | null = null;
-async function resolveTurnstileSiteKey(): Promise<string | undefined> {
-  if (BUILD_SITE_KEY) return BUILD_SITE_KEY;
-  if (typeof window === 'undefined') return undefined;
-  if (!runtimeSiteKeyPromise) {
-    runtimeSiteKeyPromise = (async () => {
+export type OtpProviderName = 'firebase' | 'thaibulksms';
+
+export interface RuntimeOtpConfig {
+  otpProvider: OtpProviderName;
+  turnstileSiteKey: string | null;
+  turnstileEnabled: boolean;
+}
+
+const DEFAULT_OTP_PROVIDER: OtpProviderName =
+  (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase() === 'firebase'
+    ? 'firebase'
+    : 'thaibulksms';
+
+let runtimeOtpConfigPromise: Promise<RuntimeOtpConfig | null> | null = null;
+export async function fetchRuntimeOtpConfig(): Promise<RuntimeOtpConfig | null> {
+  if (typeof window === 'undefined') return null;
+  if (!runtimeOtpConfigPromise) {
+    runtimeOtpConfigPromise = (async () => {
       try {
         const res = await fetch('/api/v1/auth/otp-config', {
           method: 'GET',
           signal: AbortSignal.timeout(4000),
         });
-        if (!res.ok) return undefined;
-        const data: any = await res.json().catch(() => null);
-        const key = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : '';
-        if (data?.turnstileEnabled && !key) {
-          throw new Error('ระบบยืนยันความปลอดภัยยังไม่พร้อมใช้งาน');
+        if (!res.ok) {
+          runtimeOtpConfigPromise = null;
+          return null;
         }
-        return key || undefined;
-      } catch (err: any) {
-        if (err?.message === 'ระบบยืนยันความปลอดภัยยังไม่พร้อมใช้งาน') throw err;
-        runtimeSiteKeyPromise = null;
-        return undefined;
+        const data: any = await res.json().catch(() => null);
+        if (!data || typeof data !== 'object') {
+          runtimeOtpConfigPromise = null;
+          return null;
+        }
+        const rawProvider = String(data.otpProvider || '').trim().toLowerCase();
+        const otpProvider: OtpProviderName =
+          rawProvider === 'firebase' ? 'firebase' : rawProvider === 'thaibulksms' ? 'thaibulksms' : DEFAULT_OTP_PROVIDER;
+        const turnstileSiteKey =
+          typeof data.turnstileSiteKey === 'string' && data.turnstileSiteKey.trim()
+            ? data.turnstileSiteKey.trim()
+            : null;
+        return {
+          otpProvider,
+          turnstileSiteKey,
+          turnstileEnabled: Boolean(data.turnstileEnabled),
+        };
+      } catch {
+        runtimeOtpConfigPromise = null;
+        return null;
       }
     })();
   }
-  return runtimeSiteKeyPromise;
+  return runtimeOtpConfigPromise;
+}
+
+export async function resolveOtpProvider(): Promise<OtpProviderName> {
+  const cfg = await fetchRuntimeOtpConfig();
+  return cfg?.otpProvider || DEFAULT_OTP_PROVIDER;
+}
+
+async function resolveTurnstileSiteKey(): Promise<string | undefined> {
+  if (BUILD_SITE_KEY) return BUILD_SITE_KEY;
+  if (typeof window === 'undefined') return undefined;
+  const cfg = await fetchRuntimeOtpConfig();
+  if (cfg?.turnstileEnabled && !cfg.turnstileSiteKey) {
+    throw new Error('ระบบยืนยันความปลอดภัยยังไม่พร้อมใช้งาน');
+  }
+  return cfg?.turnstileSiteKey || undefined;
 }
 
 export function getDeviceId(): string | undefined {

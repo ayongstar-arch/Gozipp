@@ -101,14 +101,22 @@ test('ThaiBulkSMS default provider contract across apps and build configs', () =
   const path = require('node:path');
   const root = path.resolve(__dirname, '../../..');
 
+  const pClient = fs.readFileSync(path.join(root, 'apps/web-passenger/src/lib/otpClient.ts'), 'utf8');
+  assert.ok(pClient.includes('export async function resolveOtpProvider'));
+  assert.ok(pClient.includes("process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms'"));
+
+  const dClient = fs.readFileSync(path.join(root, 'apps/mobile-driver/src/lib/otpClient.ts'), 'utf8');
+  assert.ok(dClient.includes('export async function resolveOtpProvider'));
+  assert.ok(dClient.includes("process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms'"));
+
   const regView = fs.readFileSync(path.join(root, 'apps/web-passenger/src/features/auth/RegisterView.tsx'), 'utf8');
-  assert.ok(regView.includes("process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms'"));
-  assert.ok(regView.includes('if (useFirebaseOtp)'));
-  assert.ok(regView.includes('if (usedBackendFallback || !useFirebaseOtp)'));
+  assert.ok(regView.includes('resolveOtpProvider()'));
+  assert.ok(regView.includes('if (shouldUseFirebase)'));
+  assert.ok(regView.includes('if (usedBackendFallback || !shouldUseFirebase)'));
 
   const driverApp = fs.readFileSync(path.join(root, 'apps/mobile-driver/src/components/DriverApp.tsx'), 'utf8');
   assert.ok(driverApp.includes("role: 'DRIVER'"));
-  assert.ok(driverApp.includes("process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms'"));
+  assert.ok(driverApp.includes('await resolveOtpProvider()'));
   assert.ok(!driverApp.includes("process.env.NEXT_PUBLIC_OTP_PROVIDER || 'firebase'"));
 
   const ci = fs.readFileSync(path.join(root, '.github/workflows/build-images.yml'), 'utf8');

@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
 import { useActivePromotion } from '../../hooks/useActivePromotion';
 import { motion } from 'framer-motion';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp, resolveOtpProvider } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import { useT } from '@/lib/i18n';
 
@@ -50,19 +50,30 @@ const RegisterView: React.FC = () => {
     setBackendError(msg);
   };
 
-  const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
+  const [otpProvider, setOtpProvider] = useState<'firebase' | 'thaibulksms'>(
+    (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase() === 'firebase' ? 'firebase' : 'thaibulksms',
+  );
   const useFirebaseOtp = otpProvider !== 'thaibulksms';
 
-  // Initialize reCAPTCHA on mount (Firebase mode only) and read stored referral code
+  // Resolve runtime OTP provider from backend and read stored referral code
   useEffect(() => {
-    if (useFirebaseOtp) {
-      initRecaptcha('recaptcha-container');
-    }
+    let cancelled = false;
+    resolveOtpProvider().then((provider) => {
+      if (!cancelled) setOtpProvider(provider);
+    });
     if (typeof window !== 'undefined') {
       const storedRef = localStorage.getItem('gozipp_referrer_code');
       if (storedRef) {
         setReferralCode(storedRef);
       }
+    }
+    return () => { cancelled = true; };
+  }, []);
+
+  // Initialize reCAPTCHA only when Firebase OTP mode is active
+  useEffect(() => {
+    if (useFirebaseOtp) {
+      initRecaptcha('recaptcha-container');
     }
   }, [initRecaptcha, useFirebaseOtp]);
 
@@ -85,8 +96,12 @@ const RegisterView: React.FC = () => {
     }
 
     setError(null);
+    const activeProvider = await resolveOtpProvider();
+    setOtpProvider(activeProvider);
+    const shouldUseFirebase = activeProvider !== 'thaibulksms';
+
     let success = false;
-    if (useFirebaseOtp) {
+    if (shouldUseFirebase) {
       try {
         success = await sendOtp(phoneNumber);
       } catch (fbErr) {
@@ -137,9 +152,13 @@ const RegisterView: React.FC = () => {
     const phoneNumber = formData.phone.replace(/\D/g, '');
 
     try {
+      const activeProvider = await resolveOtpProvider();
+      setOtpProvider(activeProvider);
+      const shouldUseFirebase = activeProvider !== 'thaibulksms';
+
       let sent = false;
       // 1. Try Firebase first only when Firebase mode is active
-      if (useFirebaseOtp) {
+      if (shouldUseFirebase) {
         try {
           sent = await sendOtp(phoneNumber);
         } catch (fbErr) {
@@ -255,7 +274,10 @@ const RegisterView: React.FC = () => {
 
     const phoneNumber = formData.phone.replace(/\D/g, '');
 
-    if (usedBackendFallback || !useFirebaseOtp) {
+    const activeProvider = await resolveOtpProvider();
+    const shouldUseFirebase = activeProvider !== 'thaibulksms';
+
+    if (usedBackendFallback || !shouldUseFirebase) {
       try {
         setIsLoading(true);
         const res = await fetch('/api/v1/auth/verify-otp', {
