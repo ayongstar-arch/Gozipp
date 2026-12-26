@@ -50,16 +50,21 @@ const RegisterView: React.FC = () => {
     setBackendError(msg);
   };
 
-  // Initialize reCAPTCHA on mount and read stored referral code
+  const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
+  const useFirebaseOtp = otpProvider !== 'thaibulksms';
+
+  // Initialize reCAPTCHA on mount (Firebase mode only) and read stored referral code
   useEffect(() => {
-    initRecaptcha('recaptcha-container');
+    if (useFirebaseOtp) {
+      initRecaptcha('recaptcha-container');
+    }
     if (typeof window !== 'undefined') {
       const storedRef = localStorage.getItem('gozipp_referrer_code');
       if (storedRef) {
         setReferralCode(storedRef);
       }
     }
-  }, [initRecaptcha]);
+  }, [initRecaptcha, useFirebaseOtp]);
 
   // Live Countdown Timer for Resend OTP
   useEffect(() => {
@@ -69,7 +74,7 @@ const RegisterView: React.FC = () => {
     }
   }, [otpStep, countdown]);
 
-  // STEP 1: Send OTP via Firebase (with backend fallback)
+  // STEP 1: Send OTP via configured provider (ThaiBulkSMS default; Firebase fallback-enabled)
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const phoneNumber = formData.phone.replace(/\D/g, '');
@@ -81,14 +86,17 @@ const RegisterView: React.FC = () => {
 
     setError(null);
     let success = false;
-    try {
-      success = await sendOtp(phoneNumber);
-    } catch (fbErr) {
-      console.warn('Firebase sendOtp error, attempting backend fallback:', fbErr);
+    if (useFirebaseOtp) {
+      try {
+        success = await sendOtp(phoneNumber);
+      } catch (fbErr) {
+        console.warn('Firebase sendOtp error, attempting backend fallback:', fbErr);
+      }
     }
 
-    // Smart Fallback: if Firebase daily quota is exceeded or fails, use backend SMS API
+    // Primary path for ThaiBulkSMS, or fallback when Firebase fails/exhausts quota
     if (!success) {
+      setIsLoading(true);
       try {
         const res = await fetch('/api/v1/auth/request-otp', {
           method: 'POST',
@@ -105,6 +113,8 @@ const RegisterView: React.FC = () => {
         }
       } catch {
         setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+      } finally {
+        setIsLoading(false);
       }
     }
 
@@ -128,14 +138,16 @@ const RegisterView: React.FC = () => {
 
     try {
       let sent = false;
-      // 1. Try Firebase first
-      try {
-        sent = await sendOtp(phoneNumber);
-      } catch (fbErr) {
-        console.warn('Firebase resend error, attempting backend fallback:', fbErr);
+      // 1. Try Firebase first only when Firebase mode is active
+      if (useFirebaseOtp) {
+        try {
+          sent = await sendOtp(phoneNumber);
+        } catch (fbErr) {
+          console.warn('Firebase resend error, attempting backend fallback:', fbErr);
+        }
       }
 
-      // 2. If Firebase quota exceeded or failed, fall back to backend SMS API
+      // 2. Primary path for ThaiBulkSMS, or fallback when Firebase fails/exhausts quota
       if (!sent) {
         try {
           const res = await fetch('/api/v1/auth/request-otp', {
@@ -243,7 +255,7 @@ const RegisterView: React.FC = () => {
 
     const phoneNumber = formData.phone.replace(/\D/g, '');
 
-    if (usedBackendFallback) {
+    if (usedBackendFallback || !useFirebaseOtp) {
       try {
         setIsLoading(true);
         const res = await fetch('/api/v1/auth/verify-otp', {

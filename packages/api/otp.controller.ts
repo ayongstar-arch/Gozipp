@@ -1,6 +1,8 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req, ConflictException } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req, Res, ConflictException } from '@nestjs/common';
+import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { otpContextFrom } from './common/otp-guard';
+import { setAuthCookies } from './common/cookie.util';
 import { PassengerService } from './passenger.service';
 import { AuthService } from './auth/auth.service';
 import { PassengerRegisterDto, PassengerRequestOtpDto, PassengerVerifyOtpDto } from './dtos';
@@ -11,6 +13,17 @@ export class OtpController {
     private readonly passengerService: PassengerService,
     private readonly authService: AuthService,
   ) {}
+
+  private finalizeAuthResponse(result: any, req?: any, res?: Response) {
+    if (res && typeof (res as any).cookie === 'function' && (result?.accessToken || result?.refreshToken)) {
+      setAuthCookies(res, result.accessToken, result.refreshToken);
+    }
+    if (String(req?.headers?.['x-client-platform'] || '').toLowerCase() === 'web') {
+      const { accessToken, refreshToken, ...rest } = result as any;
+      return rest;
+    }
+    return result;
+  }
 
   @Post('request-otp')
   @HttpCode(HttpStatus.OK)
@@ -26,7 +39,11 @@ export class OtpController {
 
   @Post('verify-otp')
   @HttpCode(HttpStatus.OK)
-  async verifyOtp(@Body() body: PassengerVerifyOtpDto & { otpRequestId?: string; purpose?: 'REGISTER' | 'RESET_PIN'; name?: string; referralCode?: string; newPin?: string; role?: 'PASSENGER' | 'DRIVER' }) {
+  async verifyOtp(
+    @Body() body: PassengerVerifyOtpDto & { otpRequestId?: string; purpose?: 'REGISTER' | 'RESET_PIN'; name?: string; referralCode?: string; newPin?: string; role?: 'PASSENGER' | 'DRIVER' },
+    @Req() req?: any,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
     const purpose = body.purpose || 'REGISTER';
 
     if (purpose === 'RESET_PIN') {
@@ -34,7 +51,7 @@ export class OtpController {
         throw new BadRequestException('กรุณากำหนด PIN ใหม่');
       }
       const result = await this.passengerService.resetPinWithOtp(body.phoneNumber, body.otp, body.newPin);
-      return { ...result, purpose: 'RESET_PIN' };
+      return this.finalizeAuthResponse({ ...result, purpose: 'RESET_PIN' }, req, res);
     }
 
     // Role-aware registration
@@ -57,7 +74,7 @@ export class OtpController {
 
       const tokens = await this.authService.issueTokens(driver.id, 'DRIVER');
 
-      return {
+      return this.finalizeAuthResponse({
         success: true,
         ...tokens,
         driverId: driver.id,
@@ -68,16 +85,17 @@ export class OtpController {
         },
         hasPin: !!driver.pin_hash,
         purpose: 'REGISTER',
-      };
+      }, req, res);
     }
 
     const result = await this.passengerService.register({
       phoneNumber: body.phoneNumber,
       otp: body.otp,
+      otpRequestId: body.otpRequestId,
       name: body.name || 'ผู้ใช้งานใหม่',
       referralCode: body.referralCode,
     } as PassengerRegisterDto);
 
-    return { ...result, purpose: 'REGISTER' };
+    return this.finalizeAuthResponse({ ...result, purpose: 'REGISTER' }, req, res);
   }
 }

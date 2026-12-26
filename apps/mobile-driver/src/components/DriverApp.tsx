@@ -334,7 +334,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let sent = false;
-            const otpProvider = process.env.NEXT_PUBLIC_OTP_PROVIDER || 'firebase';
+            const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
 
             if (otpProvider !== 'thaibulksms') {
                 try {
@@ -349,7 +349,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     const res = await fetch(`${API_BASE_URL}/api/v1/auth/request-otp`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ phoneNumber: phone, purpose: 'REGISTER', ...(await otpExtras()) })
+                        body: JSON.stringify({ phoneNumber: phone, purpose: 'REGISTER', role: 'DRIVER', ...(await otpExtras()) })
                     });
                     const data = await res.json().catch(() => ({}));
                     rememberOtpRequest(phone, data);
@@ -489,7 +489,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let idToken: string | null = null;
-            const otpProvider = process.env.NEXT_PUBLIC_OTP_PROVIDER || 'firebase';
+            const otpProvider = (process.env.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms').toLowerCase();
 
             if (otpProvider !== 'thaibulksms') {
                 try {
