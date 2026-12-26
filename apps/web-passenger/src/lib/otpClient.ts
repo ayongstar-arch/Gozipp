@@ -6,7 +6,36 @@
  */
 const DEVICE_KEY = 'gozipp_device_id';
 const REQ_PREFIX = 'gozipp_otp_req_';
-const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+const BUILD_SITE_KEY = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '').trim();
+const TURNSTILE_OTP_ACTION = 'otp_request';
+
+let runtimeSiteKeyPromise: Promise<string | undefined> | null = null;
+async function resolveTurnstileSiteKey(): Promise<string | undefined> {
+  if (BUILD_SITE_KEY) return BUILD_SITE_KEY;
+  if (typeof window === 'undefined') return undefined;
+  if (!runtimeSiteKeyPromise) {
+    runtimeSiteKeyPromise = (async () => {
+      try {
+        const res = await fetch('/api/v1/auth/otp-config', {
+          method: 'GET',
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) return undefined;
+        const data: any = await res.json().catch(() => null);
+        const key = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : '';
+        if (data?.turnstileEnabled && !key) {
+          throw new Error('ระบบยืนยันความปลอดภัยยังไม่พร้อมใช้งาน');
+        }
+        return key || undefined;
+      } catch (err: any) {
+        if (err?.message === 'ระบบยืนยันความปลอดภัยยังไม่พร้อมใช้งาน') throw err;
+        runtimeSiteKeyPromise = null;
+        return undefined;
+      }
+    })();
+  }
+  return runtimeSiteKeyPromise;
+}
 
 export function getDeviceId(): string | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -40,7 +69,9 @@ function loadTurnstile(): Promise<void> {
 
 /** Returns a fresh Turnstile token, or undefined when CAPTCHA is not configured. */
 export async function getCaptchaToken(): Promise<string | undefined> {
-  if (!SITE_KEY || typeof window === 'undefined') return undefined;
+  if (typeof window === 'undefined') return undefined;
+  const siteKey = await resolveTurnstileSiteKey();
+  if (!siteKey) return undefined;
   await loadTurnstile();
   const turnstile = (window as any).turnstile;
   return new Promise((resolve, reject) => {
@@ -53,7 +84,8 @@ export async function getCaptchaToken(): Promise<string | undefined> {
     document.body.appendChild(host);
     const done = (fn: () => void) => { try { turnstile.remove(widgetId); } catch { /* ignore */ } host.remove(); fn(); };
     const widgetId = turnstile.render(host, {
-      sitekey: SITE_KEY,
+      sitekey: siteKey,
+      action: TURNSTILE_OTP_ACTION,
       appearance: 'interaction-only',
       callback: (token: string) => done(() => resolve(token)),
       'error-callback': () => done(() => reject(new Error('การยืนยันไม่ผ่าน กรุณาลองใหม่'))),

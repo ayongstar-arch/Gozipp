@@ -59,3 +59,122 @@ test('OTP must match its request id when one is sent', async () => {
   await assert.rejects(s.verifyOtp('0812345678', '111111', 'REGISTER', 'req-other'), (e) => status(e) === 400);
   assert.deepEqual(await s.verifyOtp('0812345678', '111111', 'REGISTER', 'req-1'), { success: true });
 });
+
+test('OTP_DAILY_BUDGET alias enforces daily cap when OTP_DAILY_SMS_BUDGET is unset', async () => {
+  const prevAlias = process.env.OTP_DAILY_BUDGET;
+  const prevPrimary = process.env.OTP_DAILY_SMS_BUDGET;
+  delete process.env.OTP_DAILY_SMS_BUDGET;
+  process.env.OTP_DAILY_BUDGET = '2';
+  try {
+    const r = fakeRedis();
+    await enforceOtpRequestGuards(r, {});
+    await enforceOtpRequestGuards(r, {});
+    await assert.rejects(enforceOtpRequestGuards(r, {}), (e) => status(e) === 503);
+  } finally {
+    if (prevAlias === undefined) delete process.env.OTP_DAILY_BUDGET;
+    else process.env.OTP_DAILY_BUDGET = prevAlias;
+    if (prevPrimary === undefined) delete process.env.OTP_DAILY_SMS_BUDGET;
+    else process.env.OTP_DAILY_SMS_BUDGET = prevPrimary;
+  }
+});
+
+test('verifyCaptcha enforces token length, urlencoded form, action, hostname, and fails closed', async () => {
+  const { verifyCaptcha, TURNSTILE_OTP_ACTION } = require('../dist/common/otp-guard.js');
+  const origFetch = global.fetch;
+  const prevSecret = process.env.TURNSTILE_SECRET_KEY;
+  const prevHosts = process.env.TURNSTILE_HOSTNAMES;
+  process.env.TURNSTILE_SECRET_KEY = 'unit-test-secret';
+  process.env.TURNSTILE_HOSTNAMES = 'gozipp.app,driver.gozipp.app';
+  let calls = 0;
+  try {
+    global.fetch = async () => { calls++; throw new Error('must not be called'); };
+    await assert.rejects(verifyCaptcha('a'.repeat(2049), '1.2.3.4'), (e) => status(e) === 400);
+    assert.equal(calls, 0);
+
+    let captured = null;
+    global.fetch = async (url, init) => {
+      captured = { url, init };
+      return {
+        ok: true,
+        json: async () => ({ success: true, hostname: 'gozipp.app', action: TURNSTILE_OTP_ACTION }),
+      };
+    };
+    await verifyCaptcha('good-token', '203.0.113.10');
+    assert.equal(captured.url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    assert.equal(captured.init.method, 'POST');
+    assert.equal(captured.init.headers['Content-Type'], 'application/x-www-form-urlencoded');
+    assert.ok(captured.init.signal, 'siteverify fetch must pass AbortSignal timeout');
+    assert.equal(captured.init.body.get('secret'), 'unit-test-secret');
+    assert.equal(captured.init.body.get('response'), 'good-token');
+    assert.equal(captured.init.body.get('remoteip'), '203.0.113.10');
+
+    // Mismatched hostname rejected
+    global.fetch = async () => ({
+      ok: true,
+      json: async () => ({ success: true, hostname: 'evil.example', action: TURNSTILE_OTP_ACTION }),
+    });
+    await assert.rejects(verifyCaptcha('tok', '1.2.3.4'), (e) => status(e) === 400);
+
+    // Mismatched action rejected
+    global.fetch = async () => ({
+      ok: true,
+      json: async () => ({ success: true, hostname: 'gozipp.app', action: 'other_action' }),
+    });
+    await assert.rejects(verifyCaptcha('tok', '1.2.3.4'), (e) => status(e) === 400);
+
+    // Upstream HTTP 500 fails closed
+    global.fetch = async () => ({ ok: false, status: 500, json: async () => ({ success: true }) });
+    await assert.rejects(verifyCaptcha('tok', '1.2.3.4'), (e) => status(e) === 400);
+
+    // Network error fails closed
+    global.fetch = async () => { throw new Error('network down'); };
+    await assert.rejects(verifyCaptcha('tok', '1.2.3.4'), (e) => status(e) === 400);
+  } finally {
+    global.fetch = origFetch;
+    if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
+    else process.env.TURNSTILE_SECRET_KEY = prevSecret;
+    if (prevHosts === undefined) delete process.env.TURNSTILE_HOSTNAMES;
+    else process.env.TURNSTILE_HOSTNAMES = prevHosts;
+  }
+});
+
+test('OtpController.otpConfig exposes only public fields (no secrets)', () => {
+  const { OtpController } = require('../dist/otp.controller.js');
+  const prevProv = process.env.OTP_PROVIDER;
+  const prevSite = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const prevSecret = process.env.TURNSTILE_SECRET_KEY;
+  process.env.OTP_PROVIDER = 'thaibulksms';
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = '0x4AAAAAApublic';
+  process.env.TURNSTILE_SECRET_KEY = 'super-secret-value';
+  try {
+    const ctl = new OtpController({}, {});
+    const cfg = ctl.otpConfig();
+    assert.deepEqual(cfg, {
+      otpProvider: 'thaibulksms',
+      turnstileSiteKey: '0x4AAAAAApublic',
+      turnstileEnabled: true,
+    });
+    assert.equal(JSON.stringify(cfg).includes('super-secret-value'), false);
+  } finally {
+    if (prevProv === undefined) delete process.env.OTP_PROVIDER;
+    else process.env.OTP_PROVIDER = prevProv;
+    if (prevSite === undefined) delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    else process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = prevSite;
+    if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
+    else process.env.TURNSTILE_SECRET_KEY = prevSecret;
+  }
+});
+
+test('Turnstile client contracts bind action otp_request and support runtime otp-config', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '../../..');
+
+  const pClient = fs.readFileSync(path.join(root, 'apps/web-passenger/src/lib/otpClient.ts'), 'utf8');
+  assert.ok(pClient.includes("TURNSTILE_OTP_ACTION = 'otp_request'"));
+  assert.ok(pClient.includes("fetch('/api/v1/auth/otp-config'"));
+
+  const dClient = fs.readFileSync(path.join(root, 'apps/mobile-driver/src/lib/otpClient.ts'), 'utf8');
+  assert.ok(dClient.includes("TURNSTILE_OTP_ACTION = 'otp_request'"));
+  assert.ok(dClient.includes('`${API_BASE_URL}/api/v1/auth/otp-config`'));
+});

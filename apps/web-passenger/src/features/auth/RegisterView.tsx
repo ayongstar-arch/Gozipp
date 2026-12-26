@@ -111,8 +111,8 @@ const RegisterView: React.FC = () => {
         } else {
           setError(data.message || data.error || t('ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่'));
         }
-      } catch {
-        setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+      } catch (err: any) {
+        setError(err?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
       } finally {
         setIsLoading(false);
       }
@@ -163,8 +163,8 @@ const RegisterView: React.FC = () => {
           } else {
             setError(data.message || data.error || t('ไม่สามารถส่ง OTP ได้ กรุณารอสักครู่แล้วลองใหม่'));
           }
-        } catch {
-          setError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+        } catch (err: any) {
+          setError(err?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
         }
       }
 

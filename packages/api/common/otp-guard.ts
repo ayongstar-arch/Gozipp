@@ -30,20 +30,74 @@ async function bump(redis: Redis, key: string, max: number, ttlSeconds: number, 
   if (count > max) throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
 }
 
+export const TURNSTILE_OTP_ACTION = 'otp_request';
+
+export function resolveDailySmsBudget(): number {
+  return num(process.env.OTP_DAILY_SMS_BUDGET || process.env.OTP_DAILY_BUDGET, 3000);
+}
+
+export function resolveAllowedTurnstileHostnames(): Set<string> {
+  const configured = (process.env.TURNSTILE_HOSTNAMES || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (configured.length > 0) {
+    return new Set(configured);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    const derived = new Set<string>();
+    for (const origin of (process.env.ALLOWED_ORIGINS || '').split(',')) {
+      const trimmed = origin.trim();
+      if (!trimmed) continue;
+      try {
+        const hostname = new URL(trimmed).hostname.toLowerCase();
+        if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+          derived.add(hostname);
+        }
+      } catch {
+        // ignore invalid origin entries
+      }
+    }
+    return derived;
+  }
+  return new Set<string>();
+}
+
 /**
- * Verifies a Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is set.
- * With no secret configured, CAPTCHA is off (dev / until the site key is issued).
+ * Verifies a Cloudflare Turnstile token when TURNSTILE_SECRET_KEY (or TURNSTILE_SECRET) is set.
+ * With no secret configured, CAPTCHA is off (dev / until the widget keys are added).
  */
 export async function verifyCaptcha(token: string | undefined, ip?: string): Promise<void> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const secret = (process.env.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET || '').trim();
   if (!secret) return;
-  if (!token) throw new BadRequestException('กรุณายืนยันว่าไม่ใช่โปรแกรมอัตโนมัติ');
+  if (typeof token !== 'string' || !token.trim() || token.length > 2048) {
+    throw new BadRequestException('กรุณายืนยันว่าไม่ใช่โปรแกรมอัตโนมัติ');
+  }
   try {
-    const form = new URLSearchParams({ secret, response: token });
+    const form = new URLSearchParams({ secret, response: token.trim() });
     if (ip) form.set('remoteip', ip);
-    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(10_000),
+      body: form,
+    });
+    if (!res.ok) throw new Error(`siteverify_http_${res.status}`);
     const data: any = await res.json();
-    if (!data?.success) throw new Error((data?.['error-codes'] || []).join(','));
+    if (data?.success !== true) {
+      throw new Error((data?.['error-codes'] || ['invalid-token']).join(','));
+    }
+    const requireAction = process.env.TURNSTILE_REQUIRE_ACTION === 'true';
+    if ((data.action || requireAction) && data.action !== TURNSTILE_OTP_ACTION) {
+      throw new Error(`action_mismatch:${data.action || 'missing'}`);
+    }
+    const allowedHostnames = resolveAllowedTurnstileHostnames();
+    if (allowedHostnames.size > 0) {
+      const hostname = typeof data.hostname === 'string' ? data.hostname.toLowerCase() : '';
+      if (!hostname || !allowedHostnames.has(hostname)) {
+        throw new Error(`hostname_mismatch:${hostname || 'missing'}`);
+      }
+    }
   } catch (err: any) {
     logger.warn(`Captcha rejected: ${err?.message || err}`);
     throw new BadRequestException('การยืนยันไม่ผ่าน กรุณาลองใหม่');
@@ -53,7 +107,7 @@ export async function verifyCaptcha(token: string | undefined, ip?: string): Pro
 /**
  * Limits that per-phone cooldowns cannot cover: many numbers from one IP or device,
  * and a hard daily SMS budget so an attack cannot run up an unbounded bill.
- * Env: OTP_MAX_PER_IP_HOUR (10), OTP_MAX_PER_DEVICE_HOUR (5), OTP_DAILY_SMS_BUDGET (3000).
+ * Env: OTP_MAX_PER_IP_HOUR (10), OTP_MAX_PER_DEVICE_HOUR (5), OTP_DAILY_SMS_BUDGET / OTP_DAILY_BUDGET (3000).
  */
 export async function enforceOtpRequestGuards(redis: Redis, ctx: OtpRequestContext = {}): Promise<void> {
   await verifyCaptcha(ctx.captchaToken, ctx.ip);
@@ -65,7 +119,7 @@ export async function enforceOtpRequestGuards(redis: Redis, ctx: OtpRequestConte
     await bump(redis, `otp_dev:${ctx.deviceId.slice(0, 128)}:${hourKey()}`, num(process.env.OTP_MAX_PER_DEVICE_HOUR, 5), 3600,
       'อุปกรณ์นี้ขอ OTP มากเกินไป กรุณาลองใหม่ภายหลัง');
   }
-  const budget = num(process.env.OTP_DAILY_SMS_BUDGET, 3000);
+  const budget = resolveDailySmsBudget();
   const sent = await redis.incr(`otp_budget:${dayKey()}`);
   if (sent === 1) await redis.expire(`otp_budget:${dayKey()}`, 172800);
   if (sent > budget) {

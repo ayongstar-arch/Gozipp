@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, BadRequestException, Req, Res, ConflictException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, BadRequestException, Req, Res, ConflictException } from '@nestjs/common';
 import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { otpContextFrom } from './common/otp-guard';
@@ -23,6 +23,24 @@ export class OtpController {
       return rest;
     }
     return result;
+  }
+
+  @Get('otp-config')
+  @HttpCode(HttpStatus.OK)
+  otpConfig() {
+    const turnstileSiteKey = (
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
+      process.env.TURNSTILE_SITE_KEY ||
+      ''
+    ).trim() || null;
+    const turnstileEnabled = Boolean(
+      (process.env.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET || '').trim(),
+    );
+    return {
+      otpProvider: (process.env.OTP_PROVIDER || 'thaibulksms').trim().toLowerCase(),
+      turnstileSiteKey,
+      turnstileEnabled,
+    };
   }
 
   @Post('request-otp')

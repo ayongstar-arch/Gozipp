@@ -132,6 +132,24 @@ if (otpProvider === 'firebase') {
 } else if (otpProvider === 'thaibulksms') {
   requireNonEmpty('THAIBULKSMS_APP_KEY');
   requireNonEmpty('THAIBULKSMS_APP_SECRET');
+  const rawBudget = (env.get('OTP_DAILY_SMS_BUDGET') || env.get('OTP_DAILY_BUDGET') || '').trim();
+  const parsedBudget = parseInt(rawBudget, 10);
+  if (Number.isFinite(parsedBudget) && parsedBudget > 0) {
+    pass(`OTP daily SMS budget configured (${parsedBudget}/day)`);
+  } else {
+    console.log('  WARN  OTP_DAILY_SMS_BUDGET / OTP_DAILY_BUDGET not set (using default 3000/day)');
+  }
+  const hasSecret = Boolean((env.get('TURNSTILE_SECRET_KEY') || env.get('TURNSTILE_SECRET') || '').trim());
+  const hasSiteKey = Boolean((env.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY') || env.get('TURNSTILE_SITE_KEY') || '').trim());
+  if (hasSecret && hasSiteKey) {
+    pass('Cloudflare Turnstile anti-bot protection configured');
+  } else if (hasSecret && !hasSiteKey) {
+    fail('TURNSTILE_SECRET_KEY is set without NEXT_PUBLIC_TURNSTILE_SITE_KEY / TURNSTILE_SITE_KEY (browsers cannot render Turnstile)');
+  } else if (!hasSecret && hasSiteKey) {
+    console.log('  WARN  NEXT_PUBLIC_TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY; server-side verification is off');
+  } else {
+    console.log('  WARN  Cloudflare Turnstile not yet enabled; recommended for ThaiBulkSMS anti-bot protection');
+  }
 } else {
   fail(`Unknown OTP_PROVIDER='${otpProvider}'`);
 }
