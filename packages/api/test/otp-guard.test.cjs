@@ -227,6 +227,10 @@ test('OtpProviderService & AdminController SUPER_ADMIN toggle, guards, and audit
     // STRICT RBAC: only SUPER_ADMIN may read or switch OTP provider
     assert.deepEqual(Reflect.getMetadata('roles', AdminController.prototype.getOtpProvider), ['SUPER_ADMIN']);
     assert.deepEqual(Reflect.getMetadata('roles', AdminController.prototype.setOtpProvider), ['SUPER_ADMIN']);
+
+    // NestJS DI metadata: constructor param 0 must be @Optional() @Inject('REDIS_CLIENT')
+    assert.deepEqual(Reflect.getMetadata('optional:paramtypes', OtpProviderService), [0]);
+    assert.deepEqual(Reflect.getMetadata('self:paramtypes', OtpProviderService), [{ index: 0, param: 'REDIS_CLIENT' }]);
   } finally {
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];

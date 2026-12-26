@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import Redis from 'ioredis';
 import { resolveDailySmsBudget } from './otp-guard';
 
@@ -24,9 +24,14 @@ export class OtpProviderService {
   private readonly logger = new Logger(OtpProviderService.name);
   private redis: Redis;
 
-  constructor(redisClient?: Redis) {
+  constructor(@Optional() @Inject('REDIS_CLIENT') redisClient?: Redis) {
     if (redisClient) {
       this.redis = redisClient;
+      if (typeof (this.redis as any).on === 'function' && ((this.redis as any).listenerCount?.('error') ?? 0) === 0) {
+        (this.redis as any).on('error', (err: any) => {
+          this.logger.debug(`Redis non-fatal notice in OtpProviderService: ${err?.message || err}`);
+        });
+      }
       return;
     }
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
