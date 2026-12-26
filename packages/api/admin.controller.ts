@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards, Optional, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards, Optional, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { PromotionService } from './promotion.service';
 import { DriverService } from './driver.service';
@@ -21,10 +21,12 @@ import {
   ResolveSupportTicketDto,
   CreateAdminStaffDto,
   UpdateAdminStaffDto,
+  SetOtpProviderDto,
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
 import { AuditLogService, AdminAction } from './common/audit-log.service';
+import { OtpProviderService } from './common/otp-provider.service';
 
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard)
@@ -48,6 +50,8 @@ export class AdminController {
     private readonly adminAuthService?: AdminAuthService,
     @Optional()
     private readonly routeDeviationService?: RouteDeviationService,
+    @Optional()
+    private readonly otpProviderService?: OtpProviderService,
   ) {}
 
   private actorRole(req: any): string {
@@ -1166,6 +1170,39 @@ export class AdminController {
       },
       { failClosed: true },
     );
+    return result;
+  }
+
+  // --- OTP Provider Runtime Toggle (SUPER_ADMIN Only) ---
+
+  @Get('otp-provider')
+  @Roles('SUPER_ADMIN')
+  async getOtpProvider(@Query('checkCredit') checkCredit?: string) {
+    if (!this.otpProviderService) {
+      throw new ServiceUnavailableException('OtpProviderService is not available');
+    }
+    return this.otpProviderService.getAdminStatus({ checkCredit: checkCredit === 'true' });
+  }
+
+  @Post('otp-provider')
+  @Roles('SUPER_ADMIN')
+  async setOtpProvider(@Body() body: SetOtpProviderDto, @Req() req: any) {
+    if (!this.otpProviderService) {
+      throw new ServiceUnavailableException('OtpProviderService is not available');
+    }
+    const result = await this.otpProviderService.setActiveProvider(body.provider);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id || req.user?.sub,
+      actorRole: this.actorRole(req),
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'OTP_PROVIDER',
+      resourceId: body.provider,
+      metadata: {
+        previousProvider: result.previousProvider,
+        newProvider: result.activeProvider,
+      },
+      ipAddress: req.ip,
+    });
     return result;
   }
 }

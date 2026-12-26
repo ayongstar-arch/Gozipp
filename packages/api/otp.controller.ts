@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, BadRequestException, Req, Res, ConflictException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, BadRequestException, Req, Res, ConflictException, Optional } from '@nestjs/common';
 import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { otpContextFrom } from './common/otp-guard';
+import { OtpProviderService } from './common/otp-provider.service';
 import { setAuthCookies } from './common/cookie.util';
 import { PassengerService } from './passenger.service';
 import { AuthService } from './auth/auth.service';
@@ -12,6 +13,7 @@ export class OtpController {
   constructor(
     private readonly passengerService: PassengerService,
     private readonly authService: AuthService,
+    @Optional() private readonly otpProviderService?: OtpProviderService,
   ) {}
 
   private finalizeAuthResponse(result: any, req?: any, res?: Response) {
@@ -27,7 +29,7 @@ export class OtpController {
 
   @Get('otp-config')
   @HttpCode(HttpStatus.OK)
-  otpConfig() {
+  async otpConfig() {
     const turnstileSiteKey = (
       process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
       process.env.TURNSTILE_SITE_KEY ||
@@ -36,8 +38,11 @@ export class OtpController {
     const turnstileEnabled = Boolean(
       (process.env.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET || '').trim(),
     );
+    const otpProvider = this.otpProviderService
+      ? (await this.otpProviderService.getActiveProvider()).provider
+      : (process.env.OTP_PROVIDER || 'thaibulksms').trim().toLowerCase();
     return {
-      otpProvider: (process.env.OTP_PROVIDER || 'thaibulksms').trim().toLowerCase(),
+      otpProvider,
       turnstileSiteKey,
       turnstileEnabled,
     };

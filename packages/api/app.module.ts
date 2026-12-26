@@ -10,6 +10,7 @@ import Redis from 'ioredis';
 
 import { FairQueueService } from './fair-queue.service';
 import { SmsService } from './sms.service';
+import { OtpProviderService } from './common/otp-provider.service';
 import { MapService } from './map.service';
 
 import { DriverEntity } from './entities/driver.entity';
@@ -207,6 +208,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     AppGateway,
     FairQueueService,
     SmsService,
+    OtpProviderService,
     MapService,
     DriverService,
     PassengerService,
@@ -248,6 +250,6 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResilienceInterceptor },
   ],
-  exports: [JwtModule, SmsService, MapService, AiService, TaxiMatchingService]
+  exports: [JwtModule, SmsService, OtpProviderService, MapService, AiService, TaxiMatchingService]
 })
 export class AppModule { }

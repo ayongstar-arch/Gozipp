@@ -138,7 +138,7 @@ test('verifyCaptcha enforces token length, urlencoded form, action, hostname, an
   }
 });
 
-test('OtpController.otpConfig exposes only public fields (no secrets)', () => {
+test('OtpController.otpConfig exposes only public fields (no secrets)', async () => {
   const { OtpController } = require('../dist/otp.controller.js');
   const prevProv = process.env.OTP_PROVIDER;
   const prevSite = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -148,7 +148,7 @@ test('OtpController.otpConfig exposes only public fields (no secrets)', () => {
   process.env.TURNSTILE_SECRET_KEY = 'super-secret-value';
   try {
     const ctl = new OtpController({}, {});
-    const cfg = ctl.otpConfig();
+    const cfg = await ctl.otpConfig();
     assert.deepEqual(cfg, {
       otpProvider: 'thaibulksms',
       turnstileSiteKey: '0x4AAAAAApublic',
@@ -162,6 +162,76 @@ test('OtpController.otpConfig exposes only public fields (no secrets)', () => {
     else process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = prevSite;
     if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
     else process.env.TURNSTILE_SECRET_KEY = prevSecret;
+  }
+});
+
+test('OtpProviderService & AdminController SUPER_ADMIN toggle, guards, and audit log', async () => {
+  const { OtpProviderService, OTP_PROVIDER_REDIS_KEY } = require('../dist/common/otp-provider.service.js');
+  const { OtpController } = require('../dist/otp.controller.js');
+  const { AdminController } = require('../dist/admin.controller.js');
+  const { AdminAction } = require('../dist/common/audit-log.service.js');
+
+  const store = new Map();
+  const mockRedis = {
+    async get(k) { return store.has(k) ? store.get(k) : null; },
+    async set(k, v) { store.set(k, v); return 'OK'; },
+  };
+
+  const prevEnv = {
+    OTP_PROVIDER: process.env.OTP_PROVIDER,
+    FIREBASE_SERVICE_ACCOUNT_JSON: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+    THAIBULKSMS_APP_KEY: process.env.THAIBULKSMS_APP_KEY,
+    THAIBULKSMS_APP_SECRET: process.env.THAIBULKSMS_APP_SECRET,
+  };
+
+  try {
+    process.env.OTP_PROVIDER = 'firebase';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    delete process.env.THAIBULKSMS_APP_KEY;
+    delete process.env.THAIBULKSMS_APP_SECRET;
+
+    const svc = new OtpProviderService(mockRedis);
+    assert.deepEqual(await svc.getActiveProvider(), { provider: 'firebase', source: 'env_default' });
+
+    // Safety guards reject switching to unconfigured providers
+    await assert.rejects(svc.setActiveProvider('thaibulksms'), (e) => status(e) === 400);
+    await assert.rejects(svc.setActiveProvider('firebase'), (e) => status(e) === 400);
+
+    // Configure both providers and verify AdminController toggle + audit log + otpConfig parity
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = '{"project_id":"test"}';
+    process.env.THAIBULKSMS_APP_KEY = 'k';
+    process.env.THAIBULKSMS_APP_SECRET = 's';
+
+    const audits = [];
+    const adminCtl = new AdminController(
+      {}, {}, {},
+      { logAdminAction: async (entry) => audits.push(entry) },
+      {}, {}, undefined, undefined, undefined, undefined, undefined, undefined,
+      svc,
+    );
+    const otpCtl = new OtpController({}, {}, svc);
+
+    const switched = await adminCtl.setOtpProvider(
+      { provider: 'thaibulksms' },
+      { user: { id: 'adm-1', role: 'SUPER_ADMIN' }, ip: '203.0.113.9' },
+    );
+    assert.equal(switched.previousProvider, 'firebase');
+    assert.equal(switched.activeProvider, 'thaibulksms');
+    assert.equal(store.get(OTP_PROVIDER_REDIS_KEY), 'thaibulksms');
+    assert.equal((await otpCtl.otpConfig()).otpProvider, 'thaibulksms');
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].action, AdminAction.CONFIG_CHANGED);
+    assert.equal(audits[0].resourceType, 'OTP_PROVIDER');
+    assert.deepEqual(audits[0].metadata, { previousProvider: 'firebase', newProvider: 'thaibulksms' });
+
+    // STRICT RBAC: only SUPER_ADMIN may read or switch OTP provider
+    assert.deepEqual(Reflect.getMetadata('roles', AdminController.prototype.getOtpProvider), ['SUPER_ADMIN']);
+    assert.deepEqual(Reflect.getMetadata('roles', AdminController.prototype.setOtpProvider), ['SUPER_ADMIN']);
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });
 

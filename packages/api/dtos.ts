@@ -819,3 +819,8 @@ export class AdminChangePasswordDto {
   @Length(12, 128)
   newPassword: string;
 }
+
+export class SetOtpProviderDto {
+  @IsIn(['firebase', 'thaibulksms'], { message: 'provider must be firebase or thaibulksms' })
+  provider: 'firebase' | 'thaibulksms';
+}
