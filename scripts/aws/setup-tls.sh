@@ -27,17 +27,11 @@ PRIMARY="${TLS_DOMAINS%%,*}"
 COMPOSE="docker compose -f docker-compose.aws.yml"
 mkdir -p data/letsencrypt data/certbot-webroot data/nginx-tls
 
-echo "==> Validating the nginx configuration"
-docker run --rm \
-  -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
-  -v "$PWD/nginx/conf.d:/etc/nginx/conf.d:ro" \
-  -v "$PWD/data/letsencrypt:/etc/letsencrypt:ro" \
-  -v "$PWD/data/certbot-webroot:/var/www/certbot:ro" \
-  -v "$PWD/data/nginx-tls:/etc/nginx/tls:ro" \
-  nginx:alpine nginx -t
-
 echo "==> Starting the gateway on port 80 (ACME challenges only, no TLS yet)"
 $COMPOSE up -d gozipp-gateway
+
+echo "==> Validating the nginx configuration"
+$COMPOSE exec -T gozipp-gateway nginx -t
 
 echo "==> Requesting certificate for: ${TLS_DOMAINS}"
 domain_args=()
