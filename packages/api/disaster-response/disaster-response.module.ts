@@ -10,6 +10,7 @@ import { PublicIncidentDetailsEntity } from './entities/public-incident-details.
 import { PublicProviderAvailabilityEntity } from './entities/public-provider-availability.entity';
 import { PublicProviderCapabilityEntity } from './entities/public-provider-capability.entity';
 import { PublicShelterEntity } from './entities/public-shelter.entity';
+import { DisasterMigrationService } from './disaster-migration.service';
 import { DisasterIncidentService } from './disaster-incident.service';
 import { DisasterAvailabilityService } from './disaster-availability.service';
 import { DisasterCapabilityService } from './disaster-capability.service';
@@ -50,6 +51,7 @@ import { DisasterAdminController } from './disaster-admin.controller';
     DisasterAdminController,
   ],
   providers: [
+    DisasterMigrationService,
     DisasterIncidentService,
     DisasterAvailabilityService,
     DisasterCapabilityService,

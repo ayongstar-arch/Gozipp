@@ -43,7 +43,7 @@ export class ScheduledRideWorker implements OnModuleInit, OnModuleDestroy {
       const activated: Array<{ id: string }> = await this.dataSource.query(
         `UPDATE trips SET status = 'SEARCHING', preferred_driver_id = NULL
           WHERE status = 'SCHEDULED' AND scheduled_at IS NOT NULL
-            AND scheduled_at <= NOW() + (CASE WHEN preferred_driver_id IS NULL THEN $1 ELSE $2 END) * INTERVAL '1 minute'
+            AND scheduled_at <= NOW() + (CASE WHEN preferred_driver_id IS NULL THEN $1::int ELSE $2::int END) * INTERVAL '1 minute'
         RETURNING id`,
         [lead, preferredLead],
       ).then(normalizeRows);
