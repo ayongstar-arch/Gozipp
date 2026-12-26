@@ -425,7 +425,7 @@ export default function ServiceZonesManager() {
   const existingIds = new Set(zones.map((z) => z.id));
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
       {/* MASTER ROLLOUT MODE BANNER */}
       <div className="admin-glass rounded-3xl p-6 border border-emerald-500/20 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5">
@@ -535,7 +535,7 @@ export default function ServiceZonesManager() {
               หมุดที่เลือก: {form.centerLat}, {form.centerLng}
             </span>
           </div>
-          <div className="relative h-[460px] w-full bg-slate-950">
+          <div className="relative h-[300px] sm:h-[460px] w-full bg-slate-950">
             <div ref={mapRef} className="w-full h-full z-10" />
             <div className="absolute bottom-3 left-3 z-[400] bg-slate-950/90 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 flex flex-wrap items-center gap-3 pointer-events-none">
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> เปิดให้บริการ (Active)</span>

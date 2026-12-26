@@ -1,5 +1,5 @@
-/* @tailwind base; */
-/* @tailwind components; */
+@tailwind base;
+@tailwind components;
 @tailwind utilities;
 
 :root {
@@ -8,17 +8,48 @@
   --background-end-rgb: 2, 6, 23;
 }
 
-html,
-body {
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
   height: 100%;
 }
 
 body {
+  height: 100%;
   color: rgb(var(--foreground-rgb));
-  background: rgb(var(--background-start-rgb));
+  background: rgb(var(--background-end-rgb));
   min-height: 100vh;
-  font-family: 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
+  min-height: 100dvh;
+  font-family: 'Inter', 'Noto Sans Thai', ui-sans-serif, system-ui, -apple-system, sans-serif;
   overscroll-behavior-y: none;
+  caret-color: #34d399;
+}
+
+::selection {
+  background: rgba(16, 185, 129, 0.3);
+  color: #f8fafc;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(52, 211, 153, 0.65);
+  outline-offset: 2px;
+}
+
+/* Keep dark-theme inputs clean under Chrome/Safari/Edge autofill */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #0f172a inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #34d399;
+  transition: background-color 9999s ease-out 0s;
 }
 
 /* Custom scrollbar */

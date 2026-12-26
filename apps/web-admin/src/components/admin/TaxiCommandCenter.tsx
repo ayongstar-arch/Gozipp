@@ -125,7 +125,7 @@ export default function TaxiCommandCenter() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
       {/* Top Status Banner */}
       <div className="admin-glass rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 border border-amber-400/20">
         <div className="flex items-center gap-4">
@@ -351,14 +351,14 @@ export default function TaxiCommandCenter() {
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto max-h-[340px] border border-white/5 rounded-2xl bg-slate-950/60 admin-scrollbar">
+          <div className="flex-1 overflow-x-auto overflow-y-auto max-h-[340px] border border-white/5 rounded-2xl bg-slate-950/60 admin-scrollbar">
             {logs.length === 0 ? (
               <div className="py-16 text-center text-xs text-slate-500 space-y-1">
                 <ShieldAlert className="w-8 h-8 text-slate-700 mx-auto" />
                 <div>ยังไม่มีรายการ Dispatch Telemetry ในรอบการทำงานนี้</div>
               </div>
             ) : (
-              <table className="w-full text-left text-[11px]">
+              <table className="w-full min-w-[440px] text-left text-[11px] whitespace-nowrap">
                 <thead className="bg-slate-900 text-slate-400 sticky top-0 border-b border-white/5">
                   <tr>
                     <th className="py-2.5 px-3">Trip</th>

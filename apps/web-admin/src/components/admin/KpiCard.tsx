@@ -63,12 +63,12 @@ export default function KpiCard({
 
   if (loading) {
     return (
-      <div className="admin-glass rounded-2xl p-6 space-y-4">
+      <div className="admin-glass rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white/5 animate-pulse" />
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/5 animate-pulse" />
           <div className="h-3 w-24 rounded-full bg-white/5 animate-pulse" />
         </div>
-        <div className="h-8 w-32 rounded-lg bg-white/5 animate-pulse" />
+        <div className="h-8 w-28 sm:w-32 rounded-lg bg-white/5 animate-pulse" />
         <div className="h-3 w-20 rounded-full bg-white/5 animate-pulse" />
       </div>
     );
@@ -80,21 +80,21 @@ export default function KpiCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: index * 0.1, ease: [0.25, 0.46, 0.45, 0.94] }}
       className={`
-        bg-slate-900/80 backdrop-blur-xl border border-white/5 rounded-2xl p-6
+        bg-slate-900/80 backdrop-blur-xl border border-white/5 rounded-2xl p-4 sm:p-6
         hover:border-white/10 transition-all duration-300 group
         shadow-xl ${palette.glow}
       `}
     >
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className={`w-11 h-11 rounded-xl ${palette.bg} flex items-center justify-center
+      <div className="flex items-center justify-between mb-3 sm:mb-4">
+        <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${palette.bg} flex items-center justify-center
           group-hover:scale-110 transition-transform duration-300`}
         >
           <Icon className={`w-5 h-5 ${palette.text}`} />
         </div>
         {trend && (
           <div
-            className={`flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full ${
+            className={`flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full tabular-nums ${
               trend.direction === 'up'
                 ? 'bg-emerald-500/10 text-emerald-400'
                 : 'bg-red-500/10 text-red-400'
@@ -111,12 +111,12 @@ export default function KpiCard({
       </div>
 
       {/* Value */}
-      <div className="text-3xl font-black text-white tracking-tight mb-1 tabular-nums">
+      <div className="text-2xl sm:text-3xl font-bold text-white tracking-tight mb-1 tabular-nums">
         {value}
       </div>
 
       {/* Title */}
-      <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">
+      <div className="text-xs font-semibold text-slate-400">
         {title}
       </div>
     </motion.div>

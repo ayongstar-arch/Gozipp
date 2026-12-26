@@ -374,10 +374,10 @@ export default function LiveWarRoom() {
   );
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
       {/* Control Toolbar */}
-      <div className="admin-glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="admin-glass rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
           <div className="flex items-center gap-2 pr-3 border-r border-white/10">
             <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
             <span className="text-xs font-black text-white">War Room Map</span>
@@ -387,7 +387,7 @@ export default function LiveWarRoom() {
           </div>
 
           {/* Service Filter */}
-          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-white/5 text-xs font-bold">
+          <div className="flex items-center overflow-x-auto max-w-full bg-slate-950 p-1 rounded-xl border border-white/5 text-xs font-bold whitespace-nowrap">
             {[
               { id: 'ALL', label: `ทั้งหมด (${drivers.length})` },
               { id: 'MOTO', label: `🛵 วิน (${motoCount})` },
@@ -471,7 +471,7 @@ export default function LiveWarRoom() {
       {/* Main Split: Leaflet Map + Active Trips Sidebar */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2 admin-glass rounded-3xl overflow-hidden flex flex-col">
-          <div className="relative h-[540px] w-full bg-slate-950">
+          <div className="relative h-[320px] sm:h-[440px] xl:h-[540px] w-full bg-slate-950">
             <div ref={mapContainerRef} className="w-full h-full z-10" />
             {/* Legend */}
             <div className="absolute bottom-3 left-3 z-[400] bg-slate-950/90 backdrop-blur-md border border-white/10 rounded-xl px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-3 pointer-events-none">

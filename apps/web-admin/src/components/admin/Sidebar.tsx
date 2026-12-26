@@ -1,7 +1,6 @@
 'use client';
 
-import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useEffect } from 'react';
 import {
   LayoutDashboard,
   Radio,
@@ -87,6 +86,22 @@ export default function Sidebar() {
     hasPermission,
   } = useAdminStore();
 
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileSidebarOpen, setMobileSidebarOpen]);
+
+  const effectiveCollapsed = sidebarCollapsed && !mobileSidebarOpen;
+
   const renderNavList = (isCollapsed: boolean) => (
     <nav className="flex-1 overflow-y-auto py-4 admin-scrollbar">
       {NAV_GROUPS.map((group) => {
@@ -95,20 +110,13 @@ export default function Sidebar() {
 
         return (
           <div key={group.title} className="mb-4">
-            <AnimatePresence mode="wait">
-              {!isCollapsed && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="px-5 mb-1.5"
-                >
-                  <span className="text-[9px] font-black text-slate-600 uppercase tracking-[0.18em]">
-                    {group.title}
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {!isCollapsed && (
+              <div className="px-5 mb-1.5">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.14em]">
+                  {group.title}
+                </span>
+              </div>
+            )}
 
             <div className="space-y-0.5 px-2">
               {visibleItems.map((navItem) => {
@@ -117,12 +125,13 @@ export default function Sidebar() {
                 return (
                   <button
                     key={navItem.id}
+                    type="button"
                     onClick={() => setActiveSection(navItem.id)}
-                    className={`w-full flex items-center gap-3 rounded-xl transition-all duration-200 relative ${
-                      isCollapsed ? 'justify-center px-0 py-3' : 'px-3 py-2.5'
+                    className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center gap-3 rounded-xl transition-colors duration-150 relative ${
+                      isCollapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 lg:py-2'
                     } ${
                       isActive
-                        ? 'bg-emerald-500/15 text-emerald-400 font-black'
+                        ? 'bg-emerald-500/15 text-emerald-400 font-bold'
                         : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                     }`}
                     title={isCollapsed ? navItem.label : undefined}
@@ -136,7 +145,7 @@ export default function Sidebar() {
                         <span className="text-xs truncate">{navItem.label}</span>
                         {navItem.badge && (
                           <span
-                            className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
                               navItem.badge === 'LIVE'
                                 ? 'bg-red-500/20 text-red-300'
                                 : navItem.badge === 'NEW'
@@ -166,68 +175,71 @@ export default function Sidebar() {
         <div
           onClick={() => setMobileSidebarOpen(false)}
           className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-40 lg:hidden"
+          aria-hidden="true"
         />
       )}
 
-      {/* Desktop + Mobile Drawer Sidebar */}
-      <motion.aside
-        initial={false}
-        animate={{ width: sidebarCollapsed ? 72 : 264 }}
-        transition={{ duration: 0.25 }}
-        className={`h-screen bg-slate-950 border-r border-white/5 flex flex-col flex-shrink-0 overflow-hidden z-50 fixed lg:relative inset-y-0 left-0 transition-transform duration-200 ${
-          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+      {/* Desktop Rail + Mobile Slide-Over Drawer */}
+      <aside
+        className={`w-[280px] max-w-[85vw] ${
+          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[264px]'
+        } h-screen h-[100dvh] bg-slate-950 border-r border-white/10 flex flex-col flex-shrink-0 overflow-hidden z-50 fixed lg:relative inset-y-0 left-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-all duration-200 ${
+          mobileSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         {/* Brand Logo Header */}
-        <div className="p-4 flex items-center justify-between gap-2 border-b border-white/5 min-h-[65px]">
+        <div className="p-4 flex items-center justify-between gap-2 border-b border-white/10 min-h-[65px]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/15 p-1">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-center flex-shrink-0 p-1">
               <img
                 src="/logo-gozipp-symbol-transparent.png"
                 alt="GOZIPP"
                 className="w-full h-full object-contain"
               />
             </div>
-            {!sidebarCollapsed && (
+            {!effectiveCollapsed && (
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-black text-white tracking-tight">GOZIPP</span>
-                  <span className="text-[9px] font-black bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded uppercase">
+                  <span className="text-base font-bold text-white tracking-tight">GOZIPP</span>
+                  <span className="text-[9px] font-bold bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded uppercase">
                     OPS
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-500 font-bold truncate">Control Center v3.0</div>
+                <div className="text-[10px] text-slate-400 font-semibold truncate">Control Center v3.0</div>
               </div>
             )}
           </div>
 
           <button
+            type="button"
             onClick={() => setMobileSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
+            className="lg:hidden w-10 h-10 shrink-0 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 flex items-center justify-center transition-colors"
             aria-label="ปิดเมนู"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {renderNavList(sidebarCollapsed)}
+        {renderNavList(effectiveCollapsed)}
 
         {/* Footer Role & Collapse Toggle */}
-        <div className="p-3 border-t border-white/5 flex items-center justify-between gap-2">
-          {!sidebarCollapsed && (
-            <span className="text-[10px] font-mono font-bold text-slate-500 px-2 py-1 rounded-lg bg-white/[0.03] truncate">
+        <div className="p-3 border-t border-white/10 flex items-center justify-between gap-2">
+          {!effectiveCollapsed && (
+            <span className="text-[10px] font-mono font-semibold text-slate-400 px-2 py-1 rounded-lg bg-white/[0.03] truncate">
               ROLE: {currentRole}
             </span>
           )}
           <button
+            type="button"
             onClick={toggleSidebar}
-            className="hidden lg:flex w-8 h-8 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] items-center justify-center text-slate-400 hover:text-white mx-auto"
+            className="hidden lg:flex w-8 h-8 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] items-center justify-center text-slate-400 hover:text-white mx-auto transition-colors"
             title={sidebarCollapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'}
+            aria-label={sidebarCollapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'}
           >
             {sidebarCollapsed ? <PanelLeft className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
         </div>
-      </motion.aside>
+      </aside>
     </>
   );
 }

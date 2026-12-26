@@ -114,7 +114,7 @@ export default function OtpFunnelPanel() {
   return (
     <div className="mt-6 space-y-4">
       {isSuperAdmin && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/60 p-5">
+        <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/60 p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-white">จัดการผู้ให้บริการ OTP (Super Admin)</h3>
@@ -126,7 +126,7 @@ export default function OtpFunnelPanel() {
               type="button"
               onClick={() => loadProviderStatus(true)}
               disabled={providerLoading || switchingTo !== null}
-              className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              className="min-h-[38px] rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
             >
               {providerLoading ? 'กำลังตรวจสอบ...' : 'รีเฟรชสถานะ / เช็คเครดิต'}
             </button>
@@ -146,7 +146,7 @@ export default function OtpFunnelPanel() {
 
           {providerStatus && (
             <>
-              <div className="mb-4 flex flex-wrap gap-2 text-xs">
+              <div className="mb-4 flex flex-wrap gap-2 text-xs tabular-nums">
                 <span className="rounded-full bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-300">
                   กำลังใช้งาน: {providerStatus.activeProvider === 'thaibulksms' ? 'ThaiBulkSMS' : 'Firebase Phone Auth'}
                 </span>
@@ -183,7 +183,7 @@ export default function OtpFunnelPanel() {
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleSwitchProvider('firebase')}
@@ -192,7 +192,7 @@ export default function OtpFunnelPanel() {
                     providerStatus.activeProvider === 'firebase' ||
                     !providerStatus.firebaseConfigured
                   }
-                  className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                  className={`min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-bold text-left sm:text-center transition ${
                     providerStatus.activeProvider === 'firebase'
                       ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-200'
                       : 'border border-slate-600 bg-slate-800 text-white hover:border-emerald-400 hover:bg-slate-700'
@@ -213,7 +213,7 @@ export default function OtpFunnelPanel() {
                     providerStatus.activeProvider === 'thaibulksms' ||
                     !providerStatus.thaibulksmsConfigured
                   }
-                  className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                  className={`min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-bold text-left sm:text-center transition ${
                     providerStatus.activeProvider === 'thaibulksms'
                       ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-200'
                       : 'border border-slate-600 bg-slate-800 text-white hover:border-emerald-400 hover:bg-slate-700'
@@ -231,8 +231,8 @@ export default function OtpFunnelPanel() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-700/60 bg-slate-900/40 p-5">
-        <div className="mb-3 flex items-center justify-between">
+      <div className="rounded-2xl border border-slate-700/60 bg-slate-900/40 p-4 sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-white">OTP สมัครสมาชิก (7 วัน)</h3>
           {lowDelivery && (
             <span className="rounded-full bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-300">
@@ -243,31 +243,31 @@ export default function OtpFunnelPanel() {
         {error ? (
           <p className="text-sm text-red-300">{error}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-slate-200">
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table className="w-full min-w-[560px] text-sm text-slate-200 whitespace-nowrap tabular-nums">
               <thead className="text-xs text-slate-400">
                 <tr>
-                  <th className="py-2 text-left">วันที่</th>
-                  <th className="py-2 text-right">ขอ</th>
-                  <th className="py-2 text-right">ส่งสำเร็จ</th>
-                  <th className="py-2 text-right">ส่งล้มเหลว</th>
-                  <th className="py-2 text-right">ยืนยันสำเร็จ</th>
-                  <th className="py-2 text-right">กรอกผิด</th>
-                  <th className="py-2 text-right">อัตราส่งถึง %</th>
-                  <th className="py-2 text-right">ยืนยัน/ส่ง %</th>
+                  <th className="py-2 pr-3 text-left">วันที่</th>
+                  <th className="py-2 px-2 text-right">ขอ</th>
+                  <th className="py-2 px-2 text-right">ส่งสำเร็จ</th>
+                  <th className="py-2 px-2 text-right">ส่งล้มเหลว</th>
+                  <th className="py-2 px-2 text-right">ยืนยันสำเร็จ</th>
+                  <th className="py-2 px-2 text-right">กรอกผิด</th>
+                  <th className="py-2 px-2 text-right">อัตราส่งถึง %</th>
+                  <th className="py-2 pl-2 text-right">ยืนยัน/ส่ง %</th>
                 </tr>
               </thead>
               <tbody>
                 {[...days].reverse().map((d) => (
                   <tr key={d.date} className="border-t border-slate-800">
-                    <td className="py-2">{d.date}</td>
-                    <td className="py-2 text-right">{d.requested}</td>
-                    <td className="py-2 text-right">{d.sent}</td>
-                    <td className="py-2 text-right">{d.sendFailed}</td>
-                    <td className="py-2 text-right">{d.verified}</td>
-                    <td className="py-2 text-right">{d.verifyFailed}</td>
-                    <td className="py-2 text-right">{d.deliveryRatePct}</td>
-                    <td className="py-2 text-right">{d.conversionPct}</td>
+                    <td className="py-2 pr-3">{d.date}</td>
+                    <td className="py-2 px-2 text-right">{d.requested}</td>
+                    <td className="py-2 px-2 text-right">{d.sent}</td>
+                    <td className="py-2 px-2 text-right">{d.sendFailed}</td>
+                    <td className="py-2 px-2 text-right">{d.verified}</td>
+                    <td className="py-2 px-2 text-right">{d.verifyFailed}</td>
+                    <td className="py-2 px-2 text-right">{d.deliveryRatePct}</td>
+                    <td className="py-2 pl-2 text-right">{d.conversionPct}</td>
                   </tr>
                 ))}
               </tbody>

@@ -117,15 +117,16 @@ export default function QueueStationsManager() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-black text-white">คิววินสด & จัดการจุดตั้งวิน Geofence</h2>
           <p className="text-xs text-slate-400">ดึงลำดับคิว Fairness Queue จาก Redis จริง และจัดการรัศมีจุดจอดวิน</p>
         </div>
         <button
+          type="button"
           onClick={loadData}
-          className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+          className="min-h-[38px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
         </button>
