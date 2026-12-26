@@ -66,7 +66,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [acceptTerms, setAcceptTerms] = useState(false);
     const [matchedRider, setMatchedRider] = useState<Rider | undefined>(initialMatchedRider);
     const [authStep, setAuthStep] = useState<AuthStep>('ONBOARDING');
-    const [pinCode, setPinCode] = useState(['', '', '', '']); 
+    const [pinCode, setPinCode] = useState(['', '', '', '', '', '']); 
     const [showPerformance, setShowPerformance] = useState(false); // New: Performance View
 
     const [phoneNumber, setPhoneNumber] = useState('');
@@ -463,7 +463,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             localStorage.removeItem('gozipp_has_pin');
         }
         setPhoneNumber('');
-        setPinCode(['', '', '', '']);
+        setPinCode(['', '', '', '', '', '']);
         setOtpCode(['', '', '', '', '', '']);
         setAuthError('');
         setAuthStep('LOGIN');
@@ -501,7 +501,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
             let data: any = null;
             if (idToken) {
-                const res = await fetch('/api/v1/auth/firebase-verify', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/auth/firebase-verify`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     credentials: 'include',
@@ -576,14 +576,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setRegistrationToken(driverId);
 
             // Flow: If driver already has PIN -> DASHBOARD
-            // If driver doesn't have PIN -> SETUP_PIN ("ตั้งรหัส PIN 4 หลัก")!
+            // If driver doesn't have PIN -> SETUP_PIN ("ตั้งรหัส PIN 6 หลัก")!
             if (data.hasPin) {
                 if (typeof window !== 'undefined') {
                     localStorage.setItem('gozipp_has_pin', 'true');
                 }
                 setAuthStep('DASHBOARD');
             } else {
-                setPinCode(['', '', '', '']);
+                setPinCode(['', '', '', '', '', '']);
                 setAuthStep('SETUP_PIN');
             }
         } catch (err: any) {
@@ -1926,26 +1926,26 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 setAuthStep('DASHBOARD');
             } catch (err: any) {
                 setAuthError(err.message || 'รหัส PIN ไม่ถูกต้อง');
-                setPinCode(['', '', '', '']); // Reset
+                setPinCode(['', '', '', '', '', '']); // Reset
             } finally {
                 setIsLoading(false);
             }
         };
 
-        // Auto-submit when length is 4
+        // Auto-submit when length is 6 (skip while redeeming a recovery ticket)
         useEffect(() => {
-            if (pinCode.join('').length === 4) {
+            if (!showRecovery && pinCode.join('').length === 6) {
                 handlePinLogin();
             }
-        }, [pinCode]);
+        }, [pinCode, showRecovery]);
 
         return (
             <div className="flex flex-col h-full bg-slate-900 text-white p-8 items-center justify-center font-sans">
-                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ใส่รหัส PIN 4 หลัก</h2>
+                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ใส่รหัส PIN 6 หลัก</h2>
                 <p className="text-slate-400 text-sm mb-8 font-kanit">เข้าสู่ระบบเพื่อเริ่มรับงาน</p>
                 {authError && <div className="text-red-400 mb-4 text-sm font-kanit">⚠️ {authError}</div>}
 
-                <div className="flex gap-4 justify-center mb-8">
+                <div className="flex gap-2 justify-center mb-8">
                     {pinCode.map((digit, i) => (
                         <input
                             key={i}
@@ -1960,9 +1960,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 const newPin = [...pinCode];
                                 newPin[i] = val.substring(val.length - 1);
                                 setPinCode(newPin);
-                                if (val && i < 3) document.getElementById(`pin-${i + 1}`)?.focus();
+                                if (val && i < 5) document.getElementById(`pin-${i + 1}`)?.focus();
                             }}
-                            className="w-14 h-16 bg-slate-800 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
+                            onKeyDown={e => {
+                                if (e.key === 'Backspace' && !pinCode[i] && i > 0) {
+                                    document.getElementById(`pin-${i - 1}`)?.focus();
+                                }
+                            }}
+                            className="w-11 h-14 sm:w-12 sm:h-16 bg-slate-800 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
                         />
                     ))}
                 </div>
@@ -2047,7 +2052,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     if (authStep === 'SETUP_PIN') {
         const handleSetPin = async () => {
             const pin = pinCode.join('');
-            if (pin.length < 4) return;
+            if (pin.length < 6) return;
             setIsLoading(true);
             setAuthError('');
             try {
@@ -2095,12 +2100,12 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         return (
             <div className="flex flex-col h-full bg-slate-950 text-white p-8 items-center justify-center font-sans">
                 <div className="mb-6 p-5 bg-emerald-500/10 rounded-3xl text-4xl border border-emerald-500/20 shadow-2xl">🔐</div>
-                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ตั้งรหัส PIN 4 หลัก</h2>
-                <p className="text-slate-400 text-center mb-8 text-sm max-w-[280px] font-kanit">กำหนดรหัส 4 หลักเพื่อเข้าใช้งานครั้งต่อไป<br />โดยไม่ต้องใช้ OTP อีก</p>
+                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ตั้งรหัส PIN 6 หลัก</h2>
+                <p className="text-slate-400 text-center mb-8 text-sm max-w-[280px] font-kanit">กำหนดรหัส 6 หลักเพื่อเข้าใช้งานครั้งต่อไป<br />โดยไม่ต้องใช้ OTP อีก</p>
 
                 {authError && <div className="text-red-400 mb-4 text-sm font-kanit">⚠️ {authError}</div>}
 
-                <div className="flex gap-4 justify-center mb-8">
+                <div className="flex gap-2 justify-center mb-8">
                     {pinCode.map((digit, i) => (
                         <input
                             key={i}
@@ -2115,19 +2120,24 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 const newPin = [...pinCode];
                                 newPin[i] = val.substring(val.length - 1);
                                 setPinCode(newPin);
-                                if (val && i < 3) document.getElementById(`setpin-${i + 1}`)?.focus();
+                                if (val && i < 5) document.getElementById(`setpin-${i + 1}`)?.focus();
                             }}
-                            className="w-14 h-16 bg-slate-900 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
+                            onKeyDown={e => {
+                                if (e.key === 'Backspace' && !pinCode[i] && i > 0) {
+                                    document.getElementById(`setpin-${i - 1}`)?.focus();
+                                }
+                            }}
+                            className="w-11 h-14 sm:w-12 sm:h-16 bg-slate-900 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
                         />
                     ))}
                 </div>
 
                 <button
                     onClick={handleSetPin}
-                    disabled={pinCode.join('').length < 4 || isLoading}
+                    disabled={pinCode.join('').length < 6 || isLoading}
                     className="w-full max-w-xs bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] py-5 rounded-2xl font-black text-xl shadow-2xl shadow-emerald-500/20 active:scale-95 transition-all disabled:opacity-30 font-kanit"
                 >
-                    {isLoading ? 'กำลังบันทึก...' : 'ยืนยันรหัส PIN 4 หลัก'}
+                    {isLoading ? 'กำลังบันทึก...' : 'ยืนยันรหัส PIN 6 หลัก'}
                 </button>
             </div>
         );

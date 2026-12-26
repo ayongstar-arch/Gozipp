@@ -56,7 +56,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { idToken, phoneNumber, name, purpose, role, referralCode } = body || {};
+  const {
+    idToken,
+    phoneNumber,
+    name,
+    purpose,
+    role,
+    referralCode,
+    acceptTerms,
+    marketingOptIn,
+    trafficAnalysisOptIn,
+  } = body || {};
   if (!idToken || !phoneNumber) {
     return NextResponse.json(
       { success: false, message: 'ข้อมูลไม่ครบถ้วน กรุณาลองใหม่' },
@@ -67,6 +77,9 @@ export async function POST(request: NextRequest) {
   const nestRole = role === 'DRIVER' ? 'DRIVER' : 'PASSENGER';
   const url = `${NEST_BASE.replace(/\/$/, '')}/api/v1/auth/firebase-verify`;
 
+  const clientPlatform = request.headers.get('x-client-platform');
+  const userAgent = request.headers.get('user-agent');
+  const forwardedFor = request.headers.get('x-forwarded-for');
   let nestRes: Response;
   try {
     nestRes = await fetch(url, {
@@ -75,6 +88,9 @@ export async function POST(request: NextRequest) {
         'Content-Type': 'application/json',
         'X-Device-Id': request.headers.get('x-device-id') || '',
         'X-Device-Name': request.headers.get('x-device-name') || '',
+        ...(clientPlatform ? { 'x-client-platform': clientPlatform } : {}),
+        ...(userAgent ? { 'user-agent': userAgent } : {}),
+        ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}),
       },
       body: JSON.stringify({
         idToken,
@@ -82,6 +98,9 @@ export async function POST(request: NextRequest) {
         name,
         role: nestRole,
         referralCode,
+        ...(typeof acceptTerms === 'boolean' ? { acceptTerms } : {}),
+        ...(typeof marketingOptIn === 'boolean' ? { marketingOptIn } : {}),
+        ...(typeof trafficAnalysisOptIn === 'boolean' ? { trafficAnalysisOptIn } : {}),
       }),
     });
   } catch (err: any) {

@@ -49,3 +49,50 @@ test('account is looked up by the verified token phone, not the phone in the bod
   await a.verifyFirebaseLogin('tok', '0812345678', 'A B', 'PASSENGER').catch(() => {});
   assert.equal(looked, '0899999999');
 });
+
+test('setPin enforces exactly 6 digits (rejects 4-digit PIN, accepts 6-digit PIN)', async () => {
+  const a = Object.create(AuthService.prototype);
+  let savedHash = null;
+  a.passengerRepo = { update: async (_id, patch) => { savedHash = patch.pin_hash; } };
+  a.driverRepo = { update: async (_id, patch) => { savedHash = patch.pin_hash; } };
+  a.auditLog = { log: async () => {} };
+
+  await assert.rejects(a.setPin('u1', '1234', 'PASSENGER'), (e) => e.getStatus() === 400);
+  assert.equal(savedHash, null);
+
+  const prevPepper = process.env.PIN_PEPPER;
+  process.env.PIN_PEPPER = 'test-pepper-0123456789abcdef0123456789abcdef';
+  try {
+    const res = await a.setPin('u1', '123456', 'PASSENGER');
+    assert.deepEqual(res, { success: true });
+    assert.ok(typeof savedHash === 'string' && savedHash.length > 20);
+  } finally {
+    if (prevPepper === undefined) delete process.env.PIN_PEPPER;
+    else process.env.PIN_PEPPER = prevPepper;
+  }
+});
+
+test('OTP production contracts: BFF consent forwarding, CSP reCAPTCHA, Driver API base URL and 6-digit PIN', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '../../..');
+
+  const route = fs.readFileSync(path.join(root, 'apps/web-passenger/src/app/api/v1/auth/firebase-verify/route.ts'), 'utf8');
+  for (const field of ['acceptTerms', 'marketingOptIn', 'trafficAnalysisOptIn', 'x-client-platform']) {
+    assert.ok(route.includes(field), `firebase-verify BFF route must forward ${field}`);
+  }
+
+  const nextConfig = fs.readFileSync(path.join(root, 'apps/web-passenger/next.config.js'), 'utf8');
+  const scriptSrc = nextConfig.match(/script-src[^\r\n]*/)?.[0] || '';
+  const frameSrc = nextConfig.match(/frame-src[^\r\n]*/)?.[0] || '';
+  for (const host of ['https://www.google.com', 'https://www.recaptcha.net']) {
+    assert.ok(scriptSrc.includes(host), `CSP script-src must allow ${host}`);
+    assert.ok(frameSrc.includes(host), `CSP frame-src must allow ${host}`);
+  }
+
+  const driverApp = fs.readFileSync(path.join(root, 'apps/mobile-driver/src/components/DriverApp.tsx'), 'utf8');
+  assert.ok(driverApp.includes('`${API_BASE_URL}/api/v1/auth/firebase-verify`'), 'DriverApp must call firebase-verify with API_BASE_URL');
+  assert.ok(!driverApp.includes("fetch('/api/v1/auth/firebase-verify'"), 'DriverApp must not call relative /api/v1/auth/firebase-verify');
+  assert.ok(driverApp.includes("useState(['', '', '', '', '', ''])"), 'DriverApp pinCode must default to 6 digits');
+  assert.ok(!driverApp.includes("useState(['', '', '', ''])"), 'DriverApp must not use 4-digit pinCode state');
+});
