@@ -8,7 +8,7 @@ export default function CoreFeaturesSection() {
     { icon: Users, title: 'คิววินเรียลไทม์', desc: 'เห็นลำดับคิวแบบสด' },
     { icon: CalendarClock, title: 'นัดหมายล่วงหน้า', desc: 'วางแผนการเดินทางได้' },
     { icon: MessageCircle, title: 'แชทในแอป', desc: 'ติดต่อคนขับได้ทันที' },
-    { icon: Gift, title: 'แต้มและรางวัล', desc: 'ใช้งานง่าย ได้รับแต้มเพิ่ม' },
+    { icon: Gift, title: 'แพ็กเกจรายวัน', desc: 'จ่ายครั้งเดียว ใช้ได้จนครบวัน' },
     { icon: ShieldCheck, title: 'ปลอดภัย เชื่อถือได้', desc: 'ยืนยันตัวตนทุกบัญชี' },
     { icon: Map, title: 'ชุมชนวิน', desc: 'สนับสนุนวินในท้องถิ่น' },
   ];

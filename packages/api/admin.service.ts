@@ -1,3 +1,5 @@
+import { PassengerPassService } from './passenger-pass.service';
+import { passengerPassEnabled, readReferralDays } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, MoreThanOrEqual, DataSource } from 'typeorm';
@@ -18,6 +20,8 @@ import { FairQueueService } from './fair-queue.service';
 import { CreditService } from './credit.service';
 import { BroadcastService } from './broadcast.service';
 import { SupportGovernanceService } from './support-governance.service';
+
+const bangkokDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
 
 @Injectable()
 export class AdminService {
@@ -59,6 +63,8 @@ export class AdminService {
     private broadcastService?: BroadcastService,
     @Optional()
     private supportGovernanceService?: SupportGovernanceService,
+    @Optional()
+    private passService?: PassengerPassService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
       lazyConnect: true,
@@ -272,6 +278,7 @@ export class AdminService {
         [startOfToday],
       );
       topupsToday = Number(topupRows?.[0]?.total_topups) || 0;
+      if (passengerPassEnabled() && this.passService) topupsToday += await this.passService.getSalesBaht(bangkokDay());
 
       const refundRows = await this.tripRepo.query(
         `SELECT COALESCE(SUM(ABS(point_change)), 0) AS total_refunds
@@ -353,7 +360,11 @@ export class AdminService {
 
     const totalRides = completedTrips.length;
     const rideRevenue = completedTrips.reduce((acc, t) => acc + (Number(t.fare) || 0), 0);
-    const systemFeeCollected = totalRides * 2;
+    const passOn = passengerPassEnabled();
+    const feePerRide = passOn ? 0 : 2; // with a Pass the platform earns from package sales, not from rides
+    const systemFeeCollected = passOn
+      ? await (this.passService?.getSalesBaht(bangkokDay()) ?? Promise.resolve(0)).catch(() => 0)
+      : totalRides * feePerRide;
 
     const areaMap = new Map<string, { rides: number; revenue: number }>();
     for (const t of completedTrips) {
@@ -370,7 +381,7 @@ export class AdminService {
       rides: val.rides,
       revenue: val.revenue,
       bonusCost: 0,
-      grossMargin: val.rides * 2
+      grossMargin: val.rides * feePerRide
     }));
 
     if (areaPerformance.length === 0) {
@@ -380,7 +391,7 @@ export class AdminService {
         rides: totalRides,
         revenue: rideRevenue,
         bonusCost: 0,
-        grossMargin: totalRides * 2
+        grossMargin: totalRides * feePerRide
       });
     }
 
@@ -392,7 +403,7 @@ export class AdminService {
       amount: Number(t.fare) || 0,
       method: 'PromptPay',
       promo: '-',
-      points: Number(t.credits_used) || 2
+      points: Number(t.credits_used) || feePerRide
     }));
 
     return {
@@ -402,7 +413,7 @@ export class AdminService {
         date: todayStr,
         cashIn: rideRevenue,
         txnCounts: totalRides,
-        pointsSold: rideRevenue,
+        pointsSold: passOn ? 0 : rideRevenue,
         bonusPoints: 0,
         netRevenue: systemFeeCollected,
         totalRides,
@@ -443,10 +454,21 @@ export class AdminService {
     }
 
     const ledger = await this.getFinancialLedger(500);
-    const grossVolume = ledger.summary.totalGrossVolume || 0;
-    const platformFees = ledger.summary.totalPlatformFeesCollected || 0;
+    let grossVolume = ledger.summary.totalGrossVolume || 0;
+    let platformFees = ledger.summary.totalPlatformFeesCollected || 0;
+    let totalTrips = ledger.ledgerEntries.filter((e: any) => e.status === 'COMPLETED').length;
+    if (passengerPassEnabled() && this.passService) {
+      // Only this day's figures. A failed read must stop the close, or a wrong total would be sealed.
+      platformFees = await this.passService.getSalesBaht(todayStr);
+      const [day] = await this.tripRepo.query(
+        `SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare), 0) AS fares FROM trips
+          WHERE status = 'COMPLETED' AND (completed_at AT TIME ZONE 'Asia/Bangkok')::date = $1::date`,
+        [todayStr],
+      );
+      totalTrips = Number(day?.trips) || 0;
+      grossVolume = Number(day?.fares) || 0;
+    }
     const vatAmount = Number(((platformFees * 7) / 107).toFixed(2));
-    const totalTrips = ledger.ledgerEntries.filter((e: any) => e.status === 'COMPLETED').length;
 
     if (this.dataSource) {
       try {
@@ -664,6 +686,7 @@ export class AdminService {
     qb.orderBy('p.created_at', 'DESC').skip(skip).take(limit);
 
     const [passengers, total] = await qb.getManyAndCount();
+    const passes = await this.passService?.getSummaries(passengers.map((p) => p.id));
 
     return {
       passengers: passengers.map(p => ({
@@ -671,6 +694,7 @@ export class AdminService {
         name: p.name,
         phone: p.phone,
         pointsBalance: Number(p.points_balance) || 0,
+        pass: passes?.get(p.id) ?? null,
         totalRides: p.total_rides || 0,
         communityPoints: p.community_points_balance || 0,
         accountStatus: (p as any).account_status || 'ACTIVE',
@@ -1198,8 +1222,8 @@ export class AdminService {
       }
     } catch {}
 
-    // 2. Check Overdraft Risk
-    try {
+    // 2. Check Overdraft Risk (points mode only)
+    if (!passengerPassEnabled()) try {
       const overdraftPassengers = await this.passengerRepo.find({
         take: 50
       });
@@ -1283,6 +1307,7 @@ export class AdminService {
       take: limit,
     });
 
+    const access = await this.passService?.getRideAccess(trips.map((t) => t.id)).catch(() => undefined);
     const entries = trips.map((t) => {
       const fare = Number(t.fare) || 0;
       const fee = Number(t.credits_used) ?? 2;
@@ -1296,6 +1321,7 @@ export class AdminService {
         totalFare: fare,
         driverEarning: fare, // Strictly 100% to driver (GP 0% for both MOTO and TAXI)
         systemFee: fee,
+        access: access?.get(t.id) ?? null,
         status: t.status,
         pickup: t.pickup_address,
         destination: t.dest_address,
@@ -1334,7 +1360,9 @@ export class AdminService {
 
     const completed = entries.filter((e) => e.status === 'COMPLETED');
     const totalFareSum = completed.reduce((acc, e) => acc + e.totalFare, 0);
-    const totalSystemFee = completed.reduce((acc, e) => acc + e.systemFee, 0);
+    const totalSystemFee = passengerPassEnabled() && this.passService
+      ? await this.passService.getSalesBaht()
+      : completed.reduce((acc, e) => acc + e.systemFee, 0);
     const vatIncluded = Number(((totalSystemFee * 7) / 107).toFixed(2));
 
     return {
@@ -1380,6 +1408,17 @@ export class AdminService {
     } catch {
       return 50;
     }
+  }
+
+  async getReferralDays(): Promise<number> {
+    return readReferralDays(this.redis);
+  }
+
+  async setReferralDays(days?: number) {
+    if (!Number.isInteger(days) || days! < 0 || days! > 90) {
+      throw new BadRequestException('จำนวนวันต้องเป็นเลขจำนวนเต็ม 0–90');
+    }
+    await this.redis.set('config:referral_days', String(days));
   }
 
   async setReferralReward(points: number) {

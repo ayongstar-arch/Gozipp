@@ -1,13 +1,12 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { QrCode, ScanLine, Share2, Coins, ArrowRight } from 'lucide-react';
+import { QrCode, ScanLine, Share2, CalendarDays, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
-import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { TRIAL_DAYS } from '@/features/pass/offer';
 import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function QrInviteSection() {
-  const { newPassengerPoints } = useActivePromotion();
   return (
     <section className="py-24 bg-[#04070B] border-t border-gray-900 relative overflow-hidden" id="qr-invite">
       <div className="absolute top-1/2 right-0 w-[500px] h-[500px] bg-[#A3FF3F]/10 rounded-full blur-[150px] -translate-y-1/2" />
@@ -34,7 +33,7 @@ export default function QrInviteSection() {
               className="text-4xl lg:text-5xl font-black text-white font-kanit tracking-tight mb-6"
             >
               เชิญผู้โดยสาร <br />
-              รับแต้มฟรีทั้งคู่
+              ใช้ฟรี {TRIAL_DAYS} วัน
             </motion.h2>
 
             <motion.p 
@@ -44,14 +43,14 @@ export default function QrInviteSection() {
               transition={{ delay: 0.2 }}
               className="text-lg text-gray-400 font-kanit mb-10"
             >
-              คนขับสามารถสร้าง QR Code ส่วนตัวให้ผู้โดยสารสแกนเพื่อโหลดแอป ทันทีที่สมัครสำเร็จ ได้รับแต้มฟรีไปเลย {newPassengerPoints || 50} แต้ม ทั้งคนขับและผู้โดยสาร!
+              คนขับสามารถสร้าง QR Code ส่วนตัวให้ผู้โดยสารสแกนเพื่อโหลดแอป ผู้โดยสารใหม่เริ่มใช้ฟรี {TRIAL_DAYS} วันทันทีที่สมัครสำเร็จ
             </motion.p>
 
             <div className="space-y-6">
               {[
                 { icon: ScanLine, text: 'ผู้โดยสารสแกน QR Code จากเสื้อวิน' },
                 { icon: Share2, text: 'หรือแชร์ลิงก์เชิญผ่าน Line / Facebook' },
-                { icon: Coins, text: 'รับแต้มโบนัสอัตโนมัติเมื่อสมัครสำเร็จ' },
+                { icon: CalendarDays, text: 'ผู้โดยสารใหม่เริ่มใช้ฟรีทันทีหลังสมัคร' },
               ].map((item, idx) => (
                 <motion.div 
                   key={idx}
@@ -94,8 +93,8 @@ export default function QrInviteSection() {
               {/* Top Banner */}
               <div className="bg-gradient-to-r from-[#A3FF3F] to-[#B7FF57] rounded-2xl p-6 text-[#04070B] mb-8 relative overflow-hidden">
                 <div className="absolute right-0 top-0 w-32 h-32 bg-white/20 rounded-full blur-[20px] -translate-y-1/2 translate-x-1/2" />
-                <h3 className="font-kanit font-black text-2xl mb-1">แต้มแนะนำสะสม</h3>
-                <div className="text-4xl font-black">1,500 <span className="text-lg">แต้ม</span></div>
+                <h3 className="font-kanit font-black text-2xl mb-1">ผู้โดยสารใหม่</h3>
+                <div className="text-4xl font-black">ใช้ฟรี {TRIAL_DAYS} วัน</div>
               </div>
 
               {/* QR Area */}

@@ -80,22 +80,6 @@ export const useAuth = () => {
       });
 
       if (data.success || data.user || data.passengerId) {
-        // Read active promotion points from cached config if available
-        let promoPoints = 60;
-        if (typeof window !== 'undefined') {
-          try {
-            const cached = localStorage.getItem('gozipp_promotions_config');
-            if (cached) {
-              const parsed = JSON.parse(cached);
-              const p = parsed.find((item: any) => item.type === 'NEW_PASSENGER' && item.isActive);
-              if (p && typeof p.points === 'number') promoPoints = p.points;
-            }
-          } catch {}
-        }
-        const finalBalance = (typeof data.pointsBalance === 'number' && data.pointsBalance > 0)
-          ? data.pointsBalance
-          : promoPoints;
-
         const passengerId = data.passengerId || data.user?.id || '';
         if (typeof window !== 'undefined' && passengerId) {
           localStorage.setItem('gozipp_passenger_id', passengerId);
@@ -107,7 +91,7 @@ export const useAuth = () => {
           phone: phoneNumber,
           email: data.user?.email || '',
           avatarSeed: (data.passengerId || data.user?.id || 'user').slice(0, 8),
-          pointsBalance: finalBalance,
+          pointsBalance: Number(data.pointsBalance ?? data.user?.pointsBalance) || 0,
           freeRidesRemaining: data.freeRidesRemaining ?? 3,
         });
 

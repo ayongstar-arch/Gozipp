@@ -1,3 +1,4 @@
+process.env.PASSENGER_PASS_ENABLED = 'false'; // coupons discount points, which only the fallback mode charges
 // Coupon on ride request: validated server-side, discount applied by the server, redeemed once per trip.
 const test = require('node:test');
 const assert = require('node:assert/strict');

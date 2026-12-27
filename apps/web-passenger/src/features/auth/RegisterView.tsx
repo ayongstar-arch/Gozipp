@@ -3,7 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
-import { useActivePromotion } from '../../hooks/useActivePromotion';
+import { TRIAL_BADGE } from '../pass/offer';
 import { motion } from 'framer-motion';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp, resolveOtpProvider } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
@@ -15,7 +15,6 @@ const RegisterView: React.FC = () => {
   const { setUser, setOtpPurpose } = useAuthStore();
   const { isLoading: authLoading, setIsLoading, setToastMessage } = useUIStore();
   const { verifyOtp: verifyBackendOtp, error: backendError, setError: setBackendError } = useAuth();
-  const { newPassengerPoints } = useActivePromotion();
   const {
     isLoading: firebaseLoading,
     error: firebaseError,
@@ -239,18 +238,13 @@ const RegisterView: React.FC = () => {
   };
 
   const completeAuthSuccess = (data: any, phoneNumber: string) => {
-    // Award Admin-configured active welcome promotion points if newly registered
-    const finalPoints = (typeof data.pointsBalance === 'number' && data.pointsBalance > 0)
-      ? data.pointsBalance
-      : (newPassengerPoints > 0 ? newPassengerPoints : 60);
-
     setUser({
       id: data.passengerId || data.user?.id || '',
       name: data.name || data.user?.name || formData.name,
       phone: phoneNumber,
       email: data.user?.email || '',
       avatarSeed: (data.passengerId || data.user?.id || 'user').slice(0, 8),
-      pointsBalance: finalPoints,
+      pointsBalance: Number(data.pointsBalance ?? data.user?.pointsBalance) || 0,
       freeRidesRemaining: data.freeRidesRemaining ?? 3,
     });
 
@@ -363,7 +357,7 @@ const RegisterView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col justify-between h-[100dvh] bg-black font-kanit relative overflow-hidden text-white w-full">
+    <div className="flex flex-col justify-between gz-screen bg-black font-kanit relative overflow-hidden text-white w-full">
       {/* Back Button */}
       <div className="absolute top-6 left-6 z-30">
         <motion.button
@@ -463,7 +457,6 @@ const RegisterView: React.FC = () => {
               /* STEP 1: Name + Phone */
               <div className="space-y-4">
                 {/* Active New Passenger Promotion Banner */}
-                {newPassengerPoints > 0 && (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -473,14 +466,13 @@ const RegisterView: React.FC = () => {
                       <span className="text-base">🎁</span>
                       <div>
                         <span className="font-bold text-white block">{t('สิทธิพิเศษสมัครผู้โดยสารใหม่')}</span>
-                        <span className="text-[11px] text-emerald-400">{t('รับแต้มเดินทางฟรีทันทีเมื่อลงทะเบียน')}</span>
+                        <span className="text-xs text-emerald-400">{t('เริ่มนับทันทีที่ลงทะเบียน ไม่ต้องชำระเงินก่อน')}</span>
                       </div>
                     </div>
                     <span className="font-black text-[#39B54A] bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30 text-xs shrink-0">
-                      +{newPassengerPoints} แต้ม
+                      {t(TRIAL_BADGE)}
                     </span>
                   </motion.div>
-                )}
 
                 <label className="block relative">
                   <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">{t('ชื่อ-นามสกุล')}</span>
@@ -489,7 +481,7 @@ const RegisterView: React.FC = () => {
                     placeholder="เช่น สมชาย ใจดี"
                     value={formData.name}
                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full bg-white/5 border border-white/5 p-4 rounded-3xl text-xl font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-600 shadow-inner"
+                    className="w-full bg-white/5 border border-white/5 p-4 rounded-3xl text-xl font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-400 shadow-inner"
                     required
                   />
                 </label>
@@ -512,7 +504,7 @@ const RegisterView: React.FC = () => {
                       setFormData({ ...formData, phone: formatted });
                       setError(null);
                     }}
-                    className="w-full bg-white/5 border border-white/5 p-4 rounded-3xl text-xl font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-600 shadow-inner"
+                    className="w-full bg-white/5 border border-white/5 p-4 rounded-3xl text-xl font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-400 shadow-inner"
                     required
                   />
                 </label>
@@ -524,13 +516,13 @@ const RegisterView: React.FC = () => {
                       <span className="text-base">🎁</span>
                       <span>{t('รหัสแนะนำ:')} <strong className="text-white tracking-wider">{referralCode}</strong></span>
                     </div>
-                    <span className="text-[10px] bg-emerald-500/20 px-2.5 py-1 rounded-full font-bold uppercase tracking-wider text-gozipp-green">
+                    <span className="text-xs bg-emerald-500/20 px-2.5 py-1 rounded-full font-bold uppercase tracking-wider text-gozipp-green">
                       {t('รับสิทธิ์นั่งฟรี 3 เที่ยว')}
                     </span>
                   </div>
                 ) : (
                   <label className="block relative">
-                    <span className="absolute -top-3 left-6 bg-black px-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider z-10">
+                    <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-slate-400 uppercase tracking-wider z-10">
                       {t('รหัสแนะนำเพื่อน (ถ้ามี)')}
                     </span>
                     <input
@@ -538,7 +530,7 @@ const RegisterView: React.FC = () => {
                       placeholder="เช่น P-XXXXXX หรือเว้นว่างไว้"
                       value={referralCode}
                       onChange={e => setReferralCode(e.target.value.toUpperCase().trim())}
-                      className="w-full bg-white/5 border border-white/5 p-3.5 rounded-3xl text-sm font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-600 shadow-inner tracking-wider"
+                      className="w-full bg-white/5 border border-white/5 p-3.5 rounded-3xl text-sm font-bold text-white outline-none focus:border-[#A3FF3F] transition-all backdrop-blur-2xl placeholder:text-gray-400 shadow-inner tracking-wider"
                     />
                   </label>
                 )}
@@ -563,7 +555,7 @@ const RegisterView: React.FC = () => {
                 <div className="flex gap-2.5 justify-center py-2">
                   {otpDigits.map((digit, i) => (
                     <input
-                      key={i}
+                      aria-label={`รหัส OTP หลักที่ ${i + 1}`} key={i}
                       id={`otp-${i}`}
                       type="text"
                       inputMode="numeric"
@@ -627,7 +619,7 @@ const RegisterView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowHelp(!showHelp)}
-                    className="text-[11px] text-gray-400 hover:text-gray-200 flex items-center justify-between w-full font-medium py-1 transition-colors"
+                    className="text-xs text-gray-400 hover:text-gray-200 flex items-center justify-between w-full font-medium py-1 transition-colors"
                   >
                     <span className="flex items-center gap-1.5">
                       <span>❓</span>
@@ -640,7 +632,7 @@ const RegisterView: React.FC = () => {
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
-                      className="bg-white/5 rounded-2xl p-3.5 mt-2 border border-white/10 text-[11px] text-gray-300 space-y-2.5 leading-relaxed backdrop-blur-md"
+                      className="bg-white/5 rounded-2xl p-3.5 mt-2 border border-white/10 text-xs text-gray-300 space-y-2.5 leading-relaxed backdrop-blur-md"
                     >
                       <div className="flex items-start gap-2">
                         <span>📱</span>
@@ -709,7 +701,7 @@ const RegisterView: React.FC = () => {
                 className="flex items-center w-full my-6"
               >
                 <div className="flex-1 h-px bg-white/10"></div>
-                <span className="px-4 text-xs font-medium text-gray-500">{t('หรือสมัครด้วย')}</span>
+                <span className="px-4 text-xs font-medium text-gray-400">{t('หรือสมัครด้วย')}</span>
                 <div className="flex-1 h-px bg-white/10"></div>
               </motion.div>
 

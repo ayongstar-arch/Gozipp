@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
-import { useActivePromotion } from '../../hooks/useActivePromotion';
+import { TRIAL_BADGE } from '../pass/offer';
 import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import { API_BASE_URL } from '@/constants';
 import { motion } from 'framer-motion';
@@ -12,7 +12,6 @@ const OnboardingView: React.FC = () => {
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const setUser = useAuthStore((state) => state.setUser);
   const setToastMessage = useUIStore((state) => state.setToastMessage);
-  const { newPassengerPoints } = useActivePromotion();
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -52,7 +51,7 @@ const OnboardingView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col justify-between h-[100dvh] bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
+    <div className="flex flex-col justify-between gz-screen bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
       
       <InstallPwaPrompt />
 
@@ -109,16 +108,14 @@ const OnboardingView: React.FC = () => {
         className="relative z-20 w-full flex flex-col space-y-3.5 bg-black/40 backdrop-blur-2xl border-t border-white/5 px-6 pt-5 pb-8 shadow-[0_-20px_40px_rgba(0,0,0,0.5)]"
       >
         {/* Dynamic New Passenger Promotion Badge */}
-        {newPassengerPoints > 0 && (
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="mx-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold tracking-wide shadow-sm"
           >
             <span className="text-sm">🎁</span>
-            <span>{t('สมัครสมาชิกใหม่วันนี้ รับแต้มฟรี')} <strong>{newPassengerPoints} แต้ม</strong></span>
+            <span>{t('ผู้โดยสารใหม่')} <strong>{t(TRIAL_BADGE)}</strong></span>
           </motion.div>
-        )}
 
         {/* Primary Action */}
         <motion.button
@@ -130,13 +127,13 @@ const OnboardingView: React.FC = () => {
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
           </svg>
-          ลงทะเบียนใช้งาน {newPassengerPoints > 0 ? `• รับฟรี ${newPassengerPoints} แต้ม` : ''}
+          {t('ลงทะเบียนใช้งาน')} • {t(TRIAL_BADGE)}
         </motion.button>
 
         {/* Divider */}
         <div className="flex items-center w-full px-2 mt-2">
           <div className="flex-1 h-px bg-white/5"></div>
-          <span className="px-4 text-sm font-medium text-gray-500 tracking-wide">{t('หรือ')}</span>
+          <span className="px-4 text-sm font-medium text-gray-400 tracking-wide">{t('หรือ')}</span>
           <div className="flex-1 h-px bg-white/5"></div>
         </div>
 

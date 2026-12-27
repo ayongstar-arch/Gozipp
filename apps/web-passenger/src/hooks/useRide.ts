@@ -4,6 +4,7 @@
  */
 import { useState, useCallback, useEffect } from 'react';
 import { useRideStore } from '../stores/rideStore';
+import { usePassStore } from '../features/pass/passStore';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
 import { supabase } from '../lib/supabaseClient';
@@ -221,7 +222,7 @@ export const useRide = () => {
 
           if (newTrip.status === 'COMPLETED') {
             setToastMessage('✅ ถึงจุดหมายแล้ว! ขอบคุณที่ใช้บริการ GOZIPP');
-            setTimeout(() => resetRide(), 3000);
+            // The rating sheet closes the trip (send or skip); a timer here would close it first.
           }
 
           if (newTrip.status === 'CANCELLED') {
@@ -306,7 +307,8 @@ export const useRide = () => {
         taxiCategory: options?.taxiCategory,
         scheduledAt: options?.scheduledAt,
         preferredDriverId: options?.preferredDriverId,
-        promoCode: getPendingPromo(),
+        // Coupons discount points, so keep them unused while rides are covered by a pass.
+        promoCode: usePassStore.getState().pass?.enabled ? undefined : getPendingPromo(),
       };
       if (passengerId) {
         payload.passengerId = passengerId;

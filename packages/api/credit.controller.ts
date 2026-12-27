@@ -22,6 +22,12 @@ export class CreditController {
     return this.creditService.getTransactionHistory(req.user.sub, parseInt(limit));
   }
 
+  @Get('packages')
+  @UseGuards(AuthGuard)
+  getPackages(@Req() req: any) {
+    return { packages: this.creditService.listTopupPackages(req.user.sub) };
+  }
+
   @Get('topup/:paymentRef')
   @UseGuards(AuthGuard)
   async getTopupStatus(@Req() req: any, @Param('paymentRef') paymentRef: string) {

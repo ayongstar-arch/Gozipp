@@ -43,7 +43,10 @@ import { DriverService } from './driver.service';
 import { PassengerController, PublicTrackController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
-import { PassengerPushService } from './passenger-push.service';
+import { TopupReconcileWorker } from './payments/topup-reconcile.worker';
+import { PassengerPushService, PassengerPushTokenController } from './passenger-push.service';
+import { PassengerPassService } from './passenger-pass.service';
+import { AdminPassController, PassengerPassController, PublicPassController } from './passenger-pass.controller';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -195,6 +198,10 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     AdminController,
     HealthController,
     CreditController,
+    PassengerPushTokenController,
+    PassengerPassController,
+    PublicPassController,
+    AdminPassController,
     UploadController, // NEW
     ServicePricingController,
     DriverLocationController,
@@ -213,9 +220,11 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     DriverService,
     PassengerService,
     PassengerPushService,
+    PassengerPassService,
     AdminService,
     AiService,
     CreditService,
+    TopupReconcileWorker,
     PromotionService,
     ChatService,
     SosService,

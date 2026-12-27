@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, InternalServerErrorException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, InternalServerErrorException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -6,6 +6,11 @@ import { randomUUID } from 'crypto';
 import { CreateTopupIntentDto } from './dtos';
 import { PromotionService } from './promotion.service';
 import { signTransaction, verifyTransaction } from './common/utils/crypto';
+import { TOPUP_PACKAGES, findTopupPackage } from './payments/topup-packages';
+import { passengerPassEnabled, pointsToDays } from './payments/pass-packages';
+import { grantPassDays, readPassPackages } from './passenger-pass.service';
+import { PassengerPushService } from './passenger-push.service';
+import { normalizePromptPayId, promptPayQrDataUrl } from './payments/promptpay';
 import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
 
 const TABLE_WALLET = 'wallet';
@@ -25,7 +30,8 @@ export class CreditService {
   constructor(
     private dataSource: DataSource,
     private promotionService: PromotionService,
-    private configService: ConfigService
+    private configService: ConfigService,
+    @Optional() private readonly passengerPush?: PassengerPushService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
     const walletSecret = this.configService.get<string>('WALLET_SECRET');
@@ -62,6 +68,11 @@ export class CreditService {
 
   private isPaymentProviderReady() {
     return Boolean(this.paymentProvider) && this.paymentProvider !== 'NONE';
+  }
+
+  /** GOZIPP's own PromptPay account, or null when it is missing/invalid. There is deliberately no fallback. */
+  private receivingPromptPayId(): string | null {
+    return normalizePromptPayId(this.configService.get<string>('PROMPTPAY_ID'));
   }
 
   async getTopupStatus(passengerId: string, paymentRef: string) {
@@ -139,18 +150,114 @@ export class CreditService {
     };
   }
 
+  listTopupPackages(passengerId: string) {
+    if (passengerPassEnabled()) return []; // points are no longer sold once passes are on
+    return TOPUP_PACKAGES.map((p) => ({
+      ...p,
+      bonusPoints: this.promotionService.evaluateTopup(passengerId, p.amountBaht).bonus,
+    }));
+  }
+
+  /** Best effort and only after commit: a push problem must never affect a settled payment. */
+  private notifyPaymentConfirmed(payment: any, paymentRef: string, points: number) {
+    const { passenger_id: passengerId, pass_days: passDays } = payment;
+    void (passDays
+      ? this.passengerPush?.notifyPassConfirmed(passengerId, paymentRef, Number(passDays))
+      : this.passengerPush?.notifyTopupConfirmed(passengerId, paymentRef, points)
+    )?.catch(() => undefined);
+  }
+
   async requestTopup(
     passengerId: string,
     dto: CreateTopupIntentDto,
     idempotencyKey?: string,
   ) {
-    const amount = Number(dto.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      throw new BadRequestException('Top-up amount must be positive');
-    }
+    if (passengerPassEnabled()) throw new BadRequestException('ปิดการขายแต้มแล้ว กรุณาเลือกซื้อ GOZIPP Pass แทน');
+    const pkg = findTopupPackage(dto.packageId);
+    if (!pkg) throw new BadRequestException('Unknown top-up package');
+    const amount = pkg.amountBaht; // 1 baht = 1 point, plus any promotion bonus
 
     const paymentMethod = this.normalizeMethod(dto.paymentMethod);
     const bonus = this.promotionService.evaluateTopup(passengerId, amount).bonus;
+    return this.createPayment(passengerId, { amount, bonus, paymentMethod }, idempotencyKey);
+  }
+
+  /** Same payment pipeline as a top-up; settling it grants days instead of points. */
+  async requestPassPurchase(
+    passengerId: string,
+    packageId: string,
+    idempotencyKey?: string,
+    shown?: { amountBaht?: number; days?: number },
+  ) {
+    if (!passengerPassEnabled()) throw new BadRequestException('GOZIPP Pass ยังไม่เปิดให้บริการ');
+    const pkg = (await readPassPackages(this.dataSource)).find((p) => p.id === packageId);
+    if (!pkg) throw new BadRequestException('แพ็กเกจนี้ปิดขายแล้ว กรุณาเลือกแพ็กเกจอื่น');
+    // Admins can edit packages at any time: never charge something other than what the passenger tapped.
+    if ((shown?.amountBaht ?? pkg.amountBaht) !== pkg.amountBaht || (shown?.days ?? pkg.days) !== pkg.days) {
+      throw new BadRequestException('ราคาหรือจำนวนวันเพิ่งเปลี่ยน กรุณาตรวจสอบแล้วเลือกอีกครั้ง');
+    }
+    const payment = await this.createPayment(
+      passengerId,
+      { amount: pkg.amountBaht, bonus: 0, paymentMethod: 'PROMPTPAY', pass: { packageId: pkg.id, days: pkg.days } },
+      idempotencyKey,
+    );
+    return { ...payment, passDays: pkg.days };
+  }
+
+  /** Turns wallet points into pass days, in one transaction. */
+  async convertPointsToPass(passengerId: string): Promise<{ pointsUsed: number; daysAdded: number }> {
+    if (!passengerPassEnabled()) throw new BadRequestException('GOZIPP Pass ยังไม่เปิดให้บริการ');
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const rows = await queryRunner.query(
+        `SELECT point_balance FROM ${TABLE_WALLET} WHERE passenger_id = $1 FOR UPDATE`,
+        [passengerId],
+      );
+      // The wallet row lock above also serialises this check for one passenger.
+      const earlier = await queryRunner.query(
+        `SELECT 1 FROM passenger_pass_grants WHERE passenger_id = $1 AND source = 'POINTS' LIMIT 1`,
+        [passengerId],
+      );
+      const { days, pointsUsed: points } = pointsToDays(Number(rows[0]?.point_balance) || 0, earlier.length > 0);
+      if (days <= 0) throw new BadRequestException('แต้มยังไม่พอแปลงเป็นวันใช้งาน (3 แต้ม = 1 วัน)');
+      const referenceId = `CONV-${randomUUID()}`;
+      await queryRunner.query(
+        `UPDATE ${TABLE_WALLET} SET point_balance = point_balance - $2, updated_at = NOW() WHERE passenger_id = $1`,
+        [passengerId, points],
+      );
+      await queryRunner.query(
+        `UPDATE passengers SET points_balance = GREATEST(points_balance - $1, 0) WHERE id = $2`,
+        [points, passengerId],
+      );
+      const signature = signTransaction(
+        { userId: passengerId, type: 'DEDUCT', change: -points, paymentRef: referenceId },
+        this.txSecret,
+      );
+      await queryRunner.query(
+        `INSERT INTO ${TABLE_WALLET_TXN}
+         (passenger_id, type, point_change, reference_id, status, signature, note, created_at)
+         VALUES ($1, 'DEDUCT', $2, $3, 'SUCCESS', $4, $5, NOW())`,
+        [passengerId, -points, referenceId, signature, `แปลงแต้มเป็นวันใช้งาน ${days} วัน`],
+      );
+      await grantPassDays(queryRunner, { passengerId, days, source: 'POINTS', referenceId });
+      await queryRunner.commitTransaction();
+      return { pointsUsed: points, daysAdded: days };
+    } catch (err) {
+      await queryRunner.rollbackTransaction();
+      throw err;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  private async createPayment(
+    passengerId: string,
+    p: { amount: number; bonus: number; paymentMethod: string; pass?: { packageId: string; days: number } },
+    idempotencyKey?: string,
+  ) {
+    const { amount, bonus, paymentMethod, pass } = p;
 
     if (idempotencyKey) {
       const existing = await this.dataSource.query(
@@ -162,7 +269,12 @@ export class CreditService {
       );
       if (existing.length) {
         const row = existing[0];
+        const payeeId = this.receivingPromptPayId();
+        const replayQr = row.status === 'PENDING' && row.provider_name === 'PROMPTPAY' && payeeId
+          ? await promptPayQrDataUrl(payeeId, Number(row.amount_baht))
+          : null;
         return {
+          qrImageUrl: replayQr,
           success: true,
           status: row.status,
           paymentRef: row.payment_ref,
@@ -178,6 +290,14 @@ export class CreditService {
       }
     }
 
+    // Refuse before recording anything if we could not tell the passenger where to pay.
+    const useOmise = omiseEnabled() && paymentMethod === 'PROMPTPAY';
+    const promptpayId = this.receivingPromptPayId();
+    if (paymentMethod === 'PROMPTPAY' && !useOmise && !promptpayId) {
+      this.logger.error('Top-up refused: PROMPTPAY_ID is missing or invalid and Omise is not enabled');
+      throw new ServiceUnavailableException('ระบบเติมแต้มยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
+    }
+
     const paymentRef = this.createPaymentRef();
     const paymentSignature = signTransaction(
       { passengerId, paymentRef, amount, bonus, paymentMethod },
@@ -186,8 +306,8 @@ export class CreditService {
 
     await this.dataSource.query(
       `INSERT INTO ${TABLE_PAYMENT_TXN}
-        (passenger_id, payment_ref, idempotency_key, provider_name, payment_method, amount_baht, bonus_points, status, signature, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8, NOW(), NOW())`,
+        (passenger_id, payment_ref, idempotency_key, provider_name, payment_method, amount_baht, bonus_points, status, signature, pass_package_id, pass_days, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8, $9, $10, NOW(), NOW())`,
       [
         passengerId,
         paymentRef,
@@ -197,14 +317,17 @@ export class CreditService {
         amount,
         bonus,
         paymentSignature,
+        pass?.packageId ?? null,
+        pass?.days ?? null,
       ]
     );
 
     // Omise PromptPay: create a real charge; points are credited only by the webhook / status check.
     let omise: { chargeId: string; qrImageUrl: string | null; expiresAt: string | null } | null = null;
-    if (omiseEnabled() && paymentMethod === 'PROMPTPAY') {
+    if (useOmise) {
       try {
         omise = await createPromptPayCharge({ amountBaht: amount, paymentRef, passengerId });
+        if (!omise.qrImageUrl) throw new Error('Omise charge has no QR image');
         await this.dataSource.query(
           `UPDATE ${TABLE_PAYMENT_TXN} SET provider_name = 'OMISE', provider_payload = $2, updated_at = NOW() WHERE payment_ref = $1`,
           [paymentRef, JSON.stringify({ chargeId: omise.chargeId })],
@@ -216,9 +339,15 @@ export class CreditService {
       }
     }
 
+    let qrImageUrl = omise?.qrImageUrl ?? null;
+    if (!useOmise && paymentMethod === 'PROMPTPAY' && promptpayId) {
+      qrImageUrl = await promptPayQrDataUrl(promptpayId, amount);
+    }
+
     return {
       success: true,
       status: 'PENDING',
+      qrImageUrl,
       paymentRef,
       paymentMethod,
       amount,
@@ -227,10 +356,10 @@ export class CreditService {
       balance: await this.getBalance(passengerId),
       providerReady: this.isPaymentProviderReady(),
       providerConfiguredName: this.paymentProvider,
-      promptpayId: this.configService.get<string>('PROMPTPAY_ID') || '0812345678',
+      promptpayId,
       message: 'สร้างรายการเติมเงินแล้ว รอการยืนยันจากช่องทางชำระเงิน',
       instructions: paymentMethod === 'PROMPTPAY'
-        ? 'ชำระผ่าน PromptPay แล้วระบบจะอัปเดตแต้มเมื่อ webhook ยืนยัน'
+        ? 'ชำระผ่าน PromptPay แล้วระบบจะเพิ่มแต้มเมื่อยืนยันการชำระเงินแล้ว'
         : 'รายการถูกบันทึกแล้ว รอการยืนยันจากผู้ให้บริการชำระเงิน',
     };
   }
@@ -296,13 +425,14 @@ export class CreditService {
       }
 
       const expectedAmount = Number(payment.amount_baht);
+      if (payment.pass_days && !(amount > 0)) throw new BadRequestException('Payment amount is missing');
       if (expectedAmount > 0 && amount > 0 && Math.abs(expectedAmount - amount) > 0.01) {
         throw new BadRequestException('Payment amount mismatch');
       }
 
-      const totalPoints = await this.creditWalletFromPayment(
+      const totalPoints = await this.settlePayment(
         queryRunner,
-        payment.passenger_id,
+        payment,
         expectedAmount,
         Number(payment.bonus_points || 0),
         paymentRef,
@@ -319,6 +449,7 @@ export class CreditService {
       );
 
       await queryRunner.commitTransaction();
+      this.notifyPaymentConfirmed(payment, paymentRef, totalPoints);
       const balance = await this.getBalance(payment.passenger_id);
       return {
         success: true,
@@ -354,18 +485,10 @@ export class CreditService {
     const row = rows[0];
 
     if (row.status === 'PENDING' && row.provider_name === 'OMISE' && omiseEnabled()) {
-      const chargeId = this.omiseChargeIdOf(row);
-      if (chargeId) {
-        try {
-          const charge = await retrieveCharge(chargeId);
-          if (charge.status === 'successful' && charge.paid) {
-            await this.settleOmiseCharge(charge);
-          } else if (charge.status === 'failed' || charge.status === 'expired') {
-            await this.markPaymentFailed(paymentRef, charge.status);
-          }
-        } catch (err: any) {
-          this.logger.warn(`Omise status check failed for ${paymentRef}: ${err?.message || err}`);
-        }
+      try {
+        await this.syncOmiseTopup(row);
+      } catch (err: any) {
+        this.logger.warn(`Omise status check failed for ${paymentRef}: ${err?.message || err}`);
       }
     }
 
@@ -374,6 +497,49 @@ export class CreditService {
       return { ...fresh, message: 'ยังไม่ได้รับการยืนยันการชำระเงิน ระบบจะเติมแต้มให้อัตโนมัติเมื่อธนาคารยืนยัน' };
     }
     return fresh;
+  }
+
+  /** Applies the charge state held by Omise to one pending top-up. Returns true when points were credited. */
+  private async syncOmiseTopup(row: { payment_ref: string; provider_payload: any }): Promise<boolean> {
+    const chargeId = this.omiseChargeIdOf(row);
+    if (!chargeId) return false;
+    const charge = await retrieveCharge(chargeId);
+    if (charge.status === 'successful' && charge.paid) {
+      const result: any = await this.settleOmiseCharge(charge);
+      return !result.alreadyConfirmed;
+    }
+    if (charge.status === 'failed' || charge.status === 'expired') {
+      await this.markPaymentFailed(row.payment_ref, charge.status);
+    }
+    return false;
+  }
+
+  /** Recovers top-ups whose webhook never arrived. QR codes live 24 h at most, so 3 days is ample. */
+  async reconcilePendingOmiseTopups(limit = 50): Promise<{ checked: number; settled: number }> {
+    if (!omiseEnabled()) return { checked: 0, settled: 0 };
+    const rows: any[] = await this.dataSource.query(
+      `SELECT payment_ref, provider_payload FROM ${TABLE_PAYMENT_TXN}
+        WHERE status = 'PENDING' AND provider_name = 'OMISE'
+          AND created_at < NOW() - INTERVAL '2 minutes'
+          AND created_at > NOW() - INTERVAL '3 days'
+        ORDER BY updated_at ASC
+        LIMIT $1`,
+      [limit],
+    );
+    let settled = 0;
+    for (const row of rows) {
+      try {
+        if (await this.syncOmiseTopup(row)) settled++;
+      } catch (err: any) {
+        this.logger.error(`Top-up ${row.payment_ref} could not be reconciled: ${err?.message || err}`);
+      }
+      // Move it to the back of the queue so one stuck row cannot starve the others.
+      await this.dataSource.query(
+        `UPDATE ${TABLE_PAYMENT_TXN} SET updated_at = NOW() WHERE payment_ref = $1 AND status = 'PENDING'`,
+        [row.payment_ref],
+      );
+    }
+    return { checked: rows.length, settled };
   }
 
   private omiseChargeIdOf(row: any): string | null {
@@ -420,8 +586,8 @@ export class CreditService {
         throw new BadRequestException('Paid amount does not match the top-up');
       }
       const bonus = Number(payment.bonus_points || 0);
-      const totalPoints = await this.creditWalletFromPayment(
-        queryRunner, payment.passenger_id, amount, bonus, paymentRef, 'PROMPTPAY',
+      const totalPoints = await this.settlePayment(
+        queryRunner, payment, amount, bonus, paymentRef, 'PROMPTPAY',
         { provider: 'OMISE', chargeId: charge.id, settledAt: new Date().toISOString() }, null,
       );
       await queryRunner.query(
@@ -429,6 +595,7 @@ export class CreditService {
         [paymentRef],
       );
       await queryRunner.commitTransaction();
+      this.notifyPaymentConfirmed(payment, paymentRef, totalPoints);
       this.logger.log(`Top-up ${paymentRef} settled via Omise ${charge.id} (+${totalPoints} pts)`);
       return { success: true, paymentRef, totalPoints };
     } catch (err) {
@@ -461,6 +628,40 @@ export class CreditService {
       await this.markPaymentFailed(charge.metadata.payment_ref, charge.status);
     }
     return { received: true, status: charge.status };
+  }
+
+  /** Delivers what was paid for: pass days when the payment row says so, otherwise wallet points. */
+  private async settlePayment(
+    queryRunner: any,
+    payment: { passenger_id: string; pass_package_id?: string | null; pass_days?: number | null },
+    amount: number,
+    bonus: number,
+    paymentRef: string,
+    paymentMethod: string,
+    payload: any,
+    signature: string | null,
+  ): Promise<number> {
+    if (!payment.pass_days) {
+      return this.creditWalletFromPayment(
+        queryRunner, payment.passenger_id, amount, bonus, paymentRef, paymentMethod, payload, signature,
+      );
+    }
+    await grantPassDays(queryRunner, {
+      passengerId: payment.passenger_id,
+      days: Number(payment.pass_days),
+      source: 'PURCHASE',
+      packageId: payment.pass_package_id,
+      referenceId: paymentRef,
+    });
+    if (payload) {
+      await queryRunner.query(
+        `UPDATE ${TABLE_PAYMENT_TXN}
+         SET provider_payload = $2, signature = COALESCE($3, signature), updated_at = NOW()
+         WHERE payment_ref = $1`,
+        [paymentRef, JSON.stringify(payload), signature],
+      );
+    }
+    return 0;
   }
 
   private async creditWalletFromPayment(
@@ -522,8 +723,23 @@ export class CreditService {
     return totalPoints;
   }
 
+  /** True for rides requested under GOZIPP Pass, even if the feature is switched off mid-trip. */
+  private async isPassRide(tripId: string): Promise<boolean> {
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT TRUE AS is_pass_ride FROM passenger_ride_access WHERE trip_id = $1`,
+        [tripId],
+      );
+      return rows?.[0]?.is_pass_ride === true;
+    } catch (err: any) {
+      this.logger.warn(`Pass lookup failed for trip ${tripId}: ${err?.message || err}`);
+      return false;
+    }
+  }
+
   async deductForRide(passengerId: string, tripId: string, amount: number, allowOverdraft = false): Promise<boolean> {
     if (amount <= 0) return true;
+    if (await this.isPassRide(tripId)) return true; // covered by days, never by points
 
     const locked = await this.acquireLock(passengerId);
     if (!locked) return false;
@@ -588,6 +804,7 @@ export class CreditService {
 
   async refundForRide(passengerId: string, tripId: string, amount: number, note = 'Ride cancellation refund'): Promise<boolean> {
     if (amount <= 0) return true;
+    if (await this.isPassRide(tripId)) return true; // no points were taken, so none go back
 
     const locked = await this.acquireLock(passengerId);
     if (!locked) return false;
@@ -818,7 +1035,7 @@ export class CreditService {
 
       const rows = await this.dataSource.query(
         `SELECT pt.payment_ref, pt.passenger_id, p.name AS passenger_name, p.phone AS passenger_phone,
-                pt.provider_name, pt.payment_method, pt.amount_baht, pt.bonus_points, pt.status,
+                pt.provider_name, pt.payment_method, pt.amount_baht, pt.bonus_points, pt.pass_package_id, pt.pass_days, pt.status,
                 pt.created_at, pt.confirmed_at
          FROM ${TABLE_PAYMENT_TXN} pt
          LEFT JOIN passengers p ON p.id = pt.passenger_id
@@ -837,6 +1054,8 @@ export class CreditService {
         paymentMethod: r.payment_method,
         amountBaht: Number(r.amount_baht) || 0,
         bonusPoints: Number(r.bonus_points) || 0,
+        passPackageId: r.pass_package_id ?? null,
+        passDays: Number(r.pass_days) || 0,
         status: r.status,
         createdAt: r.created_at,
         confirmedAt: r.confirmed_at,
@@ -874,9 +1093,9 @@ export class CreditService {
 
       const amount = Number(payment.amount_baht) || 0;
       const bonus = Number(payment.bonus_points) || 0;
-      const totalPoints = await this.creditWalletFromPayment(
+      const totalPoints = await this.settlePayment(
         queryRunner,
-        payment.passenger_id,
+        payment,
         amount,
         bonus,
         paymentRef,
@@ -893,12 +1112,15 @@ export class CreditService {
       );
 
       await queryRunner.commitTransaction();
+      this.notifyPaymentConfirmed(payment, paymentRef, totalPoints);
       return {
         success: true,
         paymentRef,
         pointsAdded: totalPoints,
         balance: await this.getBalance(payment.passenger_id),
-        message: `อนุมัติรายการเติมเงิน ${paymentRef} (+${totalPoints} แต้ม) สำเร็จ`,
+        message: payment.pass_package_id
+          ? `อนุมัติการซื้อ GOZIPP Pass ${paymentRef} (+${payment.pass_days} วัน) สำเร็จ`
+          : `อนุมัติรายการเติมเงิน ${paymentRef} (+${totalPoints} แต้ม) สำเร็จ`,
       };
     } catch (err) {
       await queryRunner.rollbackTransaction();
@@ -913,7 +1135,7 @@ export class CreditService {
     const rows = await this.dataSource.query(
       `UPDATE ${TABLE_PAYMENT_TXN}
        SET status = 'FAILED',
-           provider_payload = $2,
+           provider_payload = COALESCE(provider_payload, '{}'::jsonb) || $2::jsonb, -- keep chargeId: a late payment must still settle
            updated_at = NOW()
        WHERE payment_ref = $1 AND status = 'PENDING'
        RETURNING payment_ref`,
@@ -926,6 +1148,7 @@ export class CreditService {
   }
 
   async adminAdjustPoints(passengerId: string, pointsDelta: number, reason: string, adminActor = 'ADMIN') {
+    if (passengerPassEnabled()) throw new BadRequestException('ระบบแต้มปิดแล้ว กรุณาปรับเป็นวันใช้งานแทน');
     if (!passengerId) throw new BadRequestException('กรุณาระบุผู้โดยสาร');
     const delta = Number(pointsDelta);
     if (!Number.isFinite(delta) || delta === 0) {
@@ -1001,6 +1224,7 @@ export class CreditService {
     reason: string;
     adminActor: string;
   }) {
+    if (passengerPassEnabled()) throw new BadRequestException('ระบบแต้มปิดแล้ว กรุณาชดเชยเป็นวันใช้งานแทน');
     const pts = Number(params.points);
     if (!params.passengerId || !Number.isFinite(pts) || pts <= 0) {
       throw new BadRequestException('กรุณาระบุรหัสผู้โดยสารและจำนวนแต้มที่ต้องการคืน (> 0)');

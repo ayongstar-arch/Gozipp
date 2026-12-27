@@ -31,6 +31,9 @@ import LiveActivityFeed from './LiveActivityFeed';
 import OtpFunnelPanel from './OtpFunnelPanel';
 import { useAdminDashboard } from '@/hooks/useAdminDashboard';
 import { useAdminStore } from '@/stores/adminStore';
+import { adminFetch } from '@/lib/adminApi';
+import { usePassCatalog, type PassOverview } from '@/lib/passMode';
+import { CalendarDays } from 'lucide-react';
 
 function ChartTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
@@ -50,6 +53,21 @@ export default function OperationsDashboard() {
   const { kpis, hourlyTrips, dailyRevenue, recentActivity, activeQueues, isLoading, error, refresh } =
     useAdminDashboard();
   const setActiveSection = useAdminStore((s) => s.setActiveSection);
+  const passOn = usePassCatalog().enabled;
+  const [passOverview, setPassOverview] = React.useState<PassOverview | null>(null);
+
+  React.useEffect(() => {
+    if (!passOn) return;
+    let active = true;
+    adminFetch<PassOverview>('/api/v1/admin/pass/overview')
+      .then((res) => {
+        if (active && res?.enabled) setPassOverview(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [passOn]);
 
   const healthColor =
     kpis.systemHealth === 'HEALTHY'
@@ -204,6 +222,34 @@ export default function OperationsDashboard() {
           </button>
         </div>
       </div>
+
+      {/* ── GOZIPP Pass Live Summary Strip ── */}
+      {passOn && passOverview && (
+        <div className="admin-glass rounded-2xl p-4 sm:p-5 border border-emerald-500/20 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">สรุปแพ็กเกจ GOZIPP Pass (ผู้โดยสาร)</h3>
+              <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                ยอดขายวันนี้ <strong className="text-emerald-400">฿{passOverview.salesBaht.today.toLocaleString()}</strong> •
+                30 วัน <strong className="text-white">฿{passOverview.salesBaht.last30Days.toLocaleString()}</strong> •
+                ผู้โดยสารมี Pass <strong className="text-white">{passOverview.members.withPass.toLocaleString()}</strong> คน •
+                ช่วงทดลองฟรี {passOverview.rules?.trialDays ?? 14} วัน <strong className="text-sky-300">{passOverview.members.onTrial.toLocaleString()}</strong> คน
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection('finance')}
+            className="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          >
+            <span>จัดการแพ็กเกจ GOZIPP Pass</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* ── Real Charts Row ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

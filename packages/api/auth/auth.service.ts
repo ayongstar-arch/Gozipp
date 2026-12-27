@@ -1,3 +1,4 @@
+import { passengerPassEnabled } from '../payments/pass-packages';
 import { Injectable, BadRequestException, UnauthorizedException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -103,7 +104,7 @@ export class AuthService {
                 const newPassenger = this.passengerRepo.create({
                     phone,
                     name: (defaultName || '').trim() || 'ผู้โดยสาร',
-                    points_balance: 60,
+                    points_balance: passengerPassEnabled() ? 0 : 60,
                     free_rides_remaining: 3,
                 });
                 return await this.passengerRepo.save(newPassenger);
@@ -332,6 +333,7 @@ export class AuthService {
     }
 
     private getWelcomePromotionPoints(): number {
+        if (passengerPassEnabled()) return 0; // new passengers get trial days instead
         try {
             const fs = require('fs');
             const path = require('path');

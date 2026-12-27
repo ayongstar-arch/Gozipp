@@ -3,11 +3,10 @@
 import { motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { TRIAL_BADGE } from '@/features/pass/offer';
 import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function DownloadCtaSection() {
-  const { newPassengerBadge } = useActivePromotion();
   return (
     <section className="py-12 bg-[#04070B] relative overflow-hidden" id="download">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
@@ -52,7 +51,7 @@ export default function DownloadCtaSection() {
                   <span className="text-lg">สมัครผู้โดยสาร</span>
                   <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </div>
-                <span className="text-xs text-gray-400 relative z-10 font-medium">{newPassengerBadge}</span>
+                <span className="text-xs text-gray-400 relative z-10 font-medium">{TRIAL_BADGE}</span>
               </Link>
               
               <Link
@@ -67,7 +66,7 @@ export default function DownloadCtaSection() {
               </Link>
             </div>
             
-            <p className="text-sm text-[#04070B]/70 font-kanit font-medium mt-6">ใช้ฟรี! ไม่มีค่าใช้จ่ายในการใช้งาน</p>
+            <p className="text-sm text-[#04070B]/70 font-kanit font-medium mt-6">ผู้โดยสารใหม่ทดลองใช้ฟรี ไม่ต้องชำระเงินก่อน</p>
           </div>
 
           {/* Right Character */}

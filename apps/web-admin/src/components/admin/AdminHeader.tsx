@@ -17,7 +17,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string[] }
   taxi: { title: 'ศูนย์ควบคุม GOZIPP TAXI & Dispatch Telemetry', breadcrumb: ['GOZIPP Control', 'Taxi Engine'] },
   pricing: { title: 'มิเตอร์แท็กซี่ตามกฎหมาย DLT & นโยบายค่าบริการ (GP 0%)', breadcrumb: ['GOZIPP Control', 'Taxi Engine', 'DLT Meter & Pricing'] },
   safety: { title: 'ศูนย์ความปลอดภัย SOS, Fraud & PIN Recovery', breadcrumb: ['GOZIPP Control', 'Governance', 'Trust & Safety'] },
-  finance: { title: 'บัญชีแยกประเภท (GP 0%), เติมแต้ม, คืนเงิน & แคมเปญ', breadcrumb: ['GOZIPP Control', 'Governance', 'Finance & Campaigns'] },
+  finance: { title: 'ศูนย์การเงิน บัญชี GP 0% & แพ็กเกจ GOZIPP Pass', breadcrumb: ['GOZIPP Control', 'Governance', 'Finance & Pass'] },
   support: { title: 'ศูนย์บริการลูกค้า ข้อพิพาท & ตรวจสอบย้อนรอยทริป (CS Helpdesk)', breadcrumb: ['GOZIPP Control', 'Governance', 'CS Helpdesk'] },
   broadcast: { title: 'ศูนย์ส่งประกาศข่าวสาร & แจ้งเตือนรายพื้นที่ (Broadcast CMS)', breadcrumb: ['GOZIPP Control', 'Operations', 'Broadcast CMS'] },
   disaster: { title: 'ศูนย์ภัยพิบัติ & ช่วยเหลือ (Disaster Response DAR)', breadcrumb: ['GOZIPP Control', 'Operations', 'Disaster Center'] },

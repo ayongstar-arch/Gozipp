@@ -5,6 +5,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createTopup, saveTopupQr, useTopupPackages, type TopupPayment } from '@/features/wallet/topup';
 import dynamic from 'next/dynamic';
 import { useRideStore } from '../../stores/rideStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -15,13 +16,11 @@ import { apiFetch } from '../../services/api';
 import {
   MapPin,
   LocateFixed,
-  MessageSquare,
   Mic,
   ChevronRight,
   Bike,
   ArrowRight,
   Info,
-  Bell,
   ShieldCheck,
   CheckCircle2,
   Phone,
@@ -48,6 +47,9 @@ import {
   Car,
 } from 'lucide-react';
 import PromoCodeInput from '../../components/PromoCodeInput';
+import PassModal from '../pass/PassModal';
+import { takeRememberedPass } from '../pass/offer';
+import { useActivePass, usePassStore } from '../pass/passStore';
 import { useT } from '@/lib/i18n';
 
 // Dynamic import for Leaflet map to prevent SSR errors
@@ -56,7 +58,7 @@ const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), 
   loading: () => (
     <div className="w-full h-full bg-[#1c1d1e] flex flex-col items-center justify-center text-slate-400 gap-2">
       <div className="w-6 h-6 border-2 border-[#00e58b]/30 border-t-[#00e58b] rounded-full animate-spin" />
-      <span className="text-[11px] font-medium text-slate-400">กำลังโหลดแผนที่ GoZipp...</span>
+      <span className="text-xs font-medium text-slate-400">กำลังโหลดแผนที่ GoZipp...</span>
     </div>
   ),
 });
@@ -217,19 +219,20 @@ export default function HomeView() {
   const [isGpsLocked, setIsGpsLocked] = useState(false);
   const [pickupNote, setPickupNote] = useState('');
   const [triggerRecenter, setTriggerRecenter] = useState(0);
-  const [showWinDetails, setShowWinDetails] = useState(false);
+  const [nearbyCount, setNearbyCount] = useState<number | null>(null);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showPickupPickerModal, setShowPickupPickerModal] = useState(false);
   const [showInsufficientPointsModal, setShowInsufficientPointsModal] = useState(false);
   const [showQuickTopupModal, setShowQuickTopupModal] = useState(false);
   const [quickTopupStep, setQuickTopupStep] = useState<'INPUT' | 'QR'>('INPUT');
-  const [selectedTopupAmount, setSelectedTopupAmount] = useState<number | null>(50);
-  const [customTopupAmount, setCustomTopupAmount] = useState<string>('');
-  const [quickPaymentData, setQuickPaymentData] = useState<{
-    paymentRef: string;
-    amount: number;
-    promptpayId?: string;
-  } | null>(null);
+  const {
+    packages: topupPackages,
+    selected: selectedTopupPackage,
+    select: selectTopupPackage,
+    failed: topupPackagesFailed,
+    reload: reloadTopupPackages,
+  } = useTopupPackages(showQuickTopupModal);
+  const [quickPaymentData, setQuickPaymentData] = useState<TopupPayment | null>(null);
   const [isTopupLoading, setIsTopupLoading] = useState(false);
 
   // Stage 4 Dual Mobility Selection
@@ -551,39 +554,9 @@ export default function HomeView() {
       .then((res) => {
         if (res?.user && useAuthStore.getState().user) {
           const currentPts = typeof res.user.pointsBalance === 'number' ? res.user.pointsBalance : 0;
-          const totalRides = typeof res.user.totalRides === 'number' ? res.user.totalRides : 0;
-
-          // Auto-grant welcome promotion points if new passenger with 0 rides and 0 points
-          let resolvedPoints = currentPts;
-          if (currentPts <= 0 && totalRides === 0) {
-            try {
-              const cached = localStorage.getItem('gozipp_promotions_config');
-              if (cached) {
-                const parsed = JSON.parse(cached);
-                const p = parsed.find((item: any) => item.type === 'NEW_PASSENGER' && item.isActive);
-                if (p && typeof p.points === 'number' && p.points > 0) {
-                  resolvedPoints = p.points;
-                } else {
-                  resolvedPoints = 60;
-                }
-              } else {
-                resolvedPoints = 60;
-              }
-            } catch {
-              resolvedPoints = 60;
-            }
-
-            if (typeof window !== 'undefined' && !localStorage.getItem('gozipp_welcome_celebrated')) {
-              localStorage.setItem('gozipp_welcome_celebrated', 'true');
-              setTimeout(() => {
-                setToastMessage(`🎉 ยินดีต้อนรับสู่ GOZIPP! คุณได้รับแต้มโปรโมชั่นต้อนรับ ${resolvedPoints} แต้ม (฿${resolvedPoints}) เรียบร้อยแล้ว`);
-              }, 500);
-            }
-          }
-
           useAuthStore.getState().setUser({
             ...useAuthStore.getState().user!,
-            pointsBalance: resolvedPoints,
+            pointsBalance: currentPts, // the server alone grants welcome points
             freeRidesRemaining: res.user.freeRidesRemaining !== undefined ? res.user.freeRidesRemaining : useAuthStore.getState().user!.freeRidesRemaining,
           });
         }
@@ -620,6 +593,25 @@ export default function HomeView() {
 
   const activeServicePricing = servicePricingMap[selectedService];
   const hasFreeRides = (user?.freeRidesRemaining ?? 0) > 0;
+  const pass = useActivePass(); // null = rides are paid with points
+  const loadPass = usePassStore((s) => s.load);
+  const [showPassModal, setShowPassModal] = useState(false);
+  const [pickedPassId, setPickedPassId] = useState<string | null>(null);
+  useEffect(() => {
+    void loadPass().then((p) => {
+      const picked = p?.enabled ? takeRememberedPass() : null;
+      if (!picked) return;
+      setPickedPassId(picked);
+      setShowPassModal(true);
+    });
+  }, [loadPass]);
+  const passCoverText = !pass
+    ? ''
+    : pass.active
+      ? `${t('ใช้ Pass')} (${t('เหลือ')} ${pass.daysLeft} ${t('วัน')})`
+      : pass.freeRidesLeft > 0
+        ? `${t('เที่ยวฟรีเดือนนี้เหลือ')} ${pass.freeRidesLeft}`
+        : t('ต้องซื้อ Pass ก่อนเรียกรถ');
 
   useEffect(() => {
     const nextPts = hasFreeRides ? 0 : Math.max(0, Number(activeServicePricing?.effectiveFeePoints ?? (selectedService === 'TAXI' ? 5 : 2)));
@@ -857,8 +849,16 @@ export default function HomeView() {
     const currentPoints = user?.pointsBalance ?? 0;
     const canAfford = currentPoints >= tripPoints;
 
+    // Days or points? The server decides; ask again if it has not answered yet.
+    const passNow = usePassStore.getState().pass ?? (await loadPass());
+    const usesPass = passNow?.enabled === true;
+    if (usesPass && !passNow.active && passNow.freeRidesLeft <= 0) {
+      setShowPassModal(true);
+      return;
+    }
+
     // Check if points are sufficient
-    if (!canAfford) {
+    if (!usesPass && !canAfford) {
       setShowInsufficientPointsModal(true);
       return;
     }
@@ -898,8 +898,10 @@ export default function HomeView() {
       if (effectivePts > 0 && !isDeferred) {
         useAuthStore.getState().updatePointsBalance(remaining);
       }
-      const feeNote =
-        effectivePts === 0
+      if (usesPass) void loadPass();
+      const feeNote = usesPass
+        ? passNow.active ? 'ใช้ GOZIPP Pass' : 'ใช้เที่ยวฟรีประจำเดือน'
+        : effectivePts === 0
           ? 'ฟรีค่าบริการ 0 แต้ม'
           : isDeferred
             ? `ค่าบริการ ${effectivePts} แต้ม (หักเมื่อจบทริป)`
@@ -964,37 +966,22 @@ export default function HomeView() {
     }
   };
 
-  const effectiveTopupAmount =
-    customTopupAmount && !isNaN(Number(customTopupAmount))
-      ? Math.max(0, Number(customTopupAmount))
-      : selectedTopupAmount || 0;
+  const effectiveTopupAmount = selectedTopupPackage?.amountBaht ?? 0;
+  const effectiveTopupPoints = selectedTopupPackage ? selectedTopupPackage.points + selectedTopupPackage.bonusPoints : 0;
 
   const handleCloseQuickTopup = () => {
     setShowQuickTopupModal(false);
     setQuickTopupStep('INPUT');
-    setCustomTopupAmount('');
     setQuickPaymentData(null);
   };
 
   // Step 1 -> 2: Request PromptPay Topup
   const handleGenerateQuickQr = async () => {
-    if (effectiveTopupAmount < 20) {
-      setToastMessage('⚠️ จำนวนเงินเติมขั้นต่ำ 20 บาท');
-      return;
-    }
+    if (!selectedTopupPackage) return;
 
     setIsTopupLoading(true);
     try {
-      const data = await apiFetch('/api/v1/credit/topup', {
-        method: 'POST',
-        body: JSON.stringify({ amount: effectiveTopupAmount, paymentMethod: 'PROMPTPAY' }),
-      });
-
-      setQuickPaymentData({
-        paymentRef: data.paymentRef || `TP-${Date.now()}`,
-        amount: effectiveTopupAmount,
-        promptpayId: data.promptpayId || '0812345678',
-      });
+      setQuickPaymentData(await createTopup(selectedTopupPackage.id));
       setQuickTopupStep('QR');
       setToastMessage(`📲 สร้าง QR Code พร้อมเพย์ ${effectiveTopupAmount} บาท สำเร็จ!`);
     } catch (err: any) {
@@ -1008,64 +995,60 @@ export default function HomeView() {
   const handleSaveQuickQrImage = async () => {
     if (!quickPaymentData) return;
     setIsSavingQrImage(true);
-    const qrUrl = `https://promptpay.io/${quickPaymentData.promptpayId || '0812345678'}/${quickPaymentData.amount}.png`;
-
-    try {
-      const res = await fetch(qrUrl);
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `gozipp-promptpay-${quickPaymentData.amount}thb.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
-      setToastMessage('📥 บันทึกภาพ QR Code ลงเครื่องแล้ว! เปิดแอปธนาคารเพื่อสแกนรูปภาพได้เลย');
-    } catch {
-      window.open(qrUrl, '_blank');
-      setToastMessage('📥 เปิดรูปภาพ QR Code แล้ว กดค้างที่ภาพเพื่อบันทึกลงอัลบั้ม');
-    } finally {
-      setIsSavingQrImage(false);
-    }
+    const saved = await saveTopupQr(quickPaymentData);
+    setToastMessage(saved
+      ? '📥 บันทึกภาพ QR Code ลงเครื่องแล้ว! เปิดแอปธนาคารเพื่อสแกนรูปภาพได้เลย'
+      : '📥 เปิดรูปภาพ QR Code แล้ว กดค้างที่ภาพเพื่อบันทึกลงอัลบั้ม');
+    setIsSavingQrImage(false);
   };
 
-  // Step 2: Confirm Payment & Rebalance Points
-  const handleConfirmQuickPaid = async () => {
+  // Step 2: Check payment status. Only the server's CONFIRMED status counts as paid; a pending,
+  // failed or unreachable check never changes the displayed balance.
+  const checkQuickPayment = useCallback(async (silent: boolean) => {
     if (!quickPaymentData) return;
-    setIsTopupLoading(true);
+    if (!silent) setIsTopupLoading(true);
     try {
-      let newBal = (user?.pointsBalance ?? 0) + quickPaymentData.amount;
-      try {
-        const confirmRes = await apiFetch('/api/v1/credit/topup/confirm', {
-          method: 'POST',
-          body: JSON.stringify({ paymentRef: quickPaymentData.paymentRef }),
-        });
-        if (confirmRes?.balance !== undefined) {
-          newBal = confirmRes.balance;
-        }
-      } catch {
-        // Fallback
-      }
-
-      const prevBal = user?.pointsBalance ?? 0;
-      useAuthStore.getState().updatePointsBalance(newBal);
-
-      if (prevBal < 0) {
+      const res = await apiFetch('/api/v1/credit/topup/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ paymentRef: quickPaymentData.paymentRef }),
+      });
+      if (res?.status === 'CONFIRMED') {
+        const bal = await apiFetch('/api/v1/credit/balance').catch(() => null);
+        const hasBalance = typeof bal?.balance === 'number';
+        if (hasBalance) useAuthStore.getState().updatePointsBalance(bal.balance);
         setToastMessage(
-          `✅ เติมเงิน +${quickPaymentData.amount} ฿ สำเร็จ! ระบบนำไปหักล้างยอดติดลบ ${prevBal} แต้มแล้ว แต้มคงเหลือสุทธิ: ${newBal} แต้ม`
+          `✅ ได้รับการชำระเงิน ${quickPaymentData.amount} บาทแล้ว${hasBalance ? ` (คงเหลือ ${bal.balance} แต้ม)` : ''}`
         );
-      } else {
-        setToastMessage(`✅ เติมเงินสำเร็จ +${quickPaymentData.amount} แต้ม (คงเหลือรวม: ${newBal} แต้ม)`);
+        setShowQuickTopupModal(false);
+        setQuickTopupStep('INPUT');
+        setQuickPaymentData(null);
+        setShowInsufficientPointsModal(false);
+      } else if (res?.status === 'FAILED') {
+        setToastMessage('❌ การชำระเงินไม่สำเร็จหรือ QR หมดอายุ กรุณาสร้างรายการใหม่');
+        setQuickTopupStep('INPUT');
+        setQuickPaymentData(null);
+      } else if (!silent) {
+        setToastMessage('⏳ ยังไม่ได้รับการยืนยันการโอน แต้มจะเพิ่มเมื่อยืนยันแล้ว');
       }
-      handleCloseQuickTopup();
-      setShowInsufficientPointsModal(false);
     } catch (err: any) {
-      setToastMessage('❌ ' + (err.message || t('การยืนยันเติมเงินขัดข้อง')));
+      if (!silent) setToastMessage('❌ ' + (err.message || t('ตรวจสอบสถานะไม่สำเร็จ')));
     } finally {
-      setIsTopupLoading(false);
+      if (!silent) setIsTopupLoading(false);
     }
-  };
+  }, [quickPaymentData, setToastMessage]); // `t` changes every render and would keep resetting the poll
+
+  const handleConfirmQuickPaid = () => checkQuickPayment(false);
+
+  // Poll every 5 s while the QR is shown (up to 15 minutes).
+  useEffect(() => {
+    if (quickTopupStep !== 'QR' || !quickPaymentData) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > 15 * 60 * 1000) return clearInterval(timer);
+      checkQuickPayment(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [quickTopupStep, quickPaymentData, checkQuickPayment]);
 
   return (
     <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none">
@@ -1076,11 +1059,12 @@ export default function HomeView() {
           triggerRecenter={triggerRecenter}
           selectedService={selectedService}
           isSearching={isSearching}
+          onNearbyCount={setNearbyCount}
         />
       </div>
 
       {/* 2. TOP FLOATING CARDS (Sleek & Compact) */}
-      <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-2.5 space-y-1.5 pointer-events-none w-full max-w-full min-w-0 box-border">
+      <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-2.5 space-y-2 shrink-0 pointer-events-none w-full max-w-full min-w-0 box-border">
         {/* Header Bar */}
         <div className="flex items-center justify-between pointer-events-auto w-full max-w-full min-w-0">
           {/* Logo (Official GoZipp Branding - High-Res Horizontal Transparent) */}
@@ -1094,10 +1078,24 @@ export default function HomeView() {
 
           {/* Right Actions: Points Balance Pill + Safety Badge + Notification */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* GOZIPP Pass: days left */}
+            {pass && (
+              <button
+                onClick={() => setShowPassModal(true)}
+                title={t('ซื้อ GOZIPP Pass')}
+                className={`backdrop-blur-md border px-3.5 rounded-full text-sm font-bold shadow-lg active:scale-95 ${
+                  pass.active && pass.daysLeft > 2
+                    ? 'bg-[#08221b]/90 border-[#00e58b]/50 text-[#00e58b]'
+                    : 'bg-amber-950/90 border-amber-400/60 text-amber-200'
+                }`}
+              >
+                {pass.active ? `Pass ${pass.daysLeft} ${t('วัน')}` : t('ซื้อ Pass')} +
+              </button>
+            )}
             {/* Passenger Points Balance Pill */}
-            <button
+            {!pass && <button
               onClick={() => setShowQuickTopupModal(true)}
-              className={`backdrop-blur-md border px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 shadow-lg active:scale-95 transition-all ${
+              className={`backdrop-blur-md border px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-lg active:scale-95 transition-all ${
                 (user?.pointsBalance ?? 0) < 0
                   ? 'bg-rose-950/80 border-rose-500/60 text-rose-300'
                   : 'bg-[#08221b]/90 border-[#00e58b]/50 text-[#00e58b]'
@@ -1115,282 +1113,147 @@ export default function HomeView() {
                   <span>{user?.pointsBalance ?? 0} แต้ม</span>
                 </>
               )}
-              <span className="w-3.5 h-3.5 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-[10px] ml-0.5 font-black">
+              <span className="w-3.5 h-3.5 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs ml-0.5 font-black">
                 +
               </span>
-            </button>
+            </button>}
 
             <button
               onClick={() => setShowSafetyModal(true)}
-              className="bg-[#06241b]/90 backdrop-blur-md border border-emerald-500/50 text-[#00e58b] px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 shadow-lg active:scale-95 transition-all shrink-0"
+              aria-label={t('ปลอดภัย')}
+              className="w-11 h-11 rounded-full bg-[#06241b]/95 border border-emerald-500/50 text-[#00e58b] flex items-center justify-center shadow-lg active:scale-95 shrink-0"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#00e58b]" />
-              <span className="hidden xs:inline">{t('ปลอดภัย')}</span>
-            </button>
-
-            <button
-              onClick={() => setToastMessage('🔔 ไม่มีแจ้งเตือนใหม่')}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0a1e2d]/85 backdrop-blur-md border border-slate-700/60 flex items-center justify-center text-slate-200 hover:text-white transition-colors relative shadow-lg active:scale-95 shrink-0"
-              title="การแจ้งเตือน"
-            >
-              <Bell className="w-3.5 h-3.5" />
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-1 right-1 ring-2 ring-[#0a1e2d]" />
+              <ShieldCheck className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Current Location Card */}
-        <div className="bg-[#091b27]/90 backdrop-blur-md rounded-2xl border border-slate-700/60 p-2 sm:p-2.5 shadow-2xl flex items-center justify-between gap-2.5 pointer-events-auto w-full max-w-full min-w-0 box-border">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#00d075] flex items-center justify-center text-white shrink-0 shadow-lg shadow-[#00d075]/30">
-              <MapPin className="w-4 h-4 fill-white/20" />
-            </div>
+        {/* Pickup: where the passenger is + a note for the driver */}
+        <div className="bg-[#091b27]/95 rounded-2xl border border-slate-700/60 p-3 shadow-2xl pointer-events-auto w-full min-w-0 box-border">
+          <div className="flex items-center gap-2.5">
+            <MapPin aria-hidden="true" className="w-6 h-6 text-[#00e58b] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] text-slate-400 font-medium leading-none">
-                ตำแหน่งปัจจุบันของคุณ
+              <div className="text-xs text-slate-300">
+                {t('จุดรับของคุณ')}
+                {!isGpsLocked && <> · {t('GPS กำลังตรวจจับสัญญาณ')}</>}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-white tracking-tight truncate mt-0.5 max-w-[210px] sm:max-w-[260px]">
-                {currentAddress}
-              </div>
-              <div className="text-[9px] text-[#00e58b] font-medium flex items-center gap-1 mt-0.5">
-                <CheckCircle2 className="w-3 h-3 text-[#00e58b] shrink-0" />
-                <span>{isGpsLocked ? 'GPS พร้อมใช้งาน (พิกัดสด)' : t('GPS กำลังตรวจจับสัญญาณ')}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Recenter Button */}
-          <button
-            onClick={handleRecenter}
-            className="w-8 h-8 rounded-full bg-[#102433] border border-slate-700/60 flex items-center justify-center text-[#00e58b] hover:bg-[#163449] active:scale-95 transition-all shrink-0 shadow-md"
-            title="ระบุตำแหน่งปัจจุบัน"
-          >
-            <LocateFixed className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Tell Pickup Point Card */}
-        <div className="bg-[#091b27]/90 backdrop-blur-md rounded-2xl border border-[#00e58b]/30 p-2 sm:p-2.5 shadow-2xl space-y-1.5 pointer-events-auto w-full max-w-full min-w-0 box-border">
-          <div className="flex items-center justify-between text-[11px] text-slate-300 font-medium">
-            <div className="flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-              <span>{t('บอกจุดรับ (สำหรับคนขับ)')}</span>
+              <div className="text-base font-bold text-white truncate">{currentAddress}</div>
             </div>
             <button
-              onClick={() => setShowPickupPickerModal(true)}
-              className="text-[10px] text-[#00e58b] hover:underline flex items-center gap-0.5"
+              onClick={handleRecenter}
+              aria-label={t('ระบุตำแหน่งปัจจุบัน')}
+              className="w-11 h-11 rounded-full bg-[#163449] flex items-center justify-center text-[#00e58b] active:scale-95 shrink-0"
             >
-              <span>{t('เลือกจุดในพื้นที่')}</span>
-              <ChevronRight className="w-3 h-3" />
+              <LocateFixed className="w-5 h-5" />
             </button>
           </div>
-
-          {/* White Input Pill */}
-          <div className="bg-white rounded-full pl-3 pr-1 py-1 flex items-center justify-between shadow-md w-full max-w-full min-w-0 box-border">
+          <div className="mt-2 bg-white rounded-xl pl-3.5 flex items-center w-full min-w-0 box-border">
             <input
               type="text"
               value={pickupNote}
               onChange={(e) => setPickupNote(e.target.value)}
-              placeholder="เช่น หน้าคอนโด, ร้านกาแฟ, ปากซอย..."
-              className="text-xs text-slate-800 placeholder-slate-400 font-medium outline-none bg-transparent flex-1 w-full min-w-0 pr-1.5"
+              aria-label={t('บอกจุดรับ (สำหรับคนขับ)')}
+              placeholder={t('บอกคนขับ เช่น หน้าร้านกาแฟ')}
+              className="text-base text-slate-900 placeholder-slate-500 outline-none bg-transparent flex-1 w-full min-w-0"
             />
             <button
               onClick={handleVoiceInput}
-              className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#182836] flex items-center justify-center text-white hover:bg-slate-700 active:scale-95 transition-colors shrink-0 shadow-sm"
-              title="พูดบอกจุดรับ"
+              aria-label={t('พูดบอกจุดรับ')}
+              className="w-11 h-11 flex items-center justify-center text-slate-700 active:scale-95 shrink-0"
             >
-              <Mic className="w-3.5 h-3.5" />
+              <Mic className="w-5 h-5" />
             </button>
           </div>
-
-          {/* Dynamic Quick Chips Row (Adapts to real location) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5 w-full max-w-full min-w-0">
-            {dynamicChips.map((chip, idx) => {
+          <div className="mt-2 -mr-3 pr-3 flex gap-2 overflow-x-auto no-scrollbar">
+            {dynamicChips.map((chip) => {
               const isSelected = pickupNote === chip;
               return (
                 <button
-                  key={idx}
+                  key={chip}
                   onClick={() => setPickupNote(isSelected ? '' : chip)}
-                  className={`text-[10px] font-normal px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0 transition-all active:scale-95 whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-[#00e58b]/20 border border-[#00e58b] text-[#00e58b] font-medium'
-                      : 'bg-[#102636] hover:bg-[#17374d] text-slate-300 border border-white/5'
+                  aria-pressed={isSelected}
+                  className={`text-sm px-4 rounded-full shrink-0 whitespace-nowrap active:scale-95 ${
+                    isSelected ? 'bg-[#00e58b] text-[#041a12] font-bold' : 'bg-[#163449] text-slate-100'
                   }`}
                 >
-                  <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                  <span>{chip}</span>
+                  {chip}
                 </button>
               );
             })}
-            <button
-              onClick={() => setShowPickupPickerModal(true)}
-              className="text-slate-400 hover:text-[#00e58b] pl-1 pr-1 shrink-0 flex items-center"
-              title="ดูตัวเลือกจุดรับเพิ่มเติม"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
+            <button onClick={() => setShowPickupPickerModal(true)} className="text-sm font-bold px-4 rounded-full shrink-0 whitespace-nowrap text-[#00e58b] bg-[#163449]">
+              {t('เลือกจุดในพื้นที่')}
             </button>
           </div>
         </div>
       </div>
 
-      {/* 3. BOTTOM FLOATING CONTROLS (Tightly anchored right above bottom navigation bar) */}
-      <div className="relative z-20 px-3 pb-2 sm:px-4 sm:pb-2.5 space-y-1.5 pointer-events-none w-full max-w-full min-w-0 box-border">
-        {/* Feature Selectors Row: Advance Scheduling & Regular Driver */}
-        <div className="grid grid-cols-2 gap-1.5 pointer-events-auto">
-          {/* 1. Schedule Ride Button */}
-          <button
-            onClick={() => setShowScheduleModal(true)}
-            className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all active:scale-95 ${
-              bookingMode === 'SCHEDULE' && scheduledAt
-                ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300 shadow-md shadow-emerald-900/30'
-                : 'bg-[#091b27]/90 border-slate-700/60 text-slate-300 hover:border-slate-600'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Clock className={`w-3.5 h-3.5 shrink-0 ${bookingMode === 'SCHEDULE' && scheduledAt ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
-              <div className="text-left truncate">
-                <div className="text-[10px] text-slate-400 font-medium leading-none">{t('เวลาเดินทาง')}</div>
-                <div className="text-xs truncate font-bold mt-0.5">
-                  {bookingMode === 'SCHEDULE' && scheduledAt ? scheduledDisplay : t('นัดเวลาล่วงหน้า')}
-                </div>
-              </div>
-            </div>
-            {bookingMode === 'SCHEDULE' && scheduledAt ? (
-              <span
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleClearSchedule();
-                }}
-                className="w-4 h-4 rounded-full bg-emerald-800/80 hover:bg-emerald-700 text-emerald-200 flex items-center justify-center text-[10px] shrink-0 ml-1"
-                title="ยกเลิกนัดหมาย"
-              >
-                ✕
-              </span>
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            )}
-          </button>
-
-          {/* 2. Preferred / Regular Driver Button */}
-          <button
-            onClick={() => setShowDriverPickerModal(true)}
-            className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all active:scale-95 ${
-              preferredDriver
-                ? 'bg-amber-950/80 border-amber-500/60 text-amber-300 shadow-md shadow-amber-900/30'
-                : 'bg-[#091b27]/90 border-slate-700/60 text-slate-300 hover:border-slate-600'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Star className={`w-3.5 h-3.5 shrink-0 ${preferredDriver ? 'text-amber-400 fill-amber-400' : 'text-slate-400'}`} />
-              <div className="text-left truncate">
-                <div className="text-[10px] text-slate-400 font-medium leading-none">{t('คนขับ')}</div>
-                <div className="text-xs truncate font-bold mt-0.5">
-                  {preferredDriver ? (preferredDriver.nickname || preferredDriver.name) : t('เลือกวินขาประจำ')}
-                </div>
-              </div>
-            </div>
-            {preferredDriver ? (
-              <span
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPreferredDriver(null);
-                  setToastMessage('🔄 เปลี่ยนเป็นวินทั่วไปตามคิว');
-                }}
-                className="w-4 h-4 rounded-full bg-amber-800/80 hover:bg-amber-700 text-amber-200 flex items-center justify-center text-[10px] shrink-0 ml-1"
-                title="ยกเลิกวินประจำ"
-              >
-                ✕
-              </span>
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            )}
-          </button>
-        </div>
-
-        {/* Nearby Win / Driver Card */}
-        <div
-          onClick={() => {
-            if (preferredDriver) {
-              setShowDriverPickerModal(true);
-            } else {
-              setShowWinDetails(!showWinDetails);
-            }
-          }}
-          className={`backdrop-blur-md rounded-2xl border p-2 sm:p-2.5 shadow-2xl flex items-center justify-between cursor-pointer active:scale-[0.99] transition-all pointer-events-auto w-full max-w-full min-w-0 box-border ${
-            preferredDriver
-              ? 'bg-[#091b27]/95 border-amber-500/40 hover:border-amber-400/60'
-              : 'bg-[#091b27]/90 border-slate-700/60 hover:border-[#00e58b]/40'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 shadow-inner ${
-              preferredDriver ? 'bg-amber-950/80 border border-amber-500/30 text-amber-300' : 'bg-[#102a3a] border border-[#00e58b]/20 text-white'
-            }`}>
-              {preferredDriver ? <Star className="w-4 h-4 text-amber-400 fill-amber-400" /> : <Bike className="w-4 h-4 text-white" />}
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold text-white tracking-tight leading-tight truncate flex items-center gap-1.5">
-                <span>{preferredDriver ? `วินประจำ: ${preferredDriver.name}` : t('วินใกล้คุณ')}</span>
-                {preferredDriver && (
-                  <span className="text-[10px] font-bold text-amber-400 bg-amber-950/80 border border-amber-500/40 px-1.5 py-0.2 rounded-full">
-                    ⭐ {preferredDriver.rating?.toFixed(1) || '5.0'}
-                  </span>
-                )}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                {preferredDriver
-                  ? `ทะเบียน/เบอร์เสื้อ: ${preferredDriver.plate} • มีประวัติคุ้นเคย`
-                  : t('มีคนขับพร้อมให้บริการหลายคัน (ระบบคิวเป็นธรรม)')}
-              </div>
-            </div>
+      {/* 3. BOOKING SHEET: options scroll if they ever outgrow the screen, the call button never does */}
+      <div className="relative z-20 min-h-0 flex flex-col w-full box-border bg-[#091b27] rounded-t-3xl border-t border-slate-700/60 px-3 pt-3 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.45)] pointer-events-auto">
+        <div className="min-h-0 overflow-y-auto no-scrollbar space-y-2 pb-2">
+        {nearbyCount !== null && (
+          <div role="status" className="flex items-center gap-2 px-1 text-sm text-slate-200">
+            <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full shrink-0 ${nearbyCount > 0 ? 'bg-[#00e58b]' : 'bg-amber-400'}`} />
+            {nearbyCount > 0
+              ? `${t('คนขับว่างใกล้คุณ')} ${nearbyCount} ${t('คัน')}`
+              : t('ตอนนี้ยังไม่มีคนขับว่างใกล้คุณ')}
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+        )}
+
+        <div role="group" aria-label={t('ประเภทรถ')} className="grid grid-cols-2 gap-1 bg-[#04111a] rounded-2xl p-1">
+          {([['MOTO', Bike, t('วินมอเตอร์ไซค์')], ['TAXI', Car, t('แท็กซี่')]] as const).map(([service, Icon, label]) => {
+            const isSelected = selectedService === service;
+            const fee = servicePricingMap[service].effectiveFeePoints;
+            return (
+              <button
+                key={service}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setSelectedService(service)}
+                className={`px-2 rounded-xl text-base font-bold flex items-center justify-center gap-2 ${
+                  !isSelected ? 'text-slate-200' : service === 'TAXI' ? 'bg-amber-400 text-slate-950' : 'bg-[#00e58b] text-[#041a12]'
+                }`}
+              >
+                <Icon aria-hidden="true" className="w-5 h-5 shrink-0" />
+                <span className="truncate">{label}</span>
+                {!pass && <span className="text-xs font-semibold shrink-0">{fee === 0 || hasFreeRides ? t('ฟรี') : `${fee} ${t('แต้ม')}`}</span>}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Dual Mobility Service Selector (Stage 4) */}
-        <div className="pointer-events-auto w-full mb-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 flex gap-1 shadow-md">
-          <button
-            type="button"
-            onClick={() => setSelectedService('MOTO')}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              selectedService === 'MOTO'
-                ? 'bg-[#00e58b] text-[#041a12] shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Bike className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>GOZIPP MOTO</span>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
-              selectedService === 'MOTO' ? 'bg-black/15 text-[#041a12]' : 'bg-white/10 text-emerald-300'
-            }`}>
-              {(servicePricingMap.MOTO.effectiveFeePoints === 0 || hasFreeRides)
-                ? 'ฟรี 0 แต้ม'
-                : `${servicePricingMap.MOTO.effectiveFeePoints} แต้ม`}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedService('TAXI')}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              selectedService === 'TAXI'
-                ? 'bg-amber-400 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Car className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>GOZIPP TAXI</span>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
-              selectedService === 'TAXI' ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/20 text-amber-300'
-            }`}>
-              {(servicePricingMap.TAXI.effectiveFeePoints === 0 || hasFreeRides)
-                ? 'ฟรี 0 แต้ม'
-                : `${servicePricingMap.TAXI.effectiveFeePoints} แต้ม`}
-            </span>
-          </button>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            {
+              key: 'time', Icon: Clock, label: t('เวลาเดินทาง'), chosen: bookingMode === 'SCHEDULE' && !!scheduledAt,
+              value: bookingMode === 'SCHEDULE' && scheduledAt ? scheduledDisplay : t('เรียกตอนนี้'),
+              open: () => setShowScheduleModal(true), clear: handleClearSchedule, clearLabel: t('ยกเลิกเวลานัด'),
+            },
+            {
+              key: 'driver', Icon: Star, label: preferredDriver ? preferredDriver.plate || t('คนขับ') : t('คนขับ'), chosen: !!preferredDriver,
+              value: preferredDriver ? preferredDriver.nickname || preferredDriver.name : t('คนไหนก็ได้'),
+              open: () => setShowDriverPickerModal(true),
+              clear: () => { setPreferredDriver(null); setToastMessage(t('เปลี่ยนเป็นวินทั่วไปตามคิว')); }, clearLabel: t('ยกเลิกวินประจำ'),
+            },
+          ].map(({ key, Icon, label, chosen, value, open, clear, clearLabel }) => (
+            <div key={key} className={`flex items-center rounded-2xl border min-w-0 ${chosen ? 'border-[#00e58b] bg-[#0b2f27]' : 'border-slate-700 bg-[#0e2433]'}`}>
+              <button type="button" onClick={open} className="flex-1 min-w-0 min-h-[52px] flex items-center gap-2 pl-3 pr-1 text-left">
+                <Icon aria-hidden="true" className={`w-5 h-5 shrink-0 ${chosen ? 'text-[#00e58b]' : 'text-slate-300'}`} />
+                <span className="min-w-0">
+                  <span className="block text-xs text-slate-300 truncate">{label}</span>
+                  <span className="block text-sm font-bold text-white truncate">{value}</span>
+                </span>
+              </button>
+              {chosen ? (
+                <button type="button" onClick={clear} aria-label={clearLabel} className="flex items-center justify-center text-slate-200 shrink-0"><X className="w-5 h-5" /></button>
+              ) : (
+                <ChevronRight aria-hidden="true" className="w-4 h-4 mr-2 text-slate-400 shrink-0" />
+              )}
+            </div>
+          ))}
         </div>
 
         {selectedService === 'TAXI' && (
-          <div className="pointer-events-auto w-full mb-2 bg-amber-950/40 border border-amber-500/30 rounded-xl p-2 text-[11px] text-amber-200 flex items-center gap-2">
+          <div className="pointer-events-auto w-full mb-2 bg-amber-950/40 border border-amber-500/30 rounded-xl p-2 text-xs text-amber-200 flex items-center gap-2">
             <Info className="w-4 h-4 text-amber-400 shrink-0" />
             <span>{t('โหมดทดสอบ Staging (ยังไม่เปิดให้บริการสาธารณะ • ไม่มีการเก็บค่าโดยสารจริง)')}</span>
           </div>
@@ -1400,12 +1263,9 @@ export default function HomeView() {
         {selectedService === 'TAXI' && (
           <div className="pointer-events-auto w-full mb-2 bg-[#091b27]/95 border border-amber-500/30 rounded-2xl p-3 shadow-xl backdrop-blur-md">
             {/* Mode Header Tabs: ระบุจุดหมาย VS แจ้งเมื่อขึ้นรถ */}
-            <div className="flex items-center justify-between mb-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                <Navigation className="w-3.5 h-3.5 text-amber-400" />
-                <span>{t('จุดหมายปลายทาง (ยืดหยุ่น 2 แบบ)')}</span>
-              </div>
-              <div className="flex bg-slate-900/90 rounded-xl p-0.5 border border-slate-800 text-[10px]">
+            <div className="mb-2.5">
+              <div className="text-sm font-bold text-amber-300 mb-1.5">{t('จุดหมายปลายทาง')}</div>
+              <div className="grid grid-cols-2 bg-slate-900/90 rounded-xl p-0.5 border border-slate-800 text-sm">
                 <button
                   type="button"
                   onClick={() => setTaxiDestMode('SPECIFY')}
@@ -1447,7 +1307,7 @@ export default function HomeView() {
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white truncate">{selectedTaxiDest.name}</div>
                         {taxiFareEstimate && (
-                          <div className="text-[10px] text-amber-300 font-bold flex items-center gap-1.5 mt-0.5">
+                          <div className="text-xs text-amber-300 font-bold flex items-center gap-1.5 mt-0.5">
                             <span>{taxiFareEstimate.roadKm} กม.</span>
                             <span>•</span>
                             <span>~{taxiFareEstimate.durationMins} นาที</span>
@@ -1516,9 +1376,9 @@ export default function HomeView() {
                           >
                             <div className="truncate min-w-0 pr-2">
                               <div className="font-bold text-white truncate">{item.name}</div>
-                              {item.address && <div className="text-[10px] text-slate-400 truncate">{item.address}</div>}
+                              {item.address && <div className="text-xs text-slate-400 truncate">{item.address}</div>}
                             </div>
-                            <span className="text-[10px] text-amber-400 shrink-0 font-mono">{t('เลือก ➔')}</span>
+                            <span className="text-xs text-amber-400 shrink-0 font-mono">{t('เลือก ➔')}</span>
                           </button>
                         ))}
                       </div>
@@ -1526,7 +1386,7 @@ export default function HomeView() {
 
                     {/* Quick Landmark Chips */}
                     <div className="mt-2">
-                      <div className="text-[10px] text-slate-400 mb-1 flex items-center gap-1">
+                      <div className="text-xs text-slate-400 mb-1 flex items-center gap-1">
                         <Sparkles className="w-3 h-3 text-amber-400" />
                         <span>{t('แตะเพื่อเลือกจุดหมายยอดนิยม:')}</span>
                       </div>
@@ -1536,7 +1396,7 @@ export default function HomeView() {
                             key={idx}
                             type="button"
                             onClick={() => selectTaxiDestination(item)}
-                            className="shrink-0 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-400/50 rounded-lg px-2 py-1 text-[10px] text-slate-300 font-medium flex items-center gap-1 transition-all"
+                            className="shrink-0 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-400/50 rounded-lg px-2 py-1 text-xs text-slate-300 font-medium flex items-center gap-1 transition-all"
                           >
                             <span>{item.category?.split(' ')[0]}</span>
                             <span>{item.name}</span>
@@ -1549,11 +1409,11 @@ export default function HomeView() {
               </div>
             ) : (
               /* Skip Mode Notice */
-              <div className="bg-amber-950/30 border border-amber-500/20 rounded-xl p-2.5 text-[11px] text-amber-200/90 flex items-center gap-2">
+              <div className="bg-amber-950/30 border border-amber-500/20 rounded-xl p-2.5 text-xs text-amber-200/90 flex items-center gap-2">
                 <div className="text-xl shrink-0">⚡</div>
                 <div>
                   <div className="font-bold text-white text-xs">{t('โหมดด่วน: แจ้งปลายทางเมื่อขึ้นรถ')}</div>
-                  <div className="text-[10px] text-amber-300/80 mt-0.5">
+                  <div className="text-xs text-amber-300/80 mt-0.5">
                     {t('บอกจุดหมายกับคนขับโดยตรงเมื่อขึ้นรถ และคิดค่าโดยสารตามมิเตอร์มาตรฐานกรมการขนส่งฯ')}
                   </div>
                 </div>
@@ -1566,7 +1426,7 @@ export default function HomeView() {
         {zoneAvailability && zoneAvailability.mode === 'RESTRICTED_ZONES' && (
           <div className="pointer-events-auto w-full max-w-full">
             {zoneAvailability.available && zoneAvailability.matchedZone ? (
-              <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
+              <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="truncate">
                   เปิดให้บริการนำร่อง: {zoneAvailability.matchedZone.name}
@@ -1577,7 +1437,7 @@ export default function HomeView() {
                 <div className="font-black text-amber-300 flex items-center gap-1.5">
                   <span>{t('📍 พื้นที่ของคุณอยู่นอกเขตทดลองให้บริการ')}</span>
                 </div>
-                <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                <p className="text-xs text-amber-100/90 leading-relaxed">
                   {zoneAvailability.message}
                 </p>
                 {zoneAvailability.activeZones && zoneAvailability.activeZones.length > 0 && (
@@ -1585,7 +1445,7 @@ export default function HomeView() {
                     {zoneAvailability.activeZones.map((z) => (
                       <span
                         key={z.id}
-                        className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-bold text-emerald-300"
+                        className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-xs font-bold text-emerald-300"
                       >
                         🟢 {z.name}
                       </span>
@@ -1599,15 +1459,17 @@ export default function HomeView() {
 
         {/* Coupon (validated again on the server when the ride is requested) */}
         <div className="pointer-events-auto w-full max-w-full">
-          <PromoCodeInput />
+          {!pass && <PromoCodeInput />}
+        </div>
+
         </div>
 
         {/* Main CTA Button: เรียกวิน / ยืนยันนัดหมาย */}
-        <div className="pointer-events-auto w-full max-w-full">
+        <div className="shrink-0 w-full">
           <button
             onClick={handleCallWin}
             disabled={isLoading || isSearching || (zoneAvailability !== null && !zoneAvailability.available)}
-            className={`w-full py-3 sm:py-3.5 px-4 rounded-full font-black text-sm sm:text-base flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition-all disabled:opacity-50 ${
+            className={`w-full min-h-14 px-4 rounded-2xl font-black text-lg flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition-all disabled:opacity-50 ${
               selectedService === 'TAXI'
                 ? 'text-slate-950 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 shadow-[0_10px_25px_rgba(245,158,11,0.35)]'
                 : bookingMode === 'SCHEDULE' && scheduledAt
@@ -1626,13 +1488,13 @@ export default function HomeView() {
             ) : (
               <Bike className="w-4 h-4 sm:w-5 sm:h-5 text-[#041a12] stroke-[2.5]" />
             )}
-            <span className="tracking-tight font-black">
+            <span className="tracking-tight font-black line-clamp-2 min-w-0">
               {isLoading
                 ? 'กำลังส่งคำขอ...'
                 : selectedService === 'TAXI'
                 ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest
-                    ? `เรียกรถแท็กซี่ไป ${selectedTaxiDest.name} (Staging)`
-                    : t('เรียกรถแท็กซี่ (คิดตามมิเตอร์) (Staging)'))
+                    ? `${t('เรียกแท็กซี่ (ทดสอบ)')} · ${selectedTaxiDest.name}`
+                    : t('เรียกแท็กซี่ (ทดสอบ)'))
                 : bookingMode === 'SCHEDULE' && scheduledAt
                 ? (preferredDriver ? `นัดหมายวินประจำ (${scheduledDisplay})` : `ยืนยันนัดหมายเวลา (${scheduledDisplay})`)
                 : preferredDriver
@@ -1643,9 +1505,8 @@ export default function HomeView() {
           </button>
 
           {/* Subtext info */}
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 mt-1 text-[10px] text-slate-400 font-normal">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 mt-1.5 text-xs text-slate-300 font-normal">
             <span className="inline-flex items-center gap-1">
-              <Info className="w-3 h-3 text-slate-400 shrink-0" />
               {selectedService === 'TAXI'
                 ? (taxiDestMode === 'SPECIFY' && selectedTaxiDest && taxiFareEstimate
                     ? `ระยะทาง ~${taxiFareEstimate.roadKm} กม. · ประมาณการมิเตอร์ ฿${taxiFareEstimate.minFare} - ฿${taxiFareEstimate.maxFare}`
@@ -1656,7 +1517,7 @@ export default function HomeView() {
             </span>
             <span className="text-[#00e58b] font-semibold">
               •{' '}
-              {tripPoints === 0
+              {pass ? passCoverText : tripPoints === 0
                 ? (activeServicePricing?.promoFreeApplied
                     ? 'โปรโมชั่นฟรีค่าบริการระบบ 0 แต้ม'
                     : activeServicePricing?.appliedSchedulePhase
@@ -1695,13 +1556,13 @@ export default function HomeView() {
               ? 'กำลังส่งสัญญาณค้นหาแท็กซี่ที่ว่างในรัศมีรอบตัวคุณ'
               : <>{t('กำลังแจ้งเตือนคนขับในพื้นที่')} <strong className="text-[#00e58b]">{currentAddress}</strong></>}
           </p>
-          <div className="mt-3 bg-white/5 border border-white/10 rounded-2xl px-4 py-2 text-[11px] text-slate-300 max-w-xs">
+          <div className="mt-3 bg-white/5 border border-white/10 rounded-2xl px-4 py-2 text-xs text-slate-300 max-w-xs">
             {selectedService === 'TAXI' ? (
               taxiDestMode === 'SPECIFY' && selectedTaxiDest ? (
                 <div className="space-y-0.5">
                   <div className="text-amber-300 font-bold">🎯 ปลายทาง: {selectedTaxiDest.name}</div>
                   {taxiFareEstimate && (
-                    <div className="text-[10px] text-emerald-400 font-medium">
+                    <div className="text-xs text-emerald-400 font-medium">
                       ระยะทาง ~{taxiFareEstimate.roadKm} กม. · มิเตอร์ประมาณ ฿{taxiFareEstimate.minFare} - ฿{taxiFareEstimate.maxFare}
                     </div>
                   )}
@@ -1731,11 +1592,11 @@ export default function HomeView() {
                 🛵
               </div>
               <div>
-                <div className="text-[10px] text-[#00e58b] font-bold uppercase tracking-wider">
+                <div className="text-xs text-[#00e58b] font-bold uppercase tracking-wider">
                   {t('คนขับกำลังมารับคุณ')}
                 </div>
                 <div className="text-base font-black text-white">{activeDriver.name}</div>
-                <div className="text-[11px] text-slate-400 font-medium">{activeDriver.plate}</div>
+                <div className="text-xs text-slate-400 font-medium">{activeDriver.plate}</div>
               </div>
             </div>
             <div className="text-right">
@@ -1776,12 +1637,12 @@ export default function HomeView() {
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-white">{t('เลือกจุดรับในพื้นที่ของคุณ')}</h4>
-                  <p className="text-[10px] text-slate-400 truncate max-w-[200px]">{currentAddress}</p>
+                  <p className="text-xs text-slate-400 truncate max-w-[200px]">{currentAddress}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowPickupPickerModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1790,7 +1651,7 @@ export default function HomeView() {
             <div className="space-y-3 text-xs">
               {/* Category: Roads & Soi */}
               <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Navigation className="w-3 h-3 text-[#00e58b]" />
                   {t('จุดริมถนน / ปากซอย')}
                 </span>
@@ -1817,7 +1678,7 @@ export default function HomeView() {
 
               {/* Category: Residential */}
               <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Building className="w-3 h-3 text-[#00e58b]" />
                   {t('ที่พักอาศัย / อาคาร')}
                 </span>
@@ -1842,7 +1703,7 @@ export default function HomeView() {
 
               {/* Category: Landmarks / Convenience */}
               <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
                   <Store className="w-3 h-3 text-[#00e58b]" />
                   {t('ร้านสะดวกซื้อ / จุดนัดพบ')}
                 </span>
@@ -1885,7 +1746,7 @@ export default function HomeView() {
           <div className="bg-[#091b27] border border-[#00e58b]/30 rounded-3xl p-5 max-w-sm w-full space-y-3.5 shadow-2xl relative">
             <button
               onClick={() => setShowSafetyModal(false)}
-              className="absolute top-4 right-4 w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+              aria-label={t('ปิด')} className="absolute top-4 right-4 w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1896,11 +1757,11 @@ export default function HomeView() {
               </div>
               <div>
                 <h4 className="text-base font-black text-white">{t('มาตรฐานความปลอดภัย')}</h4>
-                <p className="text-[11px] text-slate-400">GoZipp Safety Guarantee</p>
+                <p className="text-xs text-slate-400">GoZipp Safety Guarantee</p>
               </div>
             </div>
 
-            <div className="space-y-2 text-[11px] text-slate-300">
+            <div className="space-y-2 text-xs text-slate-300">
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#00e58b] shrink-0 mt-0.5" />
                 <span>{t('คนขับทุกคนมีใบขับขี่สาธารณะและตรวจสอบประวัติ')}</span>
@@ -1936,12 +1797,12 @@ export default function HomeView() {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('แต้มไม่เพียงพอต่อการใช้งาน')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('เปรียบเทียบค่าบริการและแต้มคงเหลือ')}</p>
+                  <p className="text-xs text-slate-400">{t('เปรียบเทียบค่าบริการและแต้มคงเหลือ')}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowInsufficientPointsModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1971,11 +1832,11 @@ export default function HomeView() {
 
             {/* Overdraft debt notice if already negative */}
             {(user?.pointsBalance ?? 0) < 0 && (
-              <div className="bg-rose-950/40 border border-rose-500/30 rounded-xl p-2.5 text-[11px] text-rose-300 flex items-start gap-2">
+              <div className="bg-rose-950/40 border border-rose-500/30 rounded-xl p-2.5 text-xs text-rose-300 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">มียอดค้างชำระฉุกเฉินเดิม: {user?.pointsBalance} แต้ม</p>
-                  <p className="text-[10px] text-rose-400/80 mt-0.5">
+                  <p className="text-xs text-rose-400/80 mt-0.5">
                     {t('เมื่อเติมเงิน ระบบจะนำไป Balance หักลบยอดหนี้เดิมโดยอัตโนมัติ')}
                   </p>
                 </div>
@@ -2002,7 +1863,7 @@ export default function HomeView() {
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{t('จำเป็นเร่งด่วน? ใช้สิทธิ์เดินทางฉุกเฉินได้')}</span>
                   </div>
-                  <p className="text-[10px] text-slate-300 leading-relaxed">
+                  <p className="text-xs text-slate-300 leading-relaxed">
                     ระบบจะอนุญาตให้คุณเดินทางได้ทันที โดยจะบันทึกเป็น{' '}
                     <span className="text-amber-300 font-bold">
                       แต้มติดลบ ({(user?.pointsBalance ?? 0) - tripPoints} แต้ม / {Math.abs((user?.pointsBalance ?? 0) - tripPoints)} บาท)
@@ -2018,7 +1879,7 @@ export default function HomeView() {
                   </button>
                 </div>
               ) : (
-                <div className="bg-rose-950/50 border border-rose-500/40 rounded-xl p-3 text-[11px] text-rose-300 text-center">
+                <div className="bg-rose-950/50 border border-rose-500/40 rounded-xl p-3 text-xs text-rose-300 text-center">
                   ⚠️ คุณมียอดติดลบสะสมเกินวงเงินฉุกเฉิน (-{emergencyLimit} แต้ม / {emergencyLimit} บาท) กรุณาเติมแต้มก่อนใช้งานต่อ
                 </div>
               )}
@@ -2034,6 +1895,8 @@ export default function HomeView() {
         </div>
       )}
 
+      {showPassModal && <PassModal initialPackageId={pickedPassId} onClose={() => { setShowPassModal(false); setPickedPassId(null); }} />}
+
       {/* 9. MODAL: QUICK TOP-UP (PROMPTPAY & AUTO BALANCE) */}
       {showQuickTopupModal && (
         <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
@@ -2047,12 +1910,12 @@ export default function HomeView() {
                     </div>
                     <div>
                       <h4 className="text-sm font-black text-white">{t('เติมแต้มกระเป๋าเงิน GoZipp')}</h4>
-                      <p className="text-[10px] text-slate-400">{t('ชำระผ่าน PromptPay QR อัตโนมัติ')}</p>
+                      <p className="text-xs text-slate-400">{t('ชำระผ่าน PromptPay QR อัตโนมัติ')}</p>
                     </div>
                   </div>
                   <button
                     onClick={handleCloseQuickTopup}
-                    className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                    aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2061,7 +1924,7 @@ export default function HomeView() {
                 {/* Current Balance & Deficit Notice */}
                 <div className="bg-slate-900/90 rounded-2xl p-3.5 border border-slate-800 text-xs flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">{t('แต้มคงเหลือปัจจุบัน')}</span>
+                    <span className="text-slate-400 block text-xs">{t('แต้มคงเหลือปัจจุบัน')}</span>
                     <span
                       className={`text-base font-black ${
                         (user?.pointsBalance ?? 0) < 0 ? 'text-rose-400' : 'text-[#00e58b]'
@@ -2072,13 +1935,13 @@ export default function HomeView() {
                   </div>
                   {(user?.pointsBalance ?? 0) < 0 ? (
                     <div className="text-right">
-                      <span className="text-rose-400 bg-rose-950/70 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                      <span className="text-rose-400 bg-rose-950/70 border border-rose-500/40 px-2 py-0.5 rounded-full text-xs font-bold">
                         {t('มียอดค้างชำระฉุกเฉิน')}
                       </span>
                     </div>
                   ) : (user?.pointsBalance ?? 0) > 0 ? (
                     <div className="text-right">
-                      <span className="text-[#00e58b] bg-[#00e58b]/10 border border-[#00e58b]/30 px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1">
+                      <span className="text-[#00e58b] bg-[#00e58b]/10 border border-[#00e58b]/30 px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1">
                         🎁 มีแต้มพร้อมใช้ {Math.floor((user?.pointsBalance ?? 0) / (tripPoints || 2))} เที่ยว
                       </span>
                     </div>
@@ -2087,70 +1950,40 @@ export default function HomeView() {
 
                 {/* Amount Selection Grid */}
                 <div>
-                  <span className="text-[11px] font-bold text-slate-300 block mb-2">
-                    {t('เลือกจำนวนเงินที่ต้องการเติม')}
+                  <span className="text-xs font-bold text-slate-300 block mb-2">
+                    {t('เลือกแพ็กเกจ')}
                   </span>
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                    {[20, 50, 100, 300, 500].map((amt) => {
-                      const isSelected = !customTopupAmount && selectedTopupAmount === amt;
-                      return (
-                        <button
-                          key={amt}
-                          onClick={() => {
-                            setSelectedTopupAmount(amt);
-                            setCustomTopupAmount('');
-                          }}
-                          className={`p-2.5 rounded-2xl border text-center transition-all ${
-                            isSelected
-                              ? 'border-[#00e58b] bg-[#00e58b]/15 text-white shadow-lg shadow-[#00e58b]/20 scale-[1.02]'
-                              : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
-                          }`}
-                        >
-                          <div className="text-sm font-black">{amt} ฿</div>
-                          <div className="text-[9px] text-slate-400 mt-0.5">+{amt} แต้ม</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Custom Amount Input Box */}
-                <div>
-                  <label className="text-[11px] font-bold text-slate-300 mb-1.5 block">
-                    {t('หรือระบุจำนวนเงินเอง (บาท)')}
-                  </label>
-                  <div className="relative flex items-center">
-                    <input
-                      type="number"
-                      min="20"
-                      value={customTopupAmount}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCustomTopupAmount(val);
-                        const num = Number(val);
-                        if (num > 0) setSelectedTopupAmount(num);
-                      }}
-                      placeholder="ระบุจำนวนเงินเอง เช่น 35, 70, 150..."
-                      className="w-full bg-slate-900/90 border border-slate-700 focus:border-[#00e58b] rounded-2xl py-3 pl-3.5 pr-10 font-black text-base text-white outline-none transition-all placeholder:text-slate-500 placeholder:text-xs placeholder:font-normal"
-                    />
-                    <span className="absolute right-3.5 font-black text-slate-400 text-sm">฿</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1">
-                    <span>{t('ขั้นต่ำ 20 บาท • 1 บาท = 1 แต้ม')}</span>
-                    {effectiveTopupAmount >= 20 && (
-                      <span className="text-[#00e58b] font-bold">≈ +{effectiveTopupAmount} แต้ม</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {topupPackages.map((pkg) => (
+                      <button
+                        key={pkg.id}
+                        onClick={() => selectTopupPackage(pkg.id)}
+                        className={`p-2.5 rounded-2xl border text-center transition-all ${
+                          selectedTopupPackage?.id === pkg.id
+                            ? 'border-[#00e58b] bg-[#00e58b]/15 text-white shadow-lg shadow-[#00e58b]/20 scale-[1.02]'
+                            : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="text-sm font-black">{pkg.amountBaht} ฿</div>
+                        <div className="text-xs text-slate-400 mt-0.5">+{pkg.points + pkg.bonusPoints} แต้ม</div>
+                      </button>
+                    ))}
+                    {topupPackagesFailed && (
+                      <button onClick={reloadTopupPackages} className="col-span-3 py-3 text-xs font-bold text-rose-400">
+                        {t('โหลดแพ็กเกจไม่สำเร็จ แตะเพื่อลองใหม่')}
+                      </button>
                     )}
                   </div>
                 </div>
 
                 {/* Balance Projection Explainer */}
-                {(user?.pointsBalance ?? 0) < 0 && effectiveTopupAmount >= 20 && (
-                  <div className="bg-[#00e58b]/10 border border-[#00e58b]/30 rounded-xl p-2.5 text-[11px] text-emerald-300">
+                {(user?.pointsBalance ?? 0) < 0 && selectedTopupPackage && (
+                  <div className="bg-[#00e58b]/10 border border-[#00e58b]/30 rounded-xl p-2.5 text-xs text-emerald-300">
                     <span className="font-bold">{t('ระบบจะ Balance หักล้างยอดหนี้อัตโนมัติ:')}</span>
-                    <div className="mt-1 text-[10px] text-slate-300">
-                      ยอดติดลบ {user?.pointsBalance} + เติม {effectiveTopupAmount} = แต้มคงเหลือสุทธิ{' '}
+                    <div className="mt-1 text-xs text-slate-300">
+                      ยอดติดลบ {user?.pointsBalance} + เติม {effectiveTopupPoints} = แต้มคงเหลือสุทธิ{' '}
                       <span className="text-[#00e58b] font-bold">
-                        {(user?.pointsBalance ?? 0) + effectiveTopupAmount} แต้ม
+                        {(user?.pointsBalance ?? 0) + effectiveTopupPoints} แต้ม
                       </span>
                     </div>
                   </div>
@@ -2160,7 +1993,7 @@ export default function HomeView() {
                 <div className="space-y-2 pt-1">
                   <button
                     onClick={handleGenerateQuickQr}
-                    disabled={!effectiveTopupAmount || effectiveTopupAmount < 20 || isTopupLoading}
+                    disabled={!selectedTopupPackage || isTopupLoading}
                     className="w-full py-3.5 px-4 rounded-xl font-black text-xs text-[#041a12] bg-gradient-to-r from-[#00f293] to-[#00b865] hover:brightness-105 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-[#00e58b]/20"
                   >
                     {isTopupLoading ? (
@@ -2194,7 +2027,7 @@ export default function HomeView() {
                   </button>
                   <button
                     onClick={handleCloseQuickTopup}
-                    className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                    aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2203,41 +2036,41 @@ export default function HomeView() {
                 {/* Thai QR / PromptPay Card Header */}
                 <div className="w-full bg-[#003B70] text-white rounded-t-2xl py-2 px-3.5 flex items-center justify-between shadow-sm">
                   <div className="flex items-center gap-2">
-                    <div className="bg-white text-[#003B70] font-black text-[10px] px-1.5 py-0.5 rounded leading-none">
+                    <div className="bg-white text-[#003B70] font-black text-xs px-1.5 py-0.5 rounded leading-none">
                       THAI QR
                     </div>
                     <span className="text-xs font-black tracking-wide">{t('พร้อมเพย์ (PromptPay)')}</span>
                   </div>
-                  <span className="text-[10px] text-blue-200 font-medium">{t('สแกนได้ทุกธนาคาร')}</span>
+                  <span className="text-xs text-blue-200 font-medium">{t('สแกนได้ทุกธนาคาร')}</span>
                 </div>
 
                 {/* QR Code Container */}
                 <div className="bg-white border-2 border-[#003B70] border-t-0 rounded-b-2xl p-4 w-full flex flex-col items-center shadow-md -mt-3">
                   <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-inner inline-block">
                     <img
-                      src={`https://promptpay.io/${quickPaymentData?.promptpayId || '0812345678'}/${quickPaymentData?.amount || effectiveTopupAmount}.png`}
+                      src={quickPaymentData?.qrImageUrl}
                       alt="PromptPay QR Code"
                       className="w-44 h-44 sm:w-48 sm:h-48 object-contain"
                     />
                   </div>
 
                   <div className="mt-2.5 text-center">
-                    <div className="text-[11px] text-slate-500 font-medium">{t('จำนวนเงินที่ต้องชำระ')}</div>
+                    <div className="text-xs text-slate-500 font-medium">{t('จำนวนเงินที่ต้องชำระ')}</div>
                     <div className="text-2xl font-black text-slate-900 tracking-tight">
                       {quickPaymentData?.amount.toFixed(2)} <span className="text-sm font-bold text-slate-600">{t('บาท')}</span>
                     </div>
-                    <div className="text-[10px] text-emerald-600 font-bold mt-0.5">
-                      ได้รับ +{quickPaymentData?.amount} แต้มทันทีหลังโอน
+                    <div className="text-xs text-emerald-600 font-bold mt-0.5">
+                      ได้รับ +{quickPaymentData?.points} แต้มเมื่อยืนยันการโอนแล้ว
                     </div>
                   </div>
                 </div>
 
                 {/* Mobile Banking Instructions */}
-                <div className="bg-blue-950/40 border border-blue-500/30 rounded-xl p-2.5 text-[11px] text-blue-200 text-left w-full flex items-start gap-2">
+                <div className="bg-blue-950/40 border border-blue-500/30 rounded-xl p-2.5 text-xs text-blue-200 text-left w-full flex items-start gap-2">
                   <Smartphone className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                   <div>
                     <strong className="text-white">{t('วิธีสแกนด้วยโมบายแบงค์กิ้ง:')}</strong>
-                    <div className="text-[10px] text-blue-300 mt-0.5 leading-relaxed">
+                    <div className="text-xs text-blue-300 mt-0.5 leading-relaxed">
                       {t('กดปุ่ม')} <strong>{t('"บันทึกภาพ QR Code"')}</strong> {t('แล้วเปิดแอปธนาคาร (K PLUS, SCB EASY, Krungthai NEXT ฯลฯ) กด')} <strong>{t('"สแกน"')}</strong> {t('แล้วเลือกภาพจากอัลบั้ม')}
                     </div>
                   </div>
@@ -2286,12 +2119,12 @@ export default function HomeView() {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('นัดหมายเวลาวินล่วงหน้า')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('จองเวลารถล่วงหน้าเพื่อเตรียมพร้อมตรงเวลา')}</p>
+                  <p className="text-xs text-slate-400">{t('จองเวลารถล่วงหน้าเพื่อเตรียมพร้อมตรงเวลา')}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowScheduleModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2299,7 +2132,7 @@ export default function HomeView() {
 
             {/* Quick Time Presets */}
             <div>
-              <span className="text-[11px] font-bold text-slate-300 block mb-2 flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-300 block mb-2 flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3 text-[#00e58b]" />
                 {t('เลือกเวลานัดหมายด่วน')}
               </span>
@@ -2319,7 +2152,7 @@ export default function HomeView() {
                     >
                       <div>
                         <div className="font-bold text-xs group-hover:text-emerald-300">{preset.label}</div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-xs text-slate-400">
                           {target.getHours().toString().padStart(2, '0')}:{target.getMinutes().toString().padStart(2, '0')} น.
                         </div>
                       </div>
@@ -2346,7 +2179,7 @@ export default function HomeView() {
                     >
                       <div>
                         <div className="font-bold text-xs group-hover:text-emerald-300">{preset.label}</div>
-                        <div className="text-[10px] text-slate-400">{t('รอบเช้าไปทำงาน')}</div>
+                        <div className="text-xs text-slate-400">{t('รอบเช้าไปทำงาน')}</div>
                       </div>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
                     </button>
@@ -2357,13 +2190,14 @@ export default function HomeView() {
 
             {/* Custom Date & Time Picker */}
             <div className="bg-slate-900/90 rounded-2xl p-3 border border-slate-800 space-y-2">
-              <span className="text-[11px] font-bold text-slate-300 block flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#00e58b]" />
                 {t('หรือระบุวันและเวลาเอง')}
               </span>
               <div className="flex items-center gap-2">
                 <input
                   type="datetime-local"
+                  aria-label={t('หรือระบุวันและเวลาเอง')}
                   value={customScheduleInput}
                   onChange={(e) => setCustomScheduleInput(e.target.value)}
                   className="bg-slate-950 border border-slate-700 text-slate-100 rounded-xl px-3 py-2 text-xs w-full outline-none focus:border-emerald-500 font-mono"
@@ -2391,13 +2225,13 @@ export default function HomeView() {
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div>
-                    <div className="text-[10px] text-emerald-400/80">{t('เวลานัดหมายที่เลือกไว้:')}</div>
+                    <div className="text-xs text-emerald-400/80">{t('เวลานัดหมายที่เลือกไว้:')}</div>
                     <div className="font-black text-sm text-emerald-200">{scheduledDisplay}</div>
                   </div>
                 </div>
                 <button
                   onClick={handleClearSchedule}
-                  className="text-[11px] text-red-400 hover:text-red-300 bg-red-950/60 border border-red-500/40 px-2 py-1 rounded-lg"
+                  className="text-xs text-red-400 hover:text-red-300 bg-red-950/60 border border-red-500/40 px-2 py-1 rounded-lg"
                 >
                   {t('ล้างค่า')}
                 </button>
@@ -2427,12 +2261,12 @@ export default function HomeView() {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('เลือกวินขาประจำ')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('เลือกพี่วินที่คุณคุ้นเคย หรือค้นหาจากรหัส/เบอร์เสื้อ')}</p>
+                  <p className="text-xs text-slate-400">{t('เลือกพี่วินที่คุณคุ้นเคย หรือค้นหาจากรหัส/เบอร์เสื้อ')}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowDriverPickerModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2446,9 +2280,9 @@ export default function HomeView() {
                     🛵
                   </div>
                   <div>
-                    <div className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">{t('กำลังเลือกเป็นวินประจำ')}</div>
+                    <div className="text-xs text-amber-400 font-bold uppercase tracking-wider">{t('กำลังเลือกเป็นวินประจำ')}</div>
                     <div className="text-sm font-black text-white">{preferredDriver.nickname || preferredDriver.name}</div>
-                    <div className="text-[10px] text-slate-300">
+                    <div className="text-xs text-slate-300">
                       ทะเบียน/เบอร์: {preferredDriver.plate} • ⭐ {preferredDriver.rating?.toFixed(1) || '5.0'}
                     </div>
                   </div>
@@ -2458,7 +2292,7 @@ export default function HomeView() {
                     setPreferredDriver(null);
                     setToastMessage('🔄 ยกเลิกวินประจำแล้ว (กลับมาใช้วินทั่วไปตามคิว)');
                   }}
-                  className="text-[10px] text-red-300 bg-red-950/70 border border-red-500/40 px-2 py-1 rounded-lg"
+                  className="text-xs text-red-300 bg-red-950/70 border border-red-500/40 px-2 py-1 rounded-lg"
                 >
                   {t('ล้างการเลือก')}
                 </button>
@@ -2469,13 +2303,13 @@ export default function HomeView() {
                   <Bike className="w-4 h-4 text-[#00e58b]" />
                   <span>{t('สถานะปัจจุบัน:')} <strong>{t('วินทั่วไปตามคิว')}</strong></span>
                 </div>
-                <span className="text-[10px] text-[#00e58b] bg-[#00e58b]/10 px-2 py-0.5 rounded-full font-bold">Fair Queue</span>
+                <span className="text-xs text-[#00e58b] bg-[#00e58b]/10 px-2 py-0.5 rounded-full font-bold">Fair Queue</span>
               </div>
             )}
 
             {/* Search Input for Driver ID / Shirt Number / Plate / Phone */}
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-300 block flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
                 <Search className="w-3.5 h-3.5 text-amber-400" />
                 {t('ค้นหาพี่วิน (รหัสคนขับ, เบอร์เสื้อ, ชื่อ หรือ ทะเบียน)')}
               </span>
@@ -2498,7 +2332,7 @@ export default function HomeView() {
                 </div>
               ) : driverSearchResults.length > 0 ? (
                 <div className="space-y-1.5 mt-2 max-h-40 overflow-y-auto">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{t('ผลการค้นหา:')}</span>
+                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('ผลการค้นหา:')}</span>
                   {driverSearchResults.map((d) => (
                     <div
                       key={d.id}
@@ -2506,7 +2340,7 @@ export default function HomeView() {
                     >
                       <div>
                         <div className="text-xs font-bold text-white">{d.nickname || d.name}</div>
-                        <div className="text-[10px] text-slate-400">ทะเบียน: {d.plate} • ⭐ {d.rating?.toFixed(1) || '5.0'}</div>
+                        <div className="text-xs text-slate-400">ทะเบียน: {d.plate} • ⭐ {d.rating?.toFixed(1) || '5.0'}</div>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -2516,7 +2350,7 @@ export default function HomeView() {
                             setShowDriverPickerModal(false);
                             setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
                           }}
-                          className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold px-2.5 py-1 rounded-lg text-[10px]"
+                          className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold px-2.5 py-1 rounded-lg text-xs"
                         >
                           {t('เลือก')}
                         </button>
@@ -2525,7 +2359,7 @@ export default function HomeView() {
                   ))}
                 </div>
               ) : driverSearchQuery.trim() ? (
-                <div className="text-center py-2 text-[11px] text-slate-400">
+                <div className="text-center py-2 text-xs text-slate-400">
                   {t('ไม่พบคนขับที่ตรงกับข้อความที่ค้นหา')}
                 </div>
               ) : null}
@@ -2533,15 +2367,15 @@ export default function HomeView() {
 
             {/* Saved Favorite Drivers List */}
             <div className="space-y-2 pt-1">
-              <span className="text-[11px] font-bold text-slate-300 block flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
                 <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
                 วินขาประจำที่คุณบันทึกไว้ ({favoriteDrivers.length})
               </span>
 
               {favoriteDrivers.length === 0 ? (
-                <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-3 text-center text-[11px] text-slate-400">
+                <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-3 text-center text-xs text-slate-400">
                   {t('คุณยังไม่มีรายชื่อวินขาประจำ')}<br />
-                  <span className="text-[10px] text-slate-500">{t('สแกน QR Code คนขับ หรือ ค้นหาจากรหัสเพื่อบันทึก')}</span>
+                  <span className="text-xs text-slate-500">{t('สแกน QR Code คนขับ หรือ ค้นหาจากรหัสเพื่อบันทึก')}</span>
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -2564,10 +2398,10 @@ export default function HomeView() {
                             <div className="text-xs font-bold text-white flex items-center gap-1">
                               <span>{d.nickname || d.name}</span>
                               {isSelected && (
-                                <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 rounded">{t('กำลังเลือก')}</span>
+                                <span className="text-xs bg-amber-500/20 text-amber-300 px-1 rounded">{t('กำลังเลือก')}</span>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-xs text-slate-400">
                               {d.plate} • ⭐ {d.rating?.toFixed(1) || '5.0'}
                             </div>
                           </div>
@@ -2580,7 +2414,7 @@ export default function HomeView() {
                               setShowDriverPickerModal(false);
                               setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
                             }}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
                               isSelected
                                 ? 'bg-amber-500 text-[#041a12]'
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
@@ -2606,7 +2440,7 @@ export default function HomeView() {
             {/* Suggested Drivers in Station / Area */}
             {suggestedDrivers.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
                   {t('แนะนำพี่วินเรตติ้งดีในพื้นที่:')}
                 </span>
                 <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -2616,8 +2450,8 @@ export default function HomeView() {
                       className="bg-slate-900 border border-slate-800 p-2 rounded-xl shrink-0 w-36 text-center space-y-1"
                     >
                       <div className="text-xs font-bold text-white truncate">{d.nickname || d.name}</div>
-                      <div className="text-[10px] text-amber-400 font-bold">⭐ {d.rating?.toFixed(1) || '5.0'}</div>
-                      <div className="text-[9px] text-slate-400 truncate">{d.plate}</div>
+                      <div className="text-xs text-amber-400 font-bold">⭐ {d.rating?.toFixed(1) || '5.0'}</div>
+                      <div className="text-xs text-slate-400 truncate">{d.plate}</div>
                       <button
                         onClick={() => {
                           saveFavoriteDriver(d);
@@ -2625,7 +2459,7 @@ export default function HomeView() {
                           setShowDriverPickerModal(false);
                           setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
                         }}
-                        className="w-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold py-1 rounded text-[9px]"
+                        className="w-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold py-1 rounded text-xs"
                       >
                         {t('เลือกคนนี้')}
                       </button>
@@ -2664,30 +2498,30 @@ export default function HomeView() {
 
           <div className="bg-[#091b27] border border-emerald-500/40 rounded-2xl p-4 text-xs text-left w-full max-w-xs space-y-2.5 shadow-2xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <span className="text-slate-400 text-[11px]">{t('สถานะ:')}</span>
-              <span className="text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 text-[10px]">
+              <span className="text-slate-400 text-xs">{t('สถานะ:')}</span>
+              <span className="text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 text-xs">
                 {t('⏱️ นัดหมายล่วงหน้า (SCHEDULED)')}
               </span>
             </div>
             {scheduledDisplay && (
               <div className="flex items-center justify-between">
-                <span className="text-slate-400 text-[11px]">{t('เวลานัดหมาย:')}</span>
+                <span className="text-slate-400 text-xs">{t('เวลานัดหมาย:')}</span>
                 <span className="font-extrabold text-white text-xs">{scheduledDisplay}</span>
               </div>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 text-[11px]">{t('จุดรับ:')}</span>
-              <span className="font-medium text-slate-200 text-[11px] truncate max-w-[170px]">{currentAddress}</span>
+              <span className="text-slate-400 text-xs">{t('จุดรับ:')}</span>
+              <span className="font-medium text-slate-200 text-xs truncate max-w-[170px]">{currentAddress}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 text-[11px]">{t('คนขับ:')}</span>
-              <span className="font-bold text-amber-300 text-[11px]">
+              <span className="text-slate-400 text-xs">{t('คนขับ:')}</span>
+              <span className="font-bold text-amber-300 text-xs">
                 {preferredDriver ? `${preferredDriver.name} (${preferredDriver.plate})` : t('ระบบคิวมาตรฐาน')}
               </span>
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-              <span className="text-slate-400 text-[11px]">{t('ค่าบริการ:')}</span>
-              <span className="font-extrabold text-[#00e58b]">{tripPoints} แต้ม ({tripPoints} บาท)</span>
+              <span className="text-slate-400 text-xs">{t('ค่าบริการ:')}</span>
+              <span className="font-extrabold text-[#00e58b]">{pass ? 'GOZIPP Pass' : `${tripPoints} แต้ม (${tripPoints} บาท)`}</span>
             </div>
           </div>
 

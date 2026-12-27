@@ -55,7 +55,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Firebase Admin needs a service account to send. Reuses the app FirebaseService created, if any. */
-  private ensureFirebase(): boolean {
+  ensureFirebase(): boolean {
     if (getApps().length) return true;
     try {
       let credential: any = null;

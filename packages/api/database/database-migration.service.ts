@@ -1,3 +1,4 @@
+import { DEFAULT_PASS_PACKAGES } from '../payments/pass-packages';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -855,6 +856,77 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(
       `CREATE INDEX IF NOT EXISTS idx_driver_wallet_txn_driver ON driver_wallet_transactions(driver_id, created_at DESC);`,
     );
+
+    // GOZIPP Pass: passengers buy days of use instead of paying points per ride.
+    await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_package_id VARCHAR(20);`);
+    await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_days INTEGER;`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_pass_state (
+        passenger_id UUID PRIMARY KEY,
+        expires_at TIMESTAMPTZ,
+        reminded_for TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_pass_grants (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        passenger_id UUID NOT NULL,
+        source VARCHAR(20) NOT NULL CHECK (source IN ('PURCHASE', 'POINTS', 'ADMIN', 'REFERRAL', 'SHARE')),
+        package_id VARCHAR(20),
+        days INTEGER NOT NULL CHECK (days <> 0),
+        reference_id VARCHAR(100) NOT NULL UNIQUE,
+        starts_at TIMESTAMPTZ NOT NULL,
+        ends_at TIMESTAMPTZ NOT NULL,
+        note TEXT,
+        created_by VARCHAR(100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // Tables made before staff adjustments and reward days existed.
+    await this.safeQuery(`
+      ALTER TABLE passenger_pass_grants
+        ADD COLUMN IF NOT EXISTS note TEXT,
+        ADD COLUMN IF NOT EXISTS created_by VARCHAR(100),
+        DROP CONSTRAINT IF EXISTS passenger_pass_grants_source_check,
+        DROP CONSTRAINT IF EXISTS passenger_pass_grants_days_check,
+        ADD CONSTRAINT passenger_pass_grants_source_check CHECK (source IN ('PURCHASE', 'POINTS', 'ADMIN', 'REFERRAL', 'SHARE')),
+        ADD CONSTRAINT passenger_pass_grants_days_check CHECK (days <> 0);
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_pass_grants_passenger ON passenger_pass_grants(passenger_id, created_at DESC);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_pass_state_expires ON passenger_pass_state(expires_at);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS pass_packages (
+        id VARCHAR(20) PRIMARY KEY,
+        name VARCHAR(20) NOT NULL,
+        amount_baht INTEGER NOT NULL CHECK (amount_baht > 0),
+        days INTEGER NOT NULL CHECK (days > 0),
+        tagline VARCHAR(60) NOT NULL DEFAULT '',
+        recommended BOOLEAN NOT NULL DEFAULT FALSE,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        updated_by VARCHAR(100),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // First start only: never touches packages an admin has edited.
+    for (const [i, p] of DEFAULT_PASS_PACKAGES.entries()) {
+      await this.safeQuery(
+        `INSERT INTO pass_packages (id, name, amount_baht, days, tagline, recommended, sort_order)
+         VALUES ('${p.id}', '${p.name}', ${p.amountBaht}, ${p.days}, '${p.tagline}', ${p.recommended}, ${(i + 1) * 10})
+         ON CONFLICT (id) DO NOTHING;`,
+      );
+    }
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_ride_access (
+        trip_id UUID PRIMARY KEY,
+        passenger_id UUID NOT NULL,
+        access_type VARCHAR(10) NOT NULL CHECK (access_type IN ('PASS', 'FREE')),
+        is_scheduled BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_ride_access_passenger ON passenger_ride_access(passenger_id, created_at DESC);`);
   }
 
   private async safeQuery(sql: string) {

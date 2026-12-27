@@ -627,25 +627,27 @@ export class AdminController {
   @Roles(...ADMIN_ROLES)
   async getReferralReward() {
     const referralPoints = await this.adminService.getReferralReward();
-    return { referralPoints };
+    return { referralPoints, referralDays: await this.adminService.getReferralDays() };
   }
 
   @Post('config/referral')
   @Roles('ADMIN', 'FINANCE', 'MARKETING', 'OPERATIONS', 'SUPER_ADMIN')
-  async setReferralReward(@Body() body: { points: number }, @Req() req: any) {
-    await this.adminService.setReferralReward(body.points);
+  async setReferralReward(@Body() body: { points?: number; days?: number }, @Req() req: any) {
+    const inDays = body.days !== undefined;
+    if (inDays) await this.adminService.setReferralDays(body.days);
+    else await this.adminService.setReferralReward(body.points);
 
     await this.auditLogService.logAdminAction({
       actorId: req.user?.id,
       actorRole: this.actorRole(req),
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'CONFIG',
-      resourceId: 'referral_points',
-      metadata: { newValue: body.points },
+      resourceId: inDays ? 'referral_days' : 'referral_points',
+      metadata: { newValue: inDays ? body.days : body.points },
       ipAddress: req.ip,
     });
 
-    return { success: true, message: 'Referral reward points updated successfully.' };
+    return { success: true, message: inDays ? 'อัปเดตวันรางวัลชวนเพื่อนสำเร็จ' : 'Referral reward points updated successfully.' };
   }
 
   @Get('config/pricing')
@@ -1077,6 +1079,7 @@ export class AdminController {
       status: body.status,
       resolutionNote: body.resolutionNote || '',
       refundPoints: body.refundPoints,
+      compensationDays: body.compensationDays,
       adminActor,
     });
     await this.auditLogService.logAdminAction({
@@ -1085,7 +1088,7 @@ export class AdminController {
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'SUPPORT_TICKET',
       resourceId: id,
-      metadata: { status: body?.status, refundPoints: body?.refundPoints },
+      metadata: { status: body?.status, refundPoints: body?.refundPoints, compensationDays: body?.compensationDays },
       ipAddress: req.ip,
     });
     return result;

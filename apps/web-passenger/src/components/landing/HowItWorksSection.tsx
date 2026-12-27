@@ -3,12 +3,11 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { ListOrdered, Bike, ChevronRight, ChevronDown } from 'lucide-react';
-import { useActivePromotion } from '@/hooks/useActivePromotion';
+import { TRIAL_DAYS } from '@/features/pass/offer';
 
 export default function HowItWorksSection() {
-  const { newPassengerPoints } = useActivePromotion();
   const passengerSteps = [
-    { type: 'image', src: '/images/step-p1.webp', title: 'สมัครและรับแต้มฟรี', desc: `รับฟรี ${newPassengerPoints || 50} แต้มสำหรับผู้ใช้ใหม่` },
+    { type: 'image', src: '/images/step-p1.webp', title: 'สมัครและเริ่มใช้ฟรี', desc: `ผู้โดยสารใหม่ใช้ฟรี ${TRIAL_DAYS} วัน` },
     { type: 'image', src: '/images/step-p2.webp', title: 'ค้นหา / เรียกวิน', desc: 'เลือกระบุจุดรับส่งที่ต้องการ' },
     { type: 'image', src: '/images/step-p3.webp', title: 'พบคนขับและเดินทาง', desc: 'ติดตามและเดินทางอย่างปลอดภัย' },
   ];

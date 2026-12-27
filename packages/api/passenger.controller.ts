@@ -1,3 +1,4 @@
+import { passengerPassEnabled } from './payments/pass-packages';
 import {
   Controller, Post, Get, Body, Query, Param,
   UseGuards, Req, HttpCode, HttpStatus, Logger,
@@ -263,7 +264,7 @@ export class RideController {
       }
       // Coupon: validated here on the server; the discount travels on a field the client cannot set.
       let promo: any = null;
-      if (body.promoCode && this.promotionService) {
+      if (body.promoCode && this.promotionService && !passengerPassEnabled()) {
         promo = await this.promotionService.validateAndRedeemCode({
           code: body.promoCode, passengerId: body.passengerId, serviceType: body.serviceType, commitRedemption: false,
         });

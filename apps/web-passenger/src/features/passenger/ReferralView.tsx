@@ -37,7 +37,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
       try {
         await navigator.share({
           title: t('ชวนเพื่อนใช้ GOZIPP'),
-          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GOZIPP! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} รับสิทธิ์นั่งฟรี 3 เที่ยวและแต้มสะสมพิเศษทันที!`,
+          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GOZIPP! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} ผู้โดยสารใหม่ใช้ฟรี 14 วัน`,
           url: inviteUrl,
         });
       } catch (err) {
@@ -48,7 +48,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
     }
   };
 
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(inviteUrl)}&margin=10`;
+  const qrImageUrl = `/api/v1/public/qr/invite.png?ref=${encodeURIComponent(referralCode)}`;
 
   return (
     <div className="flex-1 bg-slate-950 font-kanit p-6 overflow-y-auto min-h-screen animate-in slide-in-from-right duration-300">
@@ -62,7 +62,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
         </button>
         <div>
           <h2 className="text-2xl font-black text-white tracking-tighter uppercase">{t('ชวนเพื่อน (Referral)')}</h2>
-          <p className="text-emerald-400 font-bold tracking-wider text-[11px]">{t('ชวนเพื่อนสมัครใช้งาน รับสิทธิ์นั่งฟรีและแต้มสะสม')}</p>
+          <p className="text-emerald-400 font-bold tracking-wider text-xs">{t('ชวนเพื่อนสมัครใช้งาน รับวันใช้งานฟรี')}</p>
         </div>
       </div>
 
@@ -76,7 +76,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
           <div>
             <h3 className="text-lg font-black text-white mb-1">{t('แนะนำเพื่อนสมัครใช้งาน')}</h3>
             <p className="text-slate-400 text-sm leading-relaxed">
-              {t('ชวนเพื่อนใหม่มาสมัครใช้งาน GOZIPP เมื่อเพื่อนลงทะเบียนด้วยรหัสแนะนำของคุณ คุณจะได้รับแต้มโบนัสพิเศษฟรี! สะสมไว้ใช้เดินทางได้เลย')}
+              {t('ชวนเพื่อนใหม่มาสมัครใช้งาน GOZIPP เมื่อเพื่อนลงทะเบียนด้วยรหัสแนะนำของคุณ คุณจะได้วันใช้งานเพิ่มทันที')}
             </p>
           </div>
         </div>
@@ -84,7 +84,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
 
       {/* QR Code Container */}
       <div className="bg-slate-900 p-8 rounded-3xl border border-white/5 flex flex-col items-center text-center mb-8 shadow-2xl relative">
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gozipp-green text-slate-950 text-[10px] font-black tracking-widest uppercase px-4 py-1.5 rounded-full shadow-lg shadow-gozipp-green/20">
+        <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gozipp-green text-slate-950 text-xs font-black tracking-widest uppercase px-4 py-1.5 rounded-full shadow-lg shadow-gozipp-green/20">
           {t('QR Code แนะนำเพื่อน')}
         </div>
 
@@ -105,7 +105,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
         <div className="w-full space-y-3">
           <div className="bg-slate-950/80 border border-white/5 rounded-2xl p-4 flex items-center justify-between">
             <div className="text-left">
-              <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{t('รหัสแนะนำของคุณ')}</div>
+              <div className="text-xs text-slate-500 font-bold uppercase tracking-widest">{t('รหัสแนะนำของคุณ')}</div>
               <div className="text-lg font-black text-white tracking-wider mt-0.5">{referralCode}</div>
             </div>
             <button 
@@ -140,20 +140,20 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
       <div className="bg-slate-900/50 p-6 rounded-3xl border border-white/5">
         <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
           <QrCode size={14} className="text-gozipp-green" />
-          {t('เงื่อนไขการแนะนำและรับแต้มโบนัส')}
+          {t('เงื่อนไขการแนะนำเพื่อน')}
         </h4>
         <ul className="space-y-3 text-slate-500 text-xs font-semibold leading-relaxed">
           <li className="flex gap-2">
             <span className="text-gozipp-green">1.</span>
-            <span>{t('สิทธิ์รับรางวัลสงวนไว้เฉพาะการเชิญชวนแบบ 1 ชั้น (ชั้นลูกตรง) เท่านั้น โดยผู้แนะนำจะได้รับแต้มสะสมเมื่อผู้สมัครใหม่ลงทะเบียนและผ่านการรับรองระบบเสร็จสิ้น')}</span>
+            <span>{t('สิทธิ์รับรางวัลสงวนไว้เฉพาะการเชิญชวนแบบ 1 ชั้น (ชั้นลูกตรง) เท่านั้น โดยผู้แนะนำจะได้วันใช้งานเพิ่มเมื่อผู้สมัครใหม่ลงทะเบียนสำเร็จ')}</span>
           </li>
           <li className="flex gap-2">
             <span className="text-gozipp-green">2.</span>
-            <span>{t('จำนวนแต้มโบนัสต่อการแนะนำเพื่อนสำเร็จ จะกำหนดโดยผู้ดูแลระบบ (Admin หลังบ้าน) และสามารถเปลี่ยนแปลงได้ตามความเหมาะสมของโปรโมชัน')}</span>
+            <span>{t('จำนวนวันต่อการแนะนำหนึ่งครั้งกำหนดโดยผู้ดูแลระบบ และอาจเปลี่ยนแปลงได้')}</span>
           </li>
           <li className="flex gap-2">
             <span className="text-gozipp-green">3.</span>
-            <span>{t('การกระทำอันเข้าข่ายการทุจริตเพื่อรับแต้มแนะนำ จะถูกระงับบัญชีการใช้งานในระบบโดยทันทีและระงับการถอนแต้มทั้งหมด')}</span>
+            <span>{t('การทุจริตเพื่อรับวันใช้งาน จะถูกระงับบัญชีทันทีและยกเลิกวันที่ได้รับทั้งหมด')}</span>
           </li>
         </ul>
       </div>

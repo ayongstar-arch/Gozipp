@@ -67,7 +67,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'ความปลอดภัย & การเงิน (GOVERNANCE)',
     items: [
       { id: 'safety', label: 'ศูนย์ SOS, Fraud & PIN', permission: 'manage_safety', icon: ShieldAlert },
-      { id: 'finance', label: 'บัญชี คืนแต้ม & แคมเปญ', permission: 'manage_finance', icon: Wallet },
+      { id: 'finance', label: 'บัญชี & GOZIPP Pass', permission: 'manage_finance', icon: Wallet },
       { id: 'staff', label: 'จัดการทีมงาน Admin & สิทธิ์', permission: 'manage_staff', icon: UserCog },
       { id: 'audit', label: 'บันทึกตรวจสอบ Audit', permission: 'view_audit', icon: Shield },
     ],
