@@ -27,8 +27,9 @@ const config: Config = {
         }
       },
       fontFamily: {
-        sans: ['var(--font-inter)', 'var(--font-prompt)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        heading: ['var(--font-kanit)', 'var(--font-inter)', 'sans-serif'],
+        sans: ['var(--font-inter)', 'var(--font-prompt)', 'var(--font-noto-thai)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        heading: ['var(--font-kanit)', 'var(--font-noto-thai)', 'sans-serif'],
+        kanit: ['var(--font-kanit)', 'var(--font-noto-thai)', 'sans-serif'],
       },
       borderRadius: {
         '3xl': '1.5rem',

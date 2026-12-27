@@ -103,7 +103,7 @@ html {
   inset: -12px -4px;
 }
 .gz-app :focus-visible {
-  outline: 3px solid #38bdf8;
+  outline: 2px solid #A3FF3F;
   outline-offset: 2px;
 }
 .no-scrollbar,

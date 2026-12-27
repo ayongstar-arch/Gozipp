@@ -226,12 +226,22 @@ export const useAuth = () => {
       });
 
       if (data.success || data.passengerId || data.user) {
+        const passengerId = data.passengerId || data.user?.id || '';
+        const name = data.name || data.user?.name || '';
+        if (typeof window !== 'undefined') {
+          if (passengerId) localStorage.setItem('gozipp_passenger_id', passengerId);
+          localStorage.setItem('gozipp_saved_phone', phoneNumber);
+          if (name) localStorage.setItem('gozipp_saved_name', name);
+          localStorage.setItem('gozipp_has_pin', 'true');
+          sessionStorage.setItem('gozipp_pin_passed', 'true');
+          sessionStorage.removeItem('gozipp_explicit_switch');
+        }
         setUser({
-          id: data.passengerId || data.user?.id,
-          name: data.name || data.user?.name || '',
+          id: passengerId,
+          name,
           phone: phoneNumber,
           email: data.user?.email || '',
-          avatarSeed: (data.passengerId || data.user?.id || 'user').slice(0, 8),
+          avatarSeed: (passengerId || 'user').slice(0, 8),
           pointsBalance: data.pointsBalance ?? 0,
           freeRidesRemaining: data.freeRidesRemaining ?? 0,
         });
@@ -289,10 +299,8 @@ export const useAuth = () => {
 
   // --- Restore Session ---
   const restoreSession = useCallback(async (): Promise<boolean> => {
-    const savedPhone =
-      (typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_phone') : null) ||
-      user?.phone ||
-      useAuthStore.getState().user?.phone;
+    const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_phone') : null;
+    const hasPin = typeof window !== 'undefined' && localStorage.getItem('gozipp_has_pin') === 'true';
     const isExplicitSwitch =
       typeof window !== 'undefined' && sessionStorage.getItem('gozipp_explicit_switch') === 'true';
 
@@ -301,6 +309,12 @@ export const useAuth = () => {
         method: 'GET',
       });
       if (data.success && data.user) {
+        if (typeof window !== 'undefined') {
+          if (data.user.id) localStorage.setItem('gozipp_passenger_id', data.user.id);
+          localStorage.setItem('gozipp_saved_phone', data.user.phone);
+          if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
+          localStorage.setItem('gozipp_has_pin', 'true');
+        }
         setUser({
           id: data.user.id,
           name: data.user.name,
@@ -310,12 +324,6 @@ export const useAuth = () => {
           pointsBalance: data.user.pointsBalance ?? 0,
           freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
         });
-        if (typeof window !== 'undefined') {
-          if (data.user.id) localStorage.setItem('gozipp_passenger_id', data.user.id);
-          localStorage.setItem('gozipp_saved_phone', data.user.phone);
-          if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
-          localStorage.setItem('gozipp_has_pin', 'true');
-        }
         const isPinPassed = typeof window !== 'undefined' && sessionStorage.getItem('gozipp_pin_passed') === 'true';
         if (isPinPassed) {
           setAuthStep('APP_SHELL');
@@ -326,7 +334,7 @@ export const useAuth = () => {
       }
       return false;
     } catch {
-      if (savedPhone && !isExplicitSwitch) {
+      if (savedPhone && hasPin && !isExplicitSwitch) {
         if (!useAuthStore.getState().user?.phone) {
           const savedName = typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_name') || '' : '';
           setUser({
@@ -340,12 +348,14 @@ export const useAuth = () => {
           });
         }
         setAuthStep('LOGIN_PIN');
+      } else if (!hasPin && useAuthStore.getState().authStep === 'LOGIN_PIN') {
+        setAuthStep('LOGIN');
       } else if (useAuthStore.getState().authStep === 'APP_SHELL') {
         storeLogout();
       }
       return false;
     }
-  }, [setUser, setAuthStep, storeLogout, user?.phone]);
+  }, [setUser, setAuthStep, storeLogout]);
 
   // --- Logout ---
   const logout = useCallback(async () => {

@@ -1,10 +1,12 @@
+'use client';
 import React, { useState } from 'react';
+import { Fingerprint, ShieldCheck, Loader2, KeyRound } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useWebAuthn } from '../../hooks/useWebAuthn';
-import { motion } from 'framer-motion';
 import { useT } from '@/lib/i18n';
+import AuthShell from './AuthShell';
 
 interface PinViewProps {
   mode: 'SETUP' | 'LOGIN';
@@ -13,7 +15,14 @@ interface PinViewProps {
   onForgotPin?: () => void;
 }
 
-const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPin }) => {
+const formatThaiPhone = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 10);
+  if (digits.length > 6) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  if (digits.length > 3) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  return digits;
+};
+
+const PinView: React.FC<PinViewProps> = ({ mode, phoneNumber, onForgotPin }) => {
   const t = useT();
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const switchAccount = useAuthStore((state) => state.switchAccount);
@@ -29,26 +38,58 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryTicket, setRecoveryTicket] = useState('');
   const [recoveryDone, setRecoveryDone] = useState(false);
-  
+
   const [pin, setPin] = useState(['', '', '', '', '', '']);
   const [firstPin, setFirstPin] = useState<string | null>(null);
   const [showBiometricPrompt, setShowBiometricPrompt] = useState(false);
 
   const handlePinChange = (index: number, value: string) => {
-    if (isNaN(Number(value))) return;
+    const cleaned = value.replace(/\D/g, '');
+    if (!cleaned && value !== '') return;
     const newPin = [...pin];
-    newPin[index] = value.substring(value.length - 1);
+    newPin[index] = cleaned.slice(-1);
     setPin(newPin);
+    setError(null);
 
-    if (value && index < 5) {
+    if (cleaned && index < 5) {
       document.getElementById(`pin-${index + 1}`)?.focus();
     }
+  };
+
+  const handlePinKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (!pin[index] && index > 0) {
+        const newPin = [...pin];
+        newPin[index - 1] = '';
+        setPin(newPin);
+        document.getElementById(`pin-${index - 1}`)?.focus();
+      }
+      return;
+    }
+    if (e.key === 'Enter' && pin.join('').length === 6) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
+  const handlePinPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    const newPin = [...pin];
+    for (let i = 0; i < 6; i++) {
+      newPin[i] = pasted[i] || '';
+    }
+    setPin(newPin);
+    setError(null);
+    const nextIdx = Math.min(pasted.length, 5);
+    document.getElementById(`pin-${nextIdx}`)?.focus();
   };
 
   const handleSubmit = async () => {
     const pinCode = pin.join('');
     if (pinCode.length < 6) return;
-    
+
     if (mode === 'SETUP') {
       if (!firstPin) {
         setFirstPin(pinCode);
@@ -69,7 +110,6 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('gozipp_pin_passed', 'true');
         }
-        // Show biometric setup prompt
         setShowBiometricPrompt(true);
       }
     } else if (mode === 'LOGIN') {
@@ -82,13 +122,14 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
   };
 
   const handleRecoverySubmit = async () => {
-    if (!phoneNumber) return;
+    const phone = targetPhone || phoneNumber;
+    if (!phone) return;
     const newPinCode = pin.join('');
     if (recoveryTicket.trim().length < 8 || newPinCode.length < 6) {
       setError('กรอกรหัสกู้ 8 หลักและตั้ง PIN 6 หลัก');
       return;
     }
-    const ok = await redeemRecoveryTicket(phoneNumber, recoveryTicket.trim().toUpperCase(), newPinCode);
+    const ok = await redeemRecoveryTicket(phone, recoveryTicket.trim().toUpperCase(), newPinCode);
     if (ok) {
       setRecoveryDone(true);
       setShowRecovery(false);
@@ -103,14 +144,14 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
       sessionStorage.setItem('gozipp_pin_passed', 'true');
     }
     await registerPasskey('PASSENGER');
-    setAuthStep('APP_SHELL'); // Continue to app
+    setAuthStep('APP_SHELL');
   };
 
   const handleSkipBiometrics = () => {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem('gozipp_pin_passed', 'true');
     }
-    setAuthStep('APP_SHELL'); // Continue to app
+    setAuthStep('APP_SHELL');
   };
 
   const handleLoginBiometrics = async () => {
@@ -135,226 +176,202 @@ const PinView: React.FC<PinViewProps> = ({ mode, userId, phoneNumber, onForgotPi
 
   if (showBiometricPrompt) {
     return (
-      <div className="flex flex-col items-center justify-center h-[100dvh] bg-black text-white p-6 font-kanit">
-        <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center w-full max-w-sm">
-          <div className="w-24 h-24 mx-auto bg-[#39B54A]/20 text-[#39B54A] rounded-full flex items-center justify-center text-5xl mb-6 shadow-[0_0_30px_rgba(57,181,74,0.3)]">
-            🛡️
+      <AuthShell
+        title={t('เปิดใช้งานสแกนใบหน้า / ลายนิ้วมือ')}
+        subtitle={t('เข้าสู่ระบบครั้งถัดไปได้ทันทีโดยไม่ต้องกรอกรหัส PIN (Face ID / Touch ID / ลายนิ้วมือ)')}
+        heroLogo="square"
+      >
+        <div className="space-y-4">
+          <div className="w-20 h-20 mx-auto rounded-2xl bg-zinc-900 border border-[#A3FF3F]/40 flex items-center justify-center mb-6">
+            <ShieldCheck className="w-10 h-10 text-[#A3FF3F]" aria-hidden="true" />
           </div>
-          <h2 className="text-2xl font-bold mb-3 tracking-tighter">{t('เปิดใช้งานสแกนใบหน้า')}</h2>
-          <p className="text-gray-400 text-sm mb-8 leading-relaxed">
-            {t('เพิ่มความสะดวกและปลอดภัยในการเข้าสู่ระบบครั้งถัดไป โดยไม่ต้องจำรหัส PIN (Face ID / Touch ID / Fingerprint)')}
-          </p>
-
-          <div className="space-y-4">
-            <button 
-              onClick={handleSetupBiometrics}
-              disabled={isLoading}
-              className="w-full bg-[#39B54A] text-black font-black py-4 rounded-2xl hover:bg-[#2d953a] transition-colors"
-            >
-              {t('เปิดใช้งานทันที')}
-            </button>
-            <button 
-              onClick={handleSkipBiometrics}
-              disabled={isLoading}
-              className="w-full bg-white/10 text-white font-bold py-4 rounded-2xl hover:bg-white/20 transition-colors"
-            >
-              {t('ไว้คราวหลัง')}
-            </button>
-          </div>
-        </motion.div>
-      </div>
+          <button
+            type="button"
+            onClick={handleSetupBiometrics}
+            disabled={isLoading}
+            className="w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg transition-all enabled:bg-[#A3FF3F] enabled:text-[#04070B] enabled:hover:bg-[#b5ff63] disabled:bg-zinc-800 disabled:text-zinc-400 disabled:border disabled:border-zinc-700"
+          >
+            {t('เปิดใช้งานทันที')}
+          </button>
+          <button
+            type="button"
+            onClick={handleSkipBiometrics}
+            disabled={isLoading}
+            className="w-full bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-white font-semibold py-4 rounded-2xl transition-colors"
+          >
+            {t('ไว้คราวหลัง')}
+          </button>
+        </div>
+      </AuthShell>
     );
   }
 
-  return (
-    <div className="flex flex-col justify-between h-[100dvh] bg-black font-kanit relative overflow-hidden text-white w-full">
-      {/* Back Button */}
-      <div className="absolute top-6 left-6 z-30">
-        <button 
-          onClick={handleBack}
-          className="w-10 h-10 bg-white/5 border border-white/10 hover:bg-white/10 text-white rounded-full flex items-center justify-center transition-colors backdrop-blur-md"
-          aria-label="กลับ"
+  const title =
+    mode === 'SETUP'
+      ? firstPin
+        ? 'ยืนยันรหัส PIN อีกครั้ง'
+        : t('ตั้งรหัส PIN 6 หลัก')
+      : t('กรอกรหัส PIN');
+
+  const subtitle =
+    mode === 'SETUP' ? (
+      firstPin ? 'กรอกรหัสเดิมอีกครั้งให้ตรงกัน' : t('ใช้ตัวเลข 6 หลักสำหรับการเข้าใช้งานครั้งถัดไป')
+    ) : targetPhone ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-white font-semibold tabular-nums text-xs">
+          {formatThaiPhone(targetPhone)}
+        </span>
+        <button
+          type="button"
+          onClick={() => switchAccount()}
+          className="text-xs text-[#A3FF3F] font-bold underline underline-offset-2 min-h-[36px] px-1"
         >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
+          {t('เปลี่ยนเบอร์')}
         </button>
       </div>
+    ) : (
+      t('กรอกรหัส PIN 6 หลักเพื่อเข้าใช้งาน')
+    );
 
-      {/* Main Container */}
-      <div className="flex-1 flex flex-col justify-start mt-12 relative z-10 w-full">
-        {/* Background SVG Cityscape */}
-        <div className="absolute top-0 left-0 right-0 h-[40vh] pointer-events-none z-0 overflow-hidden flex items-end">
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black z-10"></div>
-          <img src="/bg-city-realistic.png" alt="Cityscape" className="w-full h-full object-cover object-bottom opacity-80" />
+  return (
+    <AuthShell title={title} subtitle={subtitle} onBack={handleBack} error={error}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+        noValidate
+        className="space-y-6"
+      >
+        <div>
+          <span className="sr-only">รหัส PIN 6 หลัก</span>
+          <div className="flex gap-2 sm:gap-2.5 justify-center">
+            {pin.map((digit, i) => (
+              <input
+                key={i}
+                id={`pin-${i}`}
+                aria-label={`รหัส PIN หลักที่ ${i + 1}`}
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={1}
+                value={digit}
+                onChange={(e) => handlePinChange(i, e.target.value)}
+                onKeyDown={(e) => handlePinKeyDown(i, e)}
+                onPaste={handlePinPaste}
+                className="w-12 h-14 sm:h-16 bg-zinc-900 rounded-xl border border-zinc-600 text-2xl font-bold text-white text-center outline-none focus:border-[#A3FF3F] focus:ring-2 focus:ring-[#A3FF3F]/25 transition-colors caret-[#A3FF3F]"
+              />
+            ))}
+          </div>
+          {recoveryDone && (
+            <p className="mt-3 text-center text-xs text-[#A3FF3F] font-semibold">
+              {t('ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN ด้านบน')}
+            </p>
+          )}
         </div>
 
-        {/* Compact Logo */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mx-auto w-32 h-32 flex items-center justify-center relative z-20 mix-blend-screen mt-[2vh] mb-4"
+        <button
+          type="submit"
+          disabled={isLoading || pin.join('').length < 6}
+          className="w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg transition-all flex items-center justify-center gap-2 enabled:bg-[#A3FF3F] enabled:text-[#04070B] enabled:hover:bg-[#b5ff63] enabled:active:scale-[0.99] enabled:shadow-[0_8px_24px_rgba(163,255,63,0.18)] disabled:bg-zinc-800 disabled:text-zinc-400 disabled:border disabled:border-zinc-700 disabled:cursor-not-allowed"
         >
-          <div 
-            className="absolute inset-0 rounded-full pointer-events-none"
-            style={{
-              background: 'radial-gradient(circle, rgba(163,255,63,0.15) 0%, transparent 70%)'
-            }}
-          />
-          <img 
-            src="/logo-gozipp.png" 
-            className="w-28 h-auto object-contain relative z-10 contrast-125" 
-            alt="Gozipp" 
-          />
-        </motion.div>
-        
-        {/* Form Container */}
-        <div className="w-full max-w-md mx-auto px-6 relative z-20 flex flex-col">
-          {/* Compact Text Headers */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="text-center mb-4"
-          >
-            <h2 className="text-2xl font-extrabold text-white mb-1 tracking-tight">
-              {mode === 'SETUP' ? (firstPin ? 'ยืนยันรหัส PIN' : t('ตั้งรหัส PIN')) : t('กรอกรหัส PIN')}
-            </h2>
-            <div className="text-gray-400 font-medium text-xs space-y-1 leading-relaxed">
-              <p>
-                {mode === 'SETUP'
-                  ? (firstPin ? 'กรอกรหัสเดิมอีกครั้งให้ตรงกัน' : t('ใช้ตัวเลข 6 หลักที่คุณจำได้'))
-                  : targetPhone
-                  ? `เบอร์โทรศัพท์: ${targetPhone}`
-                  : t('กรอกรหัส PIN 6 หลักเพื่อเข้าใช้งาน')}
-              </p>
-              {mode === 'LOGIN' && (
+          {isLoading ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>กำลังตรวจสอบ...</span>
+            </>
+          ) : mode === 'SETUP' ? (
+            'ยืนยัน PIN'
+          ) : (
+            t('เข้าสู่ระบบ')
+          )}
+        </button>
+
+        {mode === 'LOGIN' && (
+          <div className="space-y-4 pt-2">
+            <div className="flex items-center gap-3">
+              <div className="h-px bg-zinc-800 flex-1" />
+              <span className="text-zinc-400 text-xs font-medium">{t('หรือ')}</span>
+              <div className="h-px bg-zinc-800 flex-1" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLoginBiometrics}
+              className="w-full bg-zinc-900 text-[#A3FF3F] border border-[#A3FF3F]/40 hover:bg-zinc-800 font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2.5 transition-colors"
+            >
+              <Fingerprint className="w-5 h-5" aria-hidden="true" />
+              <span>{t('สแกน Face ID / ลายนิ้วมือ')}</span>
+            </button>
+
+            <div className="flex flex-col items-center gap-1 pt-2">
+              {onForgotPin && (
                 <button
+                  onClick={onForgotPin}
+                  className="text-zinc-300 text-sm font-medium min-h-[44px] hover:text-[#A3FF3F] transition-colors"
                   type="button"
-                  onClick={() => switchAccount()}
-                  className="text-xs text-[#00e58b] hover:underline font-bold mt-1 inline-block"
                 >
-                  {t('เข้าสู่ระบบด้วยเบอร์อื่น')}
+                  {t('ลืม PIN? ขอรีเซ็ตด้วย OTP')}
                 </button>
               )}
+
+              {!showRecovery ? (
+                <button
+                  onClick={() => {
+                    setShowRecovery(true);
+                    setError(null);
+                  }}
+                  className="text-zinc-400 text-xs font-medium min-h-[44px] flex items-center gap-1.5 hover:text-white transition-colors"
+                  type="button"
+                >
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('มีรหัสกู้จากแอดมิน (กรณีเปลี่ยนเบอร์/ซิมหาย)')}</span>
+                </button>
+              ) : (
+                <div className="w-full bg-zinc-900 border border-zinc-700 rounded-2xl p-4 space-y-3 mt-2">
+                  <label htmlFor="admin-recovery-ticket" className="block text-xs font-semibold text-zinc-200">
+                    รหัสกู้จากแอดมิน 8 หลัก (แล้วตั้ง PIN ใหม่ 6 หลักด้านบน)
+                  </label>
+                  <input
+                    id="admin-recovery-ticket"
+                    type="text"
+                    placeholder="เช่น A3F9K7Q2"
+                    value={recoveryTicket}
+                    onChange={(e) =>
+                      setRecoveryTicket(
+                        e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+                      )
+                    }
+                    className="w-full bg-black border border-zinc-600 p-3 rounded-xl text-center text-lg font-bold tracking-[0.25em] tabular-nums text-white outline-none focus:border-[#A3FF3F] placeholder:text-zinc-400 placeholder:tracking-normal placeholder:text-sm placeholder:font-normal"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        setShowRecovery(false);
+                        setRecoveryTicket('');
+                        setError(null);
+                      }}
+                      className="flex-1 bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-semibold py-3 rounded-xl hover:bg-zinc-700 transition-colors"
+                      type="button"
+                    >
+                      {t('ยกเลิก')}
+                    </button>
+                    <button
+                      onClick={handleRecoverySubmit}
+                      disabled={isLoading || recoveryTicket.length < 8 || pin.join('').length < 6}
+                      className="flex-[2] py-3 rounded-xl font-bold text-sm transition-colors enabled:bg-[#A3FF3F] enabled:text-[#04070B] disabled:bg-zinc-800 disabled:text-zinc-400 disabled:border disabled:border-zinc-700"
+                      type="button"
+                    >
+                      {isLoading ? 'กำลังตรวจสอบ...' : t('ใช้รหัสกู้ตั้ง PIN ใหม่')}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </motion.div>
-
-      {error && (
-        <motion.div 
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-4 rounded-2xl mb-8 text-sm text-center font-bold backdrop-blur-md relative z-10"
-        >
-          ⚠️ {error}
-        </motion.div>
-      )}
-
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="flex gap-3 justify-center mb-8 relative z-10"
-      >
-        {pin.map((digit, i) => (
-          <input
-            key={i}
-            id={`pin-${i}`}
-            type="password"
-            inputMode="numeric"
-            maxLength={1}
-            value={digit}
-            onChange={e => handlePinChange(i, e.target.value)}
-            className="w-12 h-16 bg-white/5 rounded-2xl border border-white/10 flex items-center justify-center text-2xl font-black text-white text-center outline-none focus:border-[#A3FF3F] focus:ring-1 focus:ring-[#A3FF3F] focus:bg-white/10 transition-all shadow-xl backdrop-blur-md"
-          />
-        ))}
-      </motion.div>
-
-      <motion.button
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        onClick={handleSubmit}
-        disabled={isLoading || pin.join('').length < 6}
-        className="group relative w-full bg-[#A3FF3F] text-[#04070B] font-black py-5 rounded-2xl shadow-[0_0_30px_rgba(163,255,63,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 overflow-hidden text-lg z-10 mb-4"
-      >
-        <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out" />
-        <span className="relative z-10 uppercase tracking-tighter">{isLoading ? 'กำลังประมวลผล...' : mode === 'SETUP' ? 'ยืนยัน PIN' : t('เข้าสู่ระบบ')}</span>
-      </motion.button>
-
-      {mode === 'LOGIN' && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="flex flex-col gap-4 relative z-10"
-        >
-          <div className="flex items-center gap-4 py-2">
-            <div className="h-px bg-white/10 flex-1"></div>
-            <span className="text-gray-500 text-xs font-bold uppercase tracking-widest">{t('หรือ')}</span>
-            <div className="h-px bg-white/10 flex-1"></div>
           </div>
-          
-          <button
-            onClick={handleLoginBiometrics}
-            className="w-full bg-[#39B54A]/10 text-[#39B54A] border border-[#39B54A]/30 font-black py-4 rounded-2xl flex items-center justify-center gap-3 hover:bg-[#39B54A]/20 transition-all"
-          >
-            <span className="text-2xl">🛡️</span> {t('สแกน Face ID / ลายนิ้วมือ')}
-          </button>
-
-          <button
-            onClick={onForgotPin}
-            className="text-gray-500 text-sm font-medium mt-4 text-center leading-relaxed hover:text-[#A3FF3F] transition-colors"
-            type="button"
-          >
-            {t('ลืม PIN? ขอรีเซ็ตด้วยการยืนยันเบอร์โทร')}
-          </button>
-
-          {!showRecovery ? (
-            <button
-              onClick={() => { setShowRecovery(true); setError(null); }}
-              className="text-gray-600 text-xs font-medium text-center hover:text-[#A3FF3F] transition-colors"
-              type="button"
-            >
-              {t('มีรหัสกู้จากแอดมิน (กรณีเปลี่ยนเบอร์/ซิมหาย)')}
-            </button>
-          ) : (
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
-              <p className="text-gray-400 text-xs text-center leading-relaxed">
-                กรอกรหัสกู้ 8 หลักที่แอดมินให้ แล้วตั้ง PIN ใหม่ 6 หลักในช่องด้านบน
-                {recoveryDone && <span className="block text-[#A3FF3F] font-bold mt-1">{t('ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN ด้านบน')}</span>}
-              </p>
-              <input
-                type="text"
-                placeholder="รหัสกู้ เช่น A3F9K7Q2"
-                value={recoveryTicket}
-                onChange={e => setRecoveryTicket(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
-                className="w-full bg-black/40 border border-white/10 p-3 rounded-xl text-center text-lg font-black tracking-[0.3em] text-white outline-none focus:border-[#A3FF3F] placeholder:text-gray-600 placeholder:tracking-normal placeholder:text-sm"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={() => { setShowRecovery(false); setRecoveryTicket(''); setError(null); }}
-                  className="flex-1 text-gray-500 text-sm py-3 hover:text-white transition-colors"
-                  type="button"
-                >
-                  {t('ยกเลิก')}
-                </button>
-                <button
-                  onClick={handleRecoverySubmit}
-                  disabled={isLoading || recoveryTicket.length < 8 || pin.join('').length < 6}
-                  className="flex-[2] bg-[#A3FF3F] text-[#04070B] font-black py-3 rounded-xl disabled:opacity-50 text-sm"
-                  type="button"
-                >
-                  {isLoading ? 'กำลังตรวจสอบ...' : t('ใช้รหัสกู้ตั้ง PIN ใหม่')}
-                </button>
-              </div>
-            </div>
-          )}
-        </motion.div>
-      )}
-        </div>
-      </div>
-    </div>
+        )}
+      </form>
+    </AuthShell>
   );
 };
 
