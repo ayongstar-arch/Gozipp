@@ -12,6 +12,7 @@ import { FairQueueService } from './fair-queue.service';
 import { SmsService } from './sms.service';
 import { OtpProviderService } from './common/otp-provider.service';
 import { MapService } from './map.service';
+import { MapController } from './map.controller';
 
 import { DriverEntity } from './entities/driver.entity';
 import { TripEntity } from './entities/trip.entity';
@@ -207,6 +208,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     DriverLocationController,
     TrafficController,
     RoutingController,
+    MapController,
   ],
   providers: [
     PushService,

@@ -43,7 +43,7 @@ const SharedTripMap: React.FC<Props> = ({ pickup, destination, driver, serviceTy
   const [route, setRoute] = useState<[number, number][]>([]);
   const target = phase === 'TO_DEST' ? destination : phase === 'TO_PICKUP' ? pickup : null;
 
-  // Road-snapped route from driver to the current target, refreshed when the driver moves ~100m
+  // Zero-cost straight-line connector (no public OSRM demo server requests).
   const routeKey = driver && target
     ? `${driver.lat.toFixed(3)},${driver.lng.toFixed(3)}>${target.lat.toFixed(4)},${target.lng.toFixed(4)}`
     : '';
@@ -52,19 +52,7 @@ const SharedTripMap: React.FC<Props> = ({ pickup, destination, driver, serviceTy
       setRoute([]);
       return;
     }
-    const straight: [number, number][] = [[driver.lat, driver.lng], [target.lat, target.lng]];
-    const ctrl = new AbortController();
-    fetch(
-      `https://router.project-osrm.org/route/v1/driving/${driver.lng},${driver.lat};${target.lng},${target.lat}?overview=full&geometries=geojson`,
-      { signal: ctrl.signal },
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        const coords = j?.routes?.[0]?.geometry?.coordinates;
-        setRoute(Array.isArray(coords) ? coords.map((c: [number, number]) => [c[1], c[0]]) : straight);
-      })
-      .catch(() => setRoute(straight));
-    return () => ctrl.abort();
+    setRoute([[driver.lat, driver.lng], [target.lat, target.lng]]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
 

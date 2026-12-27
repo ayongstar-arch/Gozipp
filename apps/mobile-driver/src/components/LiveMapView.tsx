@@ -120,54 +120,10 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
         return points;
     }, [myLocation, counterpartLocation, pickupLocation, destinationLocation, userType]);
 
-    // 100% Free Street-Level Routing via Open Source Routing Machine (OSRM)
+    // Zero-cost straight-line fallback (public OSRM demo server calls removed)
     useEffect(() => {
-        if (!showRoute || routePoints.length < 2) {
-            setOsrmPolyline([]);
-            return;
-        }
-
-        let cancelled = false;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-        const coordsQuery = routePoints.map(([lat, lng]) => `${lng},${lat}`).join(';');
-        const url = `https://router.project-osrm.org/route/v1/driving/${coordsQuery}?overview=full&geometries=geojson`;
-
-        fetch(url, { signal: controller.signal })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => {
-                clearTimeout(timeoutId);
-                if (cancelled || !data || !data.routes || !data.routes[0]) return;
-                const route = data.routes[0];
-                if (route.geometry && Array.isArray(route.geometry.coordinates)) {
-                    const latLngs: [number, number][] = route.geometry.coordinates.map(
-                        (coord: [number, number]) => [coord[1], coord[0]]
-                    );
-                    setOsrmPolyline(latLngs);
-                }
-                if (typeof route.distance === 'number' && propDistance === undefined) {
-                    const roadKm = route.distance / 1000;
-                    setCurrentDistance(roadKm);
-                    if (propEta === undefined) {
-                        const roadMins =
-                            typeof route.duration === 'number'
-                                ? Math.max(1, Math.ceil(route.duration / 60))
-                                : calculateETA(roadKm, serviceType);
-                        setCurrentEta(roadMins);
-                    }
-                }
-            })
-            .catch(() => {
-                // Silent fallback to Haversine polyline if offline
-            });
-
-        return () => {
-            cancelled = true;
-            clearTimeout(timeoutId);
-            controller.abort();
-        };
-    }, [routePoints, showRoute, propDistance, propEta, serviceType]);
+        setOsrmPolyline([]);
+    }, [routePoints, showRoute]);
 
     // Instant Haversine calculation for zero-latency responsiveness
     useEffect(() => {

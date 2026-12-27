@@ -77,32 +77,9 @@ export function calculateBearing(lat1: number, lng1: number, lat2: number, lng2:
 }
 
 /**
- * OSRM Snap-to-Road (/nearest/v1/driving) - 100% Free Open-Source Road Snapping
+ * Returns the Kalman-filtered GPS coordinate directly (zero public OSRM demo calls).
  */
 export async function snapToNearestRoad(loc: EnhancedLocation): Promise<EnhancedLocation> {
-    try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1500);
-        const res = await fetch(
-            `https://router.project-osrm.org/nearest/v1/driving/${loc.lng},${loc.lat}?number=1`,
-            { signal: controller.signal }
-        );
-        clearTimeout(timer);
-        if (res.ok) {
-            const data = await res.json();
-            const wp = data?.waypoints?.[0];
-            if (wp && Array.isArray(wp.location) && wp.distance <= 35) {
-                return {
-                    ...loc,
-                    lng: wp.location[0],
-                    lat: wp.location[1],
-                    snappedToRoad: true,
-                };
-            }
-        }
-    } catch {
-        // Fallback to Kalman filtered coordinate
-    }
     return loc;
 }
 

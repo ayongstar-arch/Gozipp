@@ -4,17 +4,7 @@
  * No login, no app install. Polls the read-only share endpoint every 5 seconds.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
-
-const SharedTripMap = dynamic(() => import('@/components/SharedTripMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="w-full h-full bg-[#0b1220] flex items-center justify-center text-slate-400 text-sm">
-      กำลังโหลดแผนที่...
-    </div>
-  ),
-});
 
 interface SharedTrip {
   status: string;
@@ -114,23 +104,56 @@ export default function PublicTrackPage() {
         </div>
       ) : (
         <>
-          {/* Map */}
-          <div className="flex-1 relative">
+          {/* Clean Safety Card (Zero Real-time Map Tiles + External Google Maps Pin Link) */}
+          <div className="flex-1 overflow-y-auto p-5 flex flex-col justify-center gap-4 bg-gradient-to-b from-[#04070B] via-[#071622] to-[#0a1520]">
             {trip ? (
-              <SharedTripMap
-                pickup={trip.pickup}
-                destination={trip.destination}
-                driver={trip.driverLocation}
-                serviceType={trip.serviceType}
-                phase={phase}
-              />
+              <div className="rounded-3xl bg-[#0e2433]/90 border border-slate-700/70 p-5 space-y-4 shadow-xl">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-900/90 flex items-center justify-center text-2xl shrink-0">
+                    {st.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className={`text-base font-black ${st.color}`}>{st.label}</div>
+                    {trip.driverLocation?.updatedAt && trip.isActive && (
+                      <div className="text-xs text-slate-400">
+                        พิกัดรถล่าสุด {ago(trip.driverLocation.updatedAt, trip.serverTime)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {(() => {
+                  const latestPt = trip.driverLocation || trip.pickup;
+                  if (!latestPt) return null;
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="rounded-2xl bg-slate-950/70 border border-slate-800 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
+                        <span className="text-slate-400">
+                          {trip.driverLocation ? 'พิกัดรถล่าสุด' : 'พิกัดจุดรับ'}
+                        </span>
+                        <span className="font-mono font-bold text-[#00e58b]">
+                          {latestPt.lat.toFixed(5)}, {latestPt.lng.toFixed(5)}
+                        </span>
+                      </div>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${latestPt.lat},${latestPt.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full min-h-12 rounded-2xl bg-[#00e58b] hover:bg-[#00d075] text-[#041a12] font-black text-sm flex items-center justify-center gap-2 transition-colors"
+                      >
+                        🧭 เปิดดูพิกัดล่าสุดบน Google Maps (ฟรี)
+                      </a>
+                    </div>
+                  );
+                })()}
+              </div>
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-slate-400 text-sm">
+              <div className="w-full py-12 flex items-center justify-center text-slate-400 text-sm">
                 กำลังโหลดข้อมูลการเดินทาง...
               </div>
             )}
             {error && trip && (
-              <div className="absolute top-3 left-3 right-3 z-[500] bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs rounded-xl px-3 py-2">
+              <div className="bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs rounded-xl px-3 py-2">
                 {error}
               </div>
             )}

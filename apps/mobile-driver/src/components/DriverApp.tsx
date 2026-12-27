@@ -19,7 +19,6 @@ import VehicleManager from './VehicleManager';
 import TripSummaryModal, { CompletedTrip } from './TripSummaryModal';
 import { useDriverWellbeing } from '../hooks/useDriverWellbeing';
 
-const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
 
 interface DriverAppProps {
@@ -47,8 +46,11 @@ interface DriverJob {
 type TripPhase = 'TO_PICKUP' | 'TO_DEST';
 
 // Free Google Maps navigation (Maps URLs scheme — no API key, no billing).
-const buildGoogleMapsUrl = (lat: number, lng: number): string =>
-    `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+// MOTO uses two-wheeler mode; TAXI uses driving mode.
+const buildGoogleMapsUrl = (lat: number, lng: number, serviceType?: string): string => {
+    const mode = String(serviceType || '').toUpperCase() === 'TAXI' ? 'driving' : 'two-wheeler';
+    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=${mode}`;
+};
 
 const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): number => {
     const R = 6371;
@@ -2315,57 +2317,98 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 {(() => {
                                     const target = tripPhase === 'TO_PICKUP' ? activeJob?.pickup : activeJob?.destination;
                                     if (!target) return null;
+                                    const isTaxi = activeJob?.serviceType === 'TAXI';
                                     return (
                                         <a
-                                            href={buildGoogleMapsUrl(target.lat, target.lng)}
+                                            href={buildGoogleMapsUrl(target.lat, target.lng, activeJob?.serviceType)}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="mt-3 inline-flex items-center gap-2 bg-white text-emerald-700 font-black px-5 py-3 rounded-2xl text-base shadow-lg active:scale-95 transition-transform"
+                                            className="mt-3 w-full inline-flex items-center justify-center gap-2 bg-white text-emerald-800 font-black px-5 py-3.5 rounded-2xl text-base shadow-lg active:scale-95 transition-transform"
                                         >
-                                            🧭 นำทางด้วย Google Maps (ฟรี)
+                                            🧭 เปิด Google Maps นำทาง{tripPhase === 'TO_PICKUP' ? 'ไปรับผู้โดยสาร' : 'ไปจุดส่ง'} ({isTaxi ? 'รถยนต์' : 'มอเตอร์ไซค์'} • ฟรี)
                                         </a>
                                     );
                                 })()}
                             </div>
                         </div>
 
-                        {/* Real Map View */}
-                        <div className="flex-1 relative">
-                            <LiveMapView
-                                myLocation={driverData?.location || null}
-                                pickupLocation={matchedRider?.location || null}
-                                destinationLocation={matchedRider?.destination || null}
-                                userType="DRIVER"
-                                showRoute={true}
-                            />
-
-                            {offRouteAlert?.active && (
-                                <div
-                                    role="alert"
-                                    aria-live="assertive"
-                                    className="absolute top-4 left-4 right-4 z-[1002] bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3"
-                                >
-                                    <span className="text-lg shrink-0" aria-hidden="true">⚠️</span>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="font-black text-sm">คุณออกนอกเส้นทางที่แนะนำ</div>
-                                        <div className="text-[11px] text-red-100 mt-0.5">
-                                            ห่างจากเส้นทางประมาณ{' '}
-                                            {offRouteAlert.distanceM >= 1000
-                                                ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
-                                                : `${Math.round(offRouteAlert.distanceM)} ม.`}
-                                            {' '}• โปรดกลับเข้าสู่เส้นทางหรือแจ้งผู้โดยสาร
-                                        </div>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setOffRouteAlert(null)}
-                                        aria-label="ปิดการแจ้งเตือน"
-                                        className="shrink-0 text-white/80 hover:text-white font-bold px-2"
+                        {/* Clean Mission Card (Zero Real-time Map Tiles — Saves Battery & Data) */}
+                        <div className="flex-1 relative flex flex-col bg-slate-950 overflow-hidden">
+                            <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-40">
+                                {offRouteAlert?.active && (
+                                    <div
+                                        role="alert"
+                                        aria-live="assertive"
+                                        className="bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3"
                                     >
-                                        ✕
-                                    </button>
+                                        <span className="text-lg shrink-0" aria-hidden="true">⚠️</span>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="font-black text-sm">คุณออกนอกเส้นทางที่แนะนำ</div>
+                                            <div className="text-[11px] text-red-100 mt-0.5">
+                                                ห่างจากเส้นทางประมาณ{' '}
+                                                {offRouteAlert.distanceM >= 1000
+                                                    ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
+                                                    : `${Math.round(offRouteAlert.distanceM)} ม.`}
+                                                {' '}• โปรดกลับเข้าสู่เส้นทางหรือแจ้งผู้โดยสาร
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOffRouteAlert(null)}
+                                            aria-label="ปิดการแจ้งเตือน"
+                                            className="shrink-0 text-white/80 hover:text-white font-bold px-2"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* Pickup GPS Card */}
+                                <div className={`rounded-2xl p-4 border ${tripPhase === 'TO_PICKUP' ? 'bg-emerald-950/30 border-emerald-500/40' : 'bg-slate-900/90 border-slate-800'}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                        <span className="text-xs font-bold text-emerald-400">📍 จุดรับผู้โดยสาร (GPS ที่แชร์)</span>
+                                        {driverData?.location && activeJob?.pickup && (
+                                            <span className="text-xs font-mono font-bold text-white bg-emerald-600/30 border border-emerald-500/40 px-2 py-0.5 rounded-full">
+                                                อีก ~{formatDist(haversineKm(driverData.location.lat, driverData.location.lng, activeJob.pickup.lat, activeJob.pickup.lng))}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-base font-bold text-white leading-snug">
+                                        {activeJob?.pickup?.address || 'ตามพิกัด GPS ผู้โดยสาร'}
+                                    </div>
+                                    {activeJob?.message && (
+                                        <div className="mt-2 rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 text-xs text-amber-300 font-semibold">
+                                            จุดสังเกต: {activeJob.message}
+                                        </div>
+                                    )}
+                                    {activeJob?.pickup && (
+                                        <div className="mt-2 text-[11px] font-mono text-slate-400">
+                                            พิกัด: {activeJob.pickup.lat.toFixed(6)}, {activeJob.pickup.lng.toFixed(6)}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
+
+                                {/* Destination Card */}
+                                <div className={`rounded-2xl p-4 border ${tripPhase === 'TO_DEST' ? 'bg-sky-950/30 border-sky-500/40' : 'bg-slate-900/90 border-slate-800'}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                        <span className="text-xs font-bold text-sky-400">🏁 จุดส่งปลายทาง</span>
+                                        {activeJob && activeJob.distanceKm > 0 && (
+                                            <span className="text-xs font-mono font-bold text-slate-200">
+                                                ระยะทริป ~{formatDist(activeJob.distanceKm)}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-base font-bold text-white leading-snug">
+                                        {activeJob?.destination?.address || 'ผู้โดยสารแจ้งปลายทางเมื่อขึ้นรถ • กดมิเตอร์ตามจริง'}
+                                    </div>
+                                    {activeJob && activeJob.fare > 0 && (
+                                        <div className="mt-2 text-xs text-slate-300 flex items-center justify-between border-t border-slate-800 pt-2">
+                                            <span>ค่าโดยสารประมาณการ (GP 0%)</span>
+                                            <span className="font-mono font-black text-emerald-400 text-sm">฿{activeJob.fare}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
 
                             {/* Controls Overlay */}
                             <div className="absolute bottom-4 left-4 right-4 space-y-2 z-[1001]">

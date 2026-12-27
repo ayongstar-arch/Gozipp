@@ -4,7 +4,7 @@
  */
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createTopup, saveTopupQr, useTopupPackages, type TopupPayment } from '@/features/wallet/topup';
 import dynamic from 'next/dynamic';
 import { useRideStore } from '../../stores/rideStore';
@@ -52,16 +52,25 @@ import { takeRememberedPass } from '../pass/offer';
 import { useActivePass, usePassStore } from '../pass/passStore';
 import { useT } from '@/lib/i18n';
 
-// Dynamic import for Leaflet map to prevent SSR errors
-const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), {
+// On-demand static pickup pin modal (loaded only when passenger taps "ตรวจหมุดบนแผนที่")
+const PickupPinModal = dynamic(() => import('@/components/PickupPinModal'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full bg-[#1c1d1e] flex flex-col items-center justify-center text-slate-400 gap-2">
-      <div className="w-6 h-6 border-2 border-[#00e58b]/30 border-t-[#00e58b] rounded-full animate-spin" />
-      <span className="text-xs font-medium text-slate-400">กำลังโหลดแผนที่ GoZipp...</span>
+    <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center text-slate-200 text-sm">
+      กำลังเปิดแผนที่...
     </div>
   ),
 });
+
+const movedMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+};
 
 // Default coords fallback
 const DEFAULT_COORDS = { lat: 13.738, lng: 100.562 };
@@ -222,6 +231,9 @@ export default function HomeView() {
   const [nearbyCount, setNearbyCount] = useState<number | null>(null);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showPickupPickerModal, setShowPickupPickerModal] = useState(false);
+  const [showPinMapModal, setShowPinMapModal] = useState(false);
+  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showInsufficientPointsModal, setShowInsufficientPointsModal] = useState(false);
   const [showQuickTopupModal, setShowQuickTopupModal] = useState(false);
   const [quickTopupStep, setQuickTopupStep] = useState<'INPUT' | 'QR'>('INPUT');
@@ -299,11 +311,16 @@ export default function HomeView() {
     }
   }, [selectedTaxiDest, myLocation]);
 
-  // Handle Taxi Destination Search (Instant local filter + OpenStreetMap geocoding fallback)
+  // Handle Taxi Destination Search (Instant local filter + debounced backend cached geocoding)
   const handleTaxiDestSearch = useCallback(async (query: string) => {
     setTaxiDestQuery(query);
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
     if (!query.trim()) {
       setTaxiDestSuggestions([]);
+      setIsSearchingTaxiDest(false);
       return;
     }
     const q = query.trim().toLowerCase();
@@ -313,34 +330,37 @@ export default function HomeView() {
     setTaxiDestSuggestions(localMatches);
 
     if (query.trim().length >= 3) {
-      try {
-        setIsSearchingTaxiDest(true);
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=th&limit=5&accept-language=th`,
-          { headers: { Accept: 'application/json' } }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            const osmResults: TaxiLandmark[] = data.map((item: any) => ({
-              name: item.display_name.split(',')[0],
-              lat: parseFloat(item.lat),
-              lng: parseFloat(item.lon),
-              address: item.display_name,
-              category: '📍 สถานที่',
-            }));
-            setTaxiDestSuggestions(prev => {
-              const names = new Set(prev.map(p => p.name));
-              const additions = osmResults.filter(o => !names.has(o.name));
-              return [...prev, ...additions];
-            });
+      searchDebounceRef.current = setTimeout(async () => {
+        try {
+          setIsSearchingTaxiDest(true);
+          const res = await fetch(
+            `/api/v1/map/search?q=${encodeURIComponent(query.trim())}&limit=6`,
+            { headers: { Accept: 'application/json' } }
+          );
+          if (res.ok) {
+            const payload = await res.json();
+            const rows = Array.isArray(payload?.results) ? payload.results : [];
+            if (rows.length > 0) {
+              const mapped: TaxiLandmark[] = rows.map((item: any) => ({
+                name: item.name,
+                lat: Number(item.lat),
+                lng: Number(item.lng),
+                address: item.address,
+                category: item.category || '📍 สถานที่',
+              }));
+              setTaxiDestSuggestions(prev => {
+                const names = new Set(prev.map(p => p.name));
+                const additions = mapped.filter(o => !names.has(o.name));
+                return [...prev, ...additions];
+              });
+            }
           }
+        } catch {
+          // Fallback to local
+        } finally {
+          setIsSearchingTaxiDest(false);
         }
-      } catch {
-        // Fallback to local
-      } finally {
-        setIsSearchingTaxiDest(false);
-      }
+      }, 400);
     }
   }, []);
 
@@ -385,78 +405,66 @@ export default function HomeView() {
   const [detectedRoad, setDetectedRoad] = useState<string>('');
   const [detectedArea, setDetectedArea] = useState<string>('');
 
-  // Reverse Geocoding helper (Thai Language)
+  // Cached backend Reverse Geocoding helper (Thai Language, 0 direct Nominatim calls)
   const fetchAddressFromCoords = useCallback(async (lat: number, lng: number) => {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const timeoutId = setTimeout(() => controller.abort(), 4500);
 
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=th`,
+        `/api/v1/map/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
         { signal: controller.signal }
       );
       clearTimeout(timeoutId);
 
       if (res.ok) {
         const data = await res.json();
-        const addr = data.address;
-        if (addr) {
-          const road = addr.road || addr.pedestrian || addr.highway || '';
-          const district =
-            addr.subdistrict || addr.suburb || addr.municipality || addr.district || addr.city_district || addr.city || '';
+        const road = data.road || '';
+        const district = data.district || '';
 
-          if (road) setDetectedRoad(road);
-          if (district) setDetectedArea(district);
+        if (road) setDetectedRoad(road);
+        if (district) setDetectedArea(district);
 
-          // Update main address banner
-          if (road && district) {
-            setCurrentAddress(`${road}, ${district}`);
-          } else if (district) {
-            setCurrentAddress(district);
-          } else if (data.display_name) {
-            const parts = data.display_name.split(',').map((s: string) => s.trim());
-            setCurrentAddress(`${parts[0] || 'ตำแหน่งของคุณ'}`);
-          }
-
-          // DYNAMICALLY GENERATE RELEVANT LOCAL PICKUP CHIPS
-          const chips: string[] = [];
-
-          if (road) {
-            if (road.includes('ซอย')) {
-              chips.push(`ปาก${road}`);
-            } else if (road.includes('ถนน')) {
-              chips.push(`ริม${road}`);
-            } else {
-              chips.push(`ปากซอย ${road}`);
-            }
-          } else {
-            chips.push('หน้าปากซอย');
-          }
-
-          if (district) {
-            const cleanArea = district
-              .replace('เทศบาลตำบล', '')
-              .replace('เทศบาลนคร', '')
-              .replace('ตำบล', '')
-              .trim();
-            if (cleanArea) {
-              chips.push(`หน้า ${cleanArea}`);
-            }
-          }
-
-          chips.push('หน้าคอนโด / หมู่บ้าน');
-          chips.push('หน้าร้าน 7-Eleven');
-          chips.push('ป้อม รปภ. / ใต้ตึก');
-
-          setDynamicChips(chips);
+        if (data.shortAddress) {
+          setCurrentAddress(data.shortAddress);
+        } else if (road && district) {
+          setCurrentAddress(`${road}, ${district}`);
+        } else if (district) {
+          setCurrentAddress(district);
+        } else if (data.displayName) {
+          const parts = String(data.displayName).split(',').map((s: string) => s.trim());
+          setCurrentAddress(`${parts[0] || 'ตำแหน่งของคุณ'}`);
         }
+
+        const chips: string[] = [];
+        if (road) {
+          if (road.includes('ซอย')) chips.push(`ปาก${road}`);
+          else if (road.includes('ถนน')) chips.push(`ริม${road}`);
+          else chips.push(`ปากซอย ${road}`);
+        } else {
+          chips.push('หน้าปากซอย');
+        }
+
+        if (district) {
+          const cleanArea = district
+            .replace('เทศบาลตำบล', '')
+            .replace('เทศบาลนคร', '')
+            .replace('ตำบล', '')
+            .trim();
+          if (cleanArea) chips.push(`หน้า ${cleanArea}`);
+        }
+
+        chips.push('หน้าคอนโด / หมู่บ้าน');
+        chips.push('หน้าร้าน 7-Eleven');
+        chips.push('ป้อม รปภ. / ใต้ตึก');
+        setDynamicChips(chips);
       }
     } catch {
       // Keep sensible fallback
     }
   }, []);
 
-  // Real-time GPS Watcher
+  // GPS Watcher gated by >= 40m movement to avoid redundant geocoding requests
   useEffect(() => {
     if (!navigator.geolocation) {
       setToastMessage('⚠️ เบราว์เซอร์ไม่รองรับ GPS');
@@ -464,46 +472,61 @@ export default function HomeView() {
     }
 
     let isMounted = true;
+    const applyFix = (lat: number, lng: number, force = false) => {
+      if (!isMounted) return;
+      const prev = lastGeocodedRef.current;
+      if (!force && prev && movedMeters(prev, { lat, lng }) < 40) {
+        return;
+      }
+      lastGeocodedRef.current = { lat, lng };
+      setMyLocation({ lat, lng });
+      setIsGpsLocked(true);
+      void fetchAddressFromCoords(lat, lng);
+    };
 
     // 1. Initial Quick Fetch
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (!isMounted) return;
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setMyLocation({ lat, lng });
-        setIsGpsLocked(true);
-        fetchAddressFromCoords(lat, lng);
-      },
-      () => {
-        // Fallback silently
-      },
+      (pos) => applyFix(pos.coords.latitude, pos.coords.longitude, true),
+      () => {},
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
     );
 
-    // 2. Continuous Active Watcher
+    // 2. Movement-gated Active Watcher
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        if (!isMounted) return;
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setMyLocation({ lat, lng });
-        setIsGpsLocked(true);
-        fetchAddressFromCoords(lat, lng);
-      },
+      (pos) => applyFix(pos.coords.latitude, pos.coords.longitude, false),
       (err) => {
-        if (err.code === 1) {
-          setIsGpsLocked(false);
-        }
+        if (err.code === 1) setIsGpsLocked(false);
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
     );
 
     return () => {
       isMounted = false;
       navigator.geolocation.clearWatch(watchId);
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
+
+  // One-shot nearby driver count (replaces continuous background map polling)
+  const nearbyKeyLat = myLocation ? myLocation.lat.toFixed(3) : '';
+  const nearbyKeyLng = myLocation ? myLocation.lng.toFixed(3) : '';
+  useEffect(() => {
+    if (!nearbyKeyLat || !nearbyKeyLng) return;
+    let active = true;
+    fetch(
+      `/api/v1/passenger/nearby-drivers?lat=${encodeURIComponent(nearbyKeyLat)}&lng=${encodeURIComponent(nearbyKeyLng)}&radiusKm=5&serviceType=${encodeURIComponent(selectedService)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data)) setNearbyCount(data.length);
+      })
+      .catch(() => {
+        if (active) setNearbyCount(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [nearbyKeyLat, nearbyKeyLng, selectedService, triggerRecenter]);
 
   // Sync nearest station from live unified Admin StationService (/api/v1/passenger/stations) with offline fallback
   useEffect(() => {
@@ -1051,20 +1074,9 @@ export default function HomeView() {
   }, [quickTopupStep, quickPaymentData, checkQuickPayment]);
 
   return (
-    <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none">
-      {/* 1. FULL BACKGROUND DARK MAP */}
-      <div className="absolute inset-0 z-0 pointer-events-auto">
-        <PassengerHomeMap
-          center={mapCenter}
-          triggerRecenter={triggerRecenter}
-          selectedService={selectedService}
-          isSearching={isSearching}
-          onNearbyCount={setNearbyCount}
-        />
-      </div>
-
-      {/* 2. TOP FLOATING CARDS (Sleek & Compact) */}
-      <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-2.5 space-y-2 shrink-0 pointer-events-none w-full max-w-full min-w-0 box-border">
+    <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none bg-gradient-to-b from-[#040d14] via-[#071622] to-[#091b27]">
+      {/* 1. CLEAN CARD HEADER & GPS PICKUP HANDOFF (No background real-time map tiles) */}
+      <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-3 space-y-2.5 shrink-0 w-full max-w-full min-w-0 box-border">
         {/* Header Bar */}
         <div className="flex items-center justify-between pointer-events-auto w-full max-w-full min-w-0">
           {/* Logo (Official GoZipp Branding - High-Res Horizontal Transparent) */}
@@ -1133,11 +1145,19 @@ export default function HomeView() {
           <div className="flex items-center gap-2.5">
             <MapPin aria-hidden="true" className="w-6 h-6 text-[#00e58b] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-slate-300">
-                {t('จุดรับของคุณ')}
-                {!isGpsLocked && <> · {t('GPS กำลังตรวจจับสัญญาณ')}</>}
+              <div className="text-xs flex items-center gap-1.5 flex-wrap">
+                {isGpsLocked ? (
+                  <span className="text-[#00e58b] font-semibold">● แชร์พิกัด GPS ให้คนขับพร้อมนำทาง</span>
+                ) : (
+                  <span className="text-amber-300 font-semibold">● {t('GPS กำลังตรวจจับสัญญาณ')}</span>
+                )}
               </div>
               <div className="text-base font-bold text-white truncate">{currentAddress}</div>
+              {myLocation && isGpsLocked && (
+                <div className="text-[11px] font-mono text-slate-400">
+                  {myLocation.lat.toFixed(5)}, {myLocation.lng.toFixed(5)}
+                </div>
+              )}
             </div>
             <button
               onClick={handleRecenter}
@@ -1180,6 +1200,9 @@ export default function HomeView() {
                 </button>
               );
             })}
+            <button type="button" onClick={() => setShowPinMapModal(true)} className="text-sm font-bold px-4 rounded-full shrink-0 whitespace-nowrap text-sky-300 bg-[#163449] border border-sky-400/30">
+              📍 ตรวจหมุดบนแผนที่
+            </button>
             <button onClick={() => setShowPickupPickerModal(true)} className="text-sm font-bold px-4 rounded-full shrink-0 whitespace-nowrap text-[#00e58b] bg-[#163449]">
               {t('เลือกจุดในพื้นที่')}
             </button>
@@ -1299,37 +1322,50 @@ export default function HomeView() {
               <div className="space-y-2">
                 {/* Selected Destination Pill OR Search Input */}
                 {selectedTaxiDest ? (
-                  <div className="flex items-center justify-between bg-amber-950/40 border border-amber-500/40 rounded-xl p-2.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 text-sm">
-                        🎯
+                  <div className="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 text-sm">
+                          🎯
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white truncate">{selectedTaxiDest.name}</div>
+                          {selectedTaxiDest.address && (
+                            <div className="text-[11px] text-slate-400 truncate">{selectedTaxiDest.address}</div>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-black text-white truncate">{selectedTaxiDest.name}</div>
-                        {taxiFareEstimate && (
-                          <div className="text-xs text-amber-300 font-bold flex items-center gap-1.5 mt-0.5">
-                            <span>{taxiFareEstimate.roadKm} กม.</span>
-                            <span>•</span>
-                            <span>~{taxiFareEstimate.durationMins} นาที</span>
-                            <span>•</span>
-                            <span className="text-emerald-400 font-black">
-                              มิเตอร์ประมาณ ฿{taxiFareEstimate.minFare} - ฿{taxiFareEstimate.maxFare}
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTaxiDest(null);
+                          setTaxiDestQuery('');
+                        }}
+                        className="text-slate-400 hover:text-red-400 p-1 text-xs shrink-0"
+                        title="เปลี่ยนจุดหมาย"
+                      >
+                        ✕
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedTaxiDest(null);
-                        setTaxiDestQuery('');
-                      }}
-                      className="text-slate-400 hover:text-red-400 p-1 text-xs shrink-0"
-                      title="เปลี่ยนจุดหมาย"
-                    >
-                      ✕
-                    </button>
+                    {taxiFareEstimate && (
+                      <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="text-slate-300">ระยะทางโดยประมาณ</span>
+                          <span className="font-mono font-bold text-amber-300">
+                            ~{taxiFareEstimate.roadKm} กม. (~{taxiFareEstimate.durationMins} นาที)
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="text-slate-300">ค่ามิเตอร์ ขบ. คร่าวๆ</span>
+                          <span className="font-mono font-black text-emerald-400 text-sm">
+                            ฿{taxiFareEstimate.minFare} – ฿{taxiFareEstimate.maxFare}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          คำนวณเบื้องต้นตามอัตราค่าโดยสารแท็กซี่ ขบ. • ชำระตามมิเตอร์จริงกับคนขับโดยตรง (GP 0%)
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div>
@@ -2544,6 +2580,22 @@ export default function HomeView() {
             </button>
           </div>
         </div>
+      )}
+
+      {showPinMapModal && (
+        <PickupPinModal
+          initialCoords={mapCenter}
+          onClose={() => setShowPinMapModal(false)}
+          onConfirm={(coords) => {
+            lastGeocodedRef.current = coords;
+            setMyLocation(coords);
+            setIsGpsLocked(true);
+            setShowPinMapModal(false);
+            setTriggerRecenter((prev) => prev + 1);
+            void fetchAddressFromCoords(coords.lat, coords.lng);
+            setToastMessage('📍 อัปเดตหมุดจุดรับเรียบร้อยแล้ว');
+          }}
+        />
       )}
     </div>
   );
