@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronRight } from 'lucide-react';
-import PassPricing, { passButtonClass } from '@/features/pass/PassPricing';
+import PassPricing from '@/features/pass/PassPricing';
 import { rememberPass } from '@/features/pass/offer';
 import type { PassPackage } from '@/features/pass/passStore';
 
@@ -45,7 +43,6 @@ export default function PricingSection() {
             <PassPricing
               packages={catalog.packages}
               trialDays={catalog.trialDays}
-              trial={{ action: <Link href="/passenger" className={passButtonClass}>เริ่มใช้ฟรี <ChevronRight className="h-4 w-4" aria-hidden /></Link> }}
               onSelect={(id) => {
                 rememberPass(id);
                 router.push('/passenger');

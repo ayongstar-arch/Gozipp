@@ -120,13 +120,6 @@ const PassModal: React.FC<{ onClose: () => void; initialPackageId?: string | nul
             <PassPricing
               packages={pass.packages}
               trialDays={pass.trialDays}
-              trial={pass.onTrial ? {
-                action: (
-                  <div className="rounded-xl bg-green-100 py-3 text-sm font-bold text-green-800">
-                    {t('กำลังใช้อยู่')} · {t('เหลือ')} {pass.daysLeft} {t('วัน')}
-                  </div>
-                ),
-              } : undefined}
               busyId={busyId}
               onSelect={createQr}
             />

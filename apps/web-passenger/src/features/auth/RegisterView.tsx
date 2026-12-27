@@ -3,7 +3,6 @@ import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useFirebasePhoneAuth } from '../../hooks/useFirebasePhoneAuth';
-import { TRIAL_BADGE } from '../pass/offer';
 import { motion } from 'framer-motion';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp, resolveOtpProvider } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
@@ -456,24 +455,6 @@ const RegisterView: React.FC = () => {
             {!otpStep ? (
               /* STEP 1: Name + Phone */
               <div className="space-y-4">
-                {/* Active New Passenger Promotion Banner */}
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 p-3.5 rounded-2xl mb-1 text-xs flex items-center justify-between backdrop-blur-md shadow-sm"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-base">🎁</span>
-                      <div>
-                        <span className="font-bold text-white block">{t('สิทธิพิเศษสมัครผู้โดยสารใหม่')}</span>
-                        <span className="text-xs text-emerald-400">{t('เริ่มนับทันทีที่ลงทะเบียน ไม่ต้องชำระเงินก่อน')}</span>
-                      </div>
-                    </div>
-                    <span className="font-black text-[#39B54A] bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30 text-xs shrink-0">
-                      {t(TRIAL_BADGE)}
-                    </span>
-                  </motion.div>
-
                 <label className="block relative">
                   <span className="absolute -top-3 left-6 bg-black px-2 text-xs font-bold text-[#A3FF3F] uppercase tracking-wider z-10">{t('ชื่อ-นามสกุล')}</span>
                   <input

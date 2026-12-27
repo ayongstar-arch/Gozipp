@@ -3,11 +3,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { ListOrdered, Bike, ChevronRight, ChevronDown } from 'lucide-react';
-import { TRIAL_DAYS } from '@/features/pass/offer';
 
 export default function HowItWorksSection() {
   const passengerSteps = [
-    { type: 'image', src: '/images/step-p1.webp', title: 'สมัครและเริ่มใช้ฟรี', desc: `ผู้โดยสารใหม่ใช้ฟรี ${TRIAL_DAYS} วัน` },
+    { type: 'image', src: '/images/step-p1.webp', title: 'สมัครเข้าใช้งาน', desc: 'ยืนยันเบอร์มือถือและตั้งรหัส PIN' },
     { type: 'image', src: '/images/step-p2.webp', title: 'ค้นหา / เรียกวิน', desc: 'เลือกระบุจุดรับส่งที่ต้องการ' },
     { type: 'image', src: '/images/step-p3.webp', title: 'พบคนขับและเดินทาง', desc: 'ติดตามและเดินทางอย่างปลอดภัย' },
   ];

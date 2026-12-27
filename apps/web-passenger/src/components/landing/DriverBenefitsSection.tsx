@@ -2,7 +2,6 @@
 
 import { motion } from 'framer-motion';
 import { Bike, Map, CalendarClock, QrCode, MessageCircle, Wallet } from 'lucide-react';
-import { TRIAL_BADGE } from '@/features/pass/offer';
 
 export default function DriverBenefitsSection() {
   const benefits = [
@@ -110,7 +109,7 @@ export default function DriverBenefitsSection() {
               className="absolute bottom-[10%] right-[15%] w-[200px] bg-gray-900 border border-gray-700 rounded-3xl p-5 shadow-2xl z-10 text-center"
             >
               <div className="text-white font-bold font-kanit mb-1">สแกนเรียกพี่วิน</div>
-              <div className="text-gray-400 text-xs font-kanit mb-4">{TRIAL_BADGE}</div>
+              <div className="text-gray-400 text-xs font-kanit mb-4">สแกนเข้าใช้งานได้ทันที</div>
               <div className="bg-white p-2 rounded-xl inline-block mb-3">
                 <QrCode className="w-24 h-24 text-black" />
               </div>

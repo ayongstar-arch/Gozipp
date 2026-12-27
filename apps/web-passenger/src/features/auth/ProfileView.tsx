@@ -91,7 +91,7 @@ const ProfileView: React.FC = () => {
       try {
         await navigator.share({
           title: t('ชวนเพื่อนใช้ GoZipp'),
-          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GoZipp! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} ผู้โดยสารใหม่ใช้ฟรี 14 วัน`,
+          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GoZipp! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode}`,
           url: inviteUrl,
         });
       } catch {

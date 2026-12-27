@@ -37,7 +37,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
       try {
         await navigator.share({
           title: t('ชวนเพื่อนใช้ GOZIPP'),
-          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GOZIPP! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} ผู้โดยสารใหม่ใช้ฟรี 14 วัน`,
+          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GOZIPP! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode}`,
           url: inviteUrl,
         });
       } catch (err) {

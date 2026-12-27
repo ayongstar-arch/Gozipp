@@ -46,7 +46,7 @@ export default function AppPreviewSection() {
               {[
                 PLAY_STORE_URL || APP_STORE_URL ? 'รองรับทั้ง iOS และ Android' : 'ใช้งานผ่านเว็บได้ทันที ทั้ง iOS และ Android',
                 'สลับโหมดผู้โดยสาร-คนขับได้ในแอปเดียว',
-                'ผู้โดยสารใหม่ใช้ฟรี 14 วัน ไม่ตัดเงินเอง'
+                'เลือกแพ็กเกจตามวันใช้งานจริง ไม่ตัดเงินอัตโนมัติ'
               ].map((text, i) => (
                 <li key={i} className="flex items-center gap-3 text-gray-300 font-kanit font-medium text-lg">
                   <div className="w-6 h-6 rounded-full bg-[#A3FF3F]/20 flex items-center justify-center shrink-0">
