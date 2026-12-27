@@ -35,7 +35,7 @@ const MOBILE_QUICK_TABS: Array<{
   icon: React.ElementType;
 }> = [
   { id: 'dashboard', label: 'ภาพรวม', perm: 'view_dashboard', icon: LayoutDashboard },
-  { id: 'warroom', label: 'แผนที่สด', perm: 'view_warroom', icon: Radio },
+  { id: 'warroom', label: 'แผนที่', perm: 'view_warroom', icon: Radio },
   { id: 'kyc', label: 'อนุมัติรถ', perm: 'manage_kyc', icon: UserCheck },
   { id: 'safety', label: 'ศูนย์ SOS', perm: 'manage_safety', icon: ShieldAlert },
   { id: 'audit', label: 'Audit', perm: 'view_audit', icon: Shield },

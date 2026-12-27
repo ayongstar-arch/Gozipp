@@ -38,13 +38,18 @@ const MapBoard: React.FC<MapBoardProps> = ({ drivers, riders }) => {
         center={[MAP_CENTER.lat, MAP_CENTER.lng]} 
         zoom={13} 
         scrollWheelZoom={true} 
+        className="gozipp-osm-dark"
         style={{ height: "100%", width: "100%", background: '#0f172a' }}
-        attributionControl={false}
+        attributionControl={true}
       >
-        {/* Dark Matter Tiles (Professional Look) */}
+        {/* OpenStreetMap Tiles (0 THB, On-Demand Loading) */}
         <TileLayer
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          maxZoom={19}
+          updateWhenIdle={true}
+          updateWhenZooming={false}
+          keepBuffer={2}
         />
 
         {/* DRIVERS */}

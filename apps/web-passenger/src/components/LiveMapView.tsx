@@ -241,13 +241,19 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
                 center={[center.lat, center.lng]}
                 zoom={15}
                 scrollWheelZoom={true}
+                className="gozipp-osm-dark"
                 style={{ height: '100%', width: '100%', background: '#0f172a' }}
-                attributionControl={false}
+                attributionControl={true}
                 zoomControl={false}
             >
-                {/* Dark Map Tiles (100% Free CartoDB Dark Matter) */}
+                {/* OpenStreetMap Tiles (0 THB, On-Demand Loading) */}
                 <TileLayer
-                    url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                    url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    maxZoom={19}
+                    updateWhenIdle={true}
+                    updateWhenZooming={false}
+                    keepBuffer={2}
                 />
 
                 {/* Auto-fit bounds */}

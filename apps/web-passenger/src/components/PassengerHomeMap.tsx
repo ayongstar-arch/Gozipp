@@ -179,12 +179,15 @@ export default function PassengerHomeMap({
     };
 
     void fetchNearby();
-    const poll = setInterval(fetchNearby, 8000);
+    const pollMs = isSearching ? 10_000 : 30_000;
+    const poll = setInterval(() => {
+      if (!document.hidden) void fetchNearby();
+    }, pollMs);
     return () => {
       active = false;
       clearInterval(poll);
     };
-  }, [center.lat, center.lng, selectedService, onNearbyCount]);
+  }, [center.lat, center.lng, selectedService, isSearching, onNearbyCount]);
 
   return (
     <div className="w-full h-full relative bg-[#1c1d1e] overflow-hidden">
@@ -193,16 +196,20 @@ export default function PassengerHomeMap({
         zoom={15}
         scrollWheelZoom={true}
         zoomControl={false}
-        attributionControl={false}
-        className="w-full h-full"
-        style={{ width: '100%', height: '100%', background: '#1c1d1e' }}
+        attributionControl={true}
+        className="w-full h-full gozipp-osm-dark"
+        style={{ width: '100%', height: '100%', background: '#0f172a' }}
       >
         <MapController center={[center.lat, center.lng]} triggerRecenter={triggerRecenter} />
 
-        {/* ESRI World Dark Gray Canvas: High-speed, 100% Free, ZERO Watermark */}
+        {/* OpenStreetMap Standard Tiles: 0 THB, Thai street labels up to zoom 19, On-Demand Loading */}
         <TileLayer
-          url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-          maxZoom={16}
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          maxZoom={19}
+          updateWhenIdle={true}
+          updateWhenZooming={false}
+          keepBuffer={2}
         />
 
         {/* Progressive Search Radius Ring & Uber H3 Hexagonal Spatial Grid */}

@@ -102,7 +102,8 @@ export default function LiveWarRoom() {
   const [serviceFilter, setServiceFilter] = useState<'ALL' | 'MOTO' | 'TAXI'>('ALL');
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showStations, setShowStations] = useState(true);
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [mapTheme, setMapTheme] = useState<'dark' | 'light'>('dark');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -130,35 +131,31 @@ export default function LiveWarRoom() {
   }, []);
 
   useEffect(() => {
-    fetchWarRoomData();
-    const onRealtime = () => {
-      void fetchWarRoomData();
-    };
-    window.addEventListener('gozipp:admin-realtime', onRealtime);
-    return () => window.removeEventListener('gozipp:admin-realtime', onRealtime);
+    void fetchWarRoomData();
   }, [fetchWarRoomData]);
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const id = setInterval(fetchWarRoomData, 15000);
-    return () => clearInterval(id);
+    const onRealtime = () => {
+      if (!document.hidden) void fetchWarRoomData();
+    };
+    window.addEventListener('gozipp:admin-realtime', onRealtime);
+    const id = setInterval(() => {
+      if (!document.hidden) void fetchWarRoomData();
+    }, 60_000);
+    return () => {
+      window.removeEventListener('gozipp:admin-realtime', onRealtime);
+      clearInterval(id);
+    };
   }, [autoRefresh, fetchWarRoomData]);
 
-  // Initialize Leaflet + CartoDB Dark Matter Map (0 THB Cost)
+  // Initialize Leaflet + OpenStreetMap (0 THB Cost, On-Demand Tile Loading)
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
     let cancelled = false;
 
     (async () => {
       const L = (await import('leaflet')).default;
-      // Inject Leaflet CSS once via CDN-free bundled module or stylesheet link
-      if (!document.getElementById('leaflet-css-cdn')) {
-        const link = document.createElement('link');
-        link.id = 'leaflet-css-cdn';
-        link.rel = 'stylesheet';
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(link);
-      }
 
       if (cancelled || !mapContainerRef.current) return;
 
@@ -169,10 +166,12 @@ export default function LiveWarRoom() {
         zoomControl: true,
       });
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
         maxZoom: 19,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 2,
       }).addTo(map);
 
       layersRef.current = {
@@ -232,9 +231,16 @@ export default function LiveWarRoom() {
       });
     }
 
-    // 2. Win Station Geofences
+    // 2. Win Station Geofences + Clear Station Pins
     if (showStations && fleet?.stations) {
+      const stationPinIcon = L.divIcon({
+        className: 'gozipp-station-pin',
+        html: '<div style="width:26px;height:26px;border-radius:9999px;background:#0284c7;color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:13px;border:2px solid #020617;box-shadow:0 3px 10px rgba(0,0,0,0.45);">📍</div>',
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
       fleet.stations.forEach((st) => {
+        const popupHtml = `<b>📍 ${escapeHtml(st.name)}</b><br/>พื้นที่: ${escapeHtml(st.area || '-')}<br/>รัศมี Geofence: ${escapeHtml(st.radius_m)} ม.`;
         L.circle([st.lat, st.lng], {
           radius: st.radius_m || 100,
           color: '#38bdf8',
@@ -243,7 +249,10 @@ export default function LiveWarRoom() {
           fillColor: '#0ea5e9',
           fillOpacity: 0.08,
         })
-          .bindPopup(`<b>📍 ${escapeHtml(st.name)}</b><br/>พื้นที่: ${escapeHtml(st.area || '-')}<br/>รัศมี Geofence: ${escapeHtml(st.radius_m)} ม.`)
+          .bindPopup(popupHtml)
+          .addTo(layersRef.current.stations);
+        L.marker([st.lat, st.lng], { icon: stationPinIcon })
+          .bindPopup(popupHtml)
           .addTo(layersRef.current.stations);
       });
     }
@@ -379,10 +388,10 @@ export default function LiveWarRoom() {
       <div className="admin-glass rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 max-w-full">
           <div className="flex items-center gap-2 pr-3 border-r border-white/10">
-            <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
-            <span className="text-xs font-black text-white">War Room Map</span>
+            <Radio className={`w-4 h-4 ${autoRefresh ? 'text-emerald-400 animate-pulse' : 'text-sky-400'}`} />
+            <span className="text-xs font-black text-white">แผนที่จุดวิน &amp; พิกัดรถ</span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
-              CartoDB 0฿
+              OpenStreetMap 0฿ • โหลดตามต้องการ
             </span>
           </div>
 
@@ -433,23 +442,33 @@ export default function LiveWarRoom() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={() => setMapTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            className="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 transition-colors"
+            title="สลับธีมแผนที่มืด/สว่าง"
+          >
+            {mapTheme === 'dark' ? '🌙 แผนที่มืด' : '☀️ แผนที่สว่าง'}
+          </button>
+          <button
+            type="button"
             onClick={() => setAutoRefresh((v) => !v)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
               autoRefresh
                 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                : 'bg-slate-950 text-slate-500 border-white/5'
+                : 'bg-slate-950 text-slate-400 border-white/10 hover:text-white'
             }`}
           >
-            Auto 15s: {autoRefresh ? 'ON' : 'OFF'}
+            รีเฟรชอัตโนมัติ 60วิ: {autoRefresh ? 'เปิด' : 'ปิด'}
           </button>
           <button
+            type="button"
             onClick={fetchWarRoomData}
-            className="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>อัปเดตสด</span>
+            <span>ดึงข้อมูลล่าสุด</span>
           </button>
         </div>
       </div>
@@ -471,7 +490,7 @@ export default function LiveWarRoom() {
       {/* Main Split: Leaflet Map + Active Trips Sidebar */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2 admin-glass rounded-3xl overflow-hidden flex flex-col">
-          <div className="relative h-[320px] sm:h-[440px] xl:h-[540px] w-full bg-slate-950">
+          <div className={`relative h-[320px] sm:h-[440px] xl:h-[540px] w-full ${mapTheme === 'dark' ? 'bg-slate-950 gozipp-osm-dark' : 'bg-slate-200'}`}>
             <div ref={mapContainerRef} className="w-full h-full z-10" />
             {/* Legend */}
             <div className="absolute bottom-3 left-3 z-[400] bg-slate-950/90 backdrop-blur-md border border-white/10 rounded-xl px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-3 pointer-events-none">
@@ -487,8 +506,10 @@ export default function LiveWarRoom() {
               <span className="flex items-center gap-1.5"><Car className="w-3.5 h-3.5 text-amber-400" /> แท็กซี่: <strong className="text-white">{taxiCount}</strong></span>
               <span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-sky-400" /> จุดวิน: <strong className="text-white">{fleet?.stations?.length || 0}</strong></span>
             </div>
-            <span className="text-[11px] font-mono text-slate-500">
-              Sync: {fleet?.timestamp ? new Date(fleet.timestamp).toLocaleTimeString('th-TH') : '-'}
+            <span className="text-[11px] font-mono text-slate-400">
+              {fleet?.timestamp
+                ? `ข้อมูล ณ เวลา ${new Date(fleet.timestamp).toLocaleTimeString('th-TH')} น.${autoRefresh ? ' (อัปเดตทุก 60 วิ)' : ' (โหมดเปิดดูตามต้องการ)'}`
+                : 'กำลังโหลดข้อมูล...'}
             </span>
           </div>
         </div>
@@ -512,7 +533,7 @@ export default function LiveWarRoom() {
               <div className="h-full flex flex-col items-center justify-center text-center py-16 text-slate-500">
                 <CheckCircle2 className="w-10 h-10 text-emerald-500/30 mb-2" />
                 <div className="text-xs font-bold text-slate-400">ไม่มีเที่ยววิ่งค้างอยู่ในขณะนี้</div>
-                <div className="text-[11px] text-slate-600 mt-1">เมื่อมีการเรียกวินหรือแท็กซี่จะปรากฏแบบสดทันที</div>
+                <div className="text-[11px] text-slate-500 mt-1">กดปุ่ม &quot;ดึงข้อมูลล่าสุด&quot; เมื่อต้องการตรวจสอบเที่ยววิ่งและพิกัดรถ ณ ขณะนั้น</div>
               </div>
             ) : (
               activeTrips.map((trip) => (

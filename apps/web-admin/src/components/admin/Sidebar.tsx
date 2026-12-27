@@ -41,7 +41,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'ศูนย์ปฏิบัติการสด (OPERATIONS)',
     items: [
       { id: 'dashboard', label: 'ภาพรวมระบบ', permission: 'view_dashboard', icon: LayoutDashboard },
-      { id: 'warroom', label: 'แผนที่ War Room & H3', permission: 'view_warroom', icon: Radio, badge: 'LIVE' },
+      { id: 'warroom', label: 'แผนที่จุดวิน & พิกัดรถ', permission: 'view_warroom', icon: Radio, badge: '0฿' },
       { id: 'zones', label: 'พื้นที่ให้บริการ & โซนนำร่อง', permission: 'view_warroom', icon: MapPinned, badge: 'PILOT' },
       { id: 'queue', label: 'คิววิน & จุดตั้งวิน', permission: 'manage_queue', icon: ListOrdered },
       { id: 'broadcast', label: 'ส่งประกาศข่าวสารสด', permission: 'manage_broadcast', icon: Megaphone },

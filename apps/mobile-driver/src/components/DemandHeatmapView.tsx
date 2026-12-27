@@ -1,8 +1,8 @@
 'use client';
 /**
- * DemandHeatmapView.tsx — Driver Live Demand Hotspots (H3-style hexagonal grid)
- * Shows roaming drivers where passengers are requesting rides right now.
- * 0 THB: CartoDB dark tiles + self-hosted GOZIPP API.
+ * DemandHeatmapView.tsx — Driver Demand Hotspots (H3-style hexagonal grid)
+ * Shows roaming drivers where passengers are requesting rides (loaded on demand).
+ * 0 THB: OpenStreetMap standard tiles (dark filter) + self-hosted GOZIPP API.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { MapContainer, TileLayer, Polygon, Marker, Tooltip, useMap } from 'react-leaflet';
@@ -80,8 +80,6 @@ const DemandHeatmapView: React.FC<Props> = ({ myLocation, serviceType = 'MOTO', 
 
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(t);
   }, [load]);
 
   const cells = data?.cells || [];
@@ -129,10 +127,14 @@ const DemandHeatmapView: React.FC<Props> = ({ myLocation, serviceType = 'MOTO', 
 
       {/* Map */}
       <div className="flex-1 relative">
-        <MapContainer center={[center.lat, center.lng]} zoom={15} className="w-full h-full" zoomControl={false}>
+        <MapContainer center={[center.lat, center.lng]} zoom={15} className="w-full h-full gozipp-osm-dark" zoomControl={false}>
           <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            attribution="&copy; OpenStreetMap &copy; CARTO"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            maxZoom={19}
+            updateWhenIdle={true}
+            updateWhenZooming={false}
+            keepBuffer={2}
           />
           <Recenter lat={center.lat} lng={center.lng} />
           {cells.map((c) => {

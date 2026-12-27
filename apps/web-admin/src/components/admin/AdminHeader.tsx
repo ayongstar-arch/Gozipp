@@ -9,7 +9,7 @@ import { adminFetch } from '@/lib/adminApi';
 
 const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string[] }> = {
   dashboard: { title: 'ภาพรวมปฏิบัติการระบบ (Operations Dashboard)', breadcrumb: ['GOZIPP Control', 'Operations'] },
-  warroom: { title: 'ศูนย์บัญชาการแผนที่สด & H3 Heatmap (Live War Room)', breadcrumb: ['GOZIPP Control', 'Operations', 'War Room'] },
+  warroom: { title: 'แผนที่จุดวิน พิกัดรถ & H3 Heatmap (ตรวจสอบตามต้องการ)', breadcrumb: ['GOZIPP Control', 'Operations', 'Map Overview'] },
   zones: { title: 'พื้นที่ให้บริการ & โซนนำร่อง (Geo-Fenced Pilot Rollout)', breadcrumb: ['GOZIPP Control', 'Operations', 'Service Zones'] },
   queue: { title: 'ตรวจสอบคิววิน & จุดตั้งวิน Geofence', breadcrumb: ['GOZIPP Control', 'Operations', 'Queues & Stations'] },
   kyc: { title: 'อนุมัติคนขับ & รถแท็กซี่ DLT (PDPA Private Vault)', breadcrumb: ['GOZIPP Control', 'Fleet & KYC'] },

@@ -50,6 +50,22 @@ html {
   font-family: inherit;
 }
 
+/* Zero-cost OpenStreetMap Dark Theme (filters raster tiles only; markers/overlays stay vivid) */
+.gozipp-osm-dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+}
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(2, 6, 23, 0.78) !important;
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  border-radius: 6px 0 0 0;
+  backdrop-filter: blur(6px);
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: #34d399 !important;
+}
+
 /* Animations */
 @keyframes slideUp {
   from { transform: translateY(100%); }

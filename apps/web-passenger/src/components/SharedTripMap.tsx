@@ -72,10 +72,14 @@ const SharedTripMap: React.FC<Props> = ({ pickup, destination, driver, serviceTy
   const fitPoints = [pickup, ...(destination ? [destination] : []), ...(driver ? [driver] : [])];
 
   return (
-    <MapContainer center={[pickup.lat, pickup.lng]} zoom={15} className="w-full h-full" zoomControl={false}>
+    <MapContainer center={[pickup.lat, pickup.lng]} zoom={15} className="w-full h-full gozipp-osm-dark" zoomControl={false}>
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        attribution="&copy; OpenStreetMap &copy; CARTO"
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        maxZoom={19}
+        updateWhenIdle={true}
+        updateWhenZooming={false}
+        keepBuffer={2}
       />
       <Fit points={fitPoints} />
       <Marker position={[pickup.lat, pickup.lng]} icon={icon('📍', '#3b82f6', 34)} />
