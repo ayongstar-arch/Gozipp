@@ -102,7 +102,7 @@ html {
   position: absolute;
   inset: -12px -4px;
 }
-.gz-app :focus-visible {
+.gz-app :where(button, a, [role='button'], [role='switch'], [tabindex]):focus-visible {
   outline: 2px solid #A3FF3F;
   outline-offset: 2px;
 }
