@@ -422,3 +422,32 @@ db('requestRide: no points needed with days left; refused and not saved without'
   await assert.rejects(mk(old).requestRide(dto(old, { isEmergency: true })), /GOZIPP Pass/); // the client flag is no way around it
   assert.equal(saved.length, before);
 });
+
+test('DatabaseMigrationService creates payment_transactions and missing entity schema before ALTERs', async () => {
+  const executed = [];
+  const mockDs = { query: async (sql) => { executed.push(sql); return []; } };
+  const mig = Object.assign(Object.create(DatabaseMigrationService.prototype), { dataSource: mockDs, logger: quiet });
+  await mig.onModuleInit();
+
+  const createPayIdx = executed.findIndex((s) => s.includes('CREATE TABLE IF NOT EXISTS payment_transactions'));
+  const alterPassPkgIdx = executed.findIndex((s) => s.includes('ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_package_id'));
+  assert.ok(createPayIdx >= 0, 'must create payment_transactions');
+  assert.ok(alterPassPkgIdx > createPayIdx, 'payment_transactions must be created before ALTER TABLE pass_package_id');
+  for (const col of ['amount_baht', 'bonus_points', 'provider_payload', 'pass_package_id', 'pass_days', 'confirmed_at', 'updated_at']) {
+    assert.ok(executed[createPayIdx].includes(col), `payment_transactions missing column ${col}`);
+  }
+
+  const addPickupLocIdx = executed.findIndex((s) => s.includes('ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_location GEOMETRY(POINT, 4326)'));
+  const addDestLocIdx = executed.findIndex((s) => s.includes('ALTER TABLE trips ADD COLUMN IF NOT EXISTS dest_location GEOMETRY(POINT, 4326)'));
+  const dropPickupNotNullIdx = executed.findIndex((s) => s.includes('ALTER TABLE trips ALTER COLUMN pickup_location DROP NOT NULL'));
+  assert.ok(addPickupLocIdx >= 0, 'must add trips.pickup_location');
+  assert.ok(addDestLocIdx >= 0, 'must add trips.dest_location');
+  assert.ok(dropPickupNotNullIdx > addPickupLocIdx, 'pickup_location must be added before DROP NOT NULL');
+
+  assert.ok(executed.some((s) => s.includes('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS location GEOMETRY(POINT, 4326)')), 'must add drivers.location');
+  assert.ok(executed.some((s) => s.includes('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS preferences JSONB')), 'must add drivers.preferences');
+  assert.ok(executed.some((s) => s.includes('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS training_statuses JSONB')), 'must add drivers.training_statuses');
+  for (const tbl of ['chat_messages', 'driver_documents', 'driver_preferences', 'driver_training_statuses']) {
+    assert.ok(executed.some((s) => s.includes(`CREATE TABLE IF NOT EXISTS ${tbl}`)), `must create ${tbl}`);
+  }
+});

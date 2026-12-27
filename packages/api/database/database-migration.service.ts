@@ -103,8 +103,45 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS tax_id VARCHAR(20);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS documents JSONB;`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS preferences JSONB;`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS training_statuses JSONB;`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();`);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_documents (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        type VARCHAR(50) NOT NULL,
+        url TEXT NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+        rejection_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_documents_driver ON driver_documents(driver_id);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_preferences (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        key VARCHAR(100) NOT NULL,
+        value TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_preferences_driver ON driver_preferences(driver_id);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_training_statuses (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        module_id VARCHAR(100) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'NOT_STARTED',
+        completed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_training_driver ON driver_training_statuses(driver_id);`);
 
     // 4. Refresh Tokens
     await this.safeQuery(`
@@ -169,6 +206,30 @@ export class DatabaseMigrationService implements OnModuleInit {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS payment_transactions (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        passenger_id UUID NOT NULL,
+        payment_ref VARCHAR(100) NOT NULL UNIQUE,
+        idempotency_key VARCHAR(150) UNIQUE,
+        provider_name VARCHAR(50) NOT NULL DEFAULT 'PROMPTPAY',
+        payment_method VARCHAR(30) NOT NULL DEFAULT 'PROMPTPAY',
+        amount_baht NUMERIC(10, 2) NOT NULL,
+        bonus_points NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        provider_payload JSONB,
+        signature TEXT,
+        pass_package_id VARCHAR(20),
+        pass_days INTEGER,
+        confirmed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_passenger ON payment_transactions(passenger_id);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_status ON payment_transactions(status);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_created ON payment_transactions(created_at DESC);`);
 
     // 7. Stations & Invite Codes
     await this.safeQuery(`
@@ -267,6 +328,22 @@ export class DatabaseMigrationService implements OnModuleInit {
       );
     `);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trip_route_events_trip ON trip_route_events (trip_id, created_at DESC);`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS dest_location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trips_pickup_location ON trips USING GIST (pickup_location);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trips_dest_location ON trips USING GIST (dest_location);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        "tripId" VARCHAR(100) NOT NULL,
+        "senderId" VARCHAR(100) NOT NULL,
+        "senderType" VARCHAR(20) NOT NULL,
+        content TEXT NOT NULL,
+        "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        "isRead" BOOLEAN NOT NULL DEFAULT FALSE
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_chat_messages_trip ON chat_messages("tripId", "createdAt" ASC);`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN pickup_location DROP NOT NULL;`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN dest_location DROP NOT NULL;`);
     await this.safeQuery(`
