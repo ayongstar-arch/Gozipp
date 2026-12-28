@@ -20,7 +20,12 @@ const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean 
   ];
 
   return (
-    <div className="flex flex-col h-[100dvh] max-h-[100dvh] w-full max-w-md mx-auto bg-[#07131d] font-kanit shadow-2xl relative overflow-hidden text-white box-border">
+    // The home tab draws behind the status bar and pads its own header; the other screens start below it.
+    <div
+      className={`flex flex-col h-[100dvh] max-h-[100dvh] w-full max-w-md mx-auto bg-[#07131d] font-kanit shadow-2xl relative overflow-hidden text-white box-border ${
+        activeTab === 'HOME' && !hideNavigation ? '' : 'pt-[env(safe-area-inset-top)]'
+      } ${hideNavigation ? 'pb-[env(safe-area-inset-bottom)]' : ''}`}
+    >
       {/* Main Content Area - flex-1 fills exactly between top and bottom nav */}
       <main
         className={`flex-1 min-h-0 relative z-10 w-full max-w-full overflow-hidden ${

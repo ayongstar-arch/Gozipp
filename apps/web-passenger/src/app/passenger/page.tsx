@@ -96,7 +96,7 @@ export default function PassengerPage() {
 
   if (isBooting) {
     return (
-      <div className="gz-app min-h-[100dvh] bg-black flex items-center justify-center px-6">
+      <div className="gz-app min-h-[100dvh] bg-[#04070B] flex items-center justify-center px-6">
         <ToastHost />
         <div className="flex flex-col items-center gap-4 text-center">
           <img

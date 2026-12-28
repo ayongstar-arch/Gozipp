@@ -143,3 +143,28 @@ html {
 .leaflet-container .leaflet-control-attribution a {
   color: #34d399 !important;
 }
+
+/* App screens pad the notch and home bar themselves; padding the body as well made them taller than the phone. */
+body:has(.gz-app) {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+/* Shows its content only when at least 60px of height is left over. */
+.gz-if-room {
+  container-type: size;
+}
+.gz-if-room-item {
+  display: none;
+}
+@container (min-height: 60px) {
+  .gz-if-room-item {
+    display: flex;
+    margin-top: calc((100cqh - 54px) / 2);
+  }
+}
+@media (display-mode: standalone) and (max-width: 639px) {
+  /* Bottom sheets: keep the last button above the home bar. */
+  .fixed.inset-0.items-end > [class*='rounded-t-'] {
+    padding-bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 0.25rem));
+  }
+}

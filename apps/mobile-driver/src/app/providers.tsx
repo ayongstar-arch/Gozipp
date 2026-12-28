@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { startInstall } from '@/lib/install';
 import { withSession } from '@/lib/session';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
@@ -19,6 +20,8 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       window.fetch = withSession(window.fetch.bind(window));
     }
   }, []);
+
+  React.useEffect(() => startInstall(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

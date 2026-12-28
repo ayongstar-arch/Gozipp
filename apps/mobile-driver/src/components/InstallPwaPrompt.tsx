@@ -1,178 +1,165 @@
-import React, { useEffect, useState } from 'react';
+'use client';
 
-interface InstallPwaPromptProps {
-  mode?: 'banner' | 'button';
-  className?: string;
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronRight, Copy, MoreVertical, PlusSquare, Share, Smartphone, X } from 'lucide-react';
+import { runInstallPrompt, useInstallStore, type InstallWay } from '../lib/install';
+
+const ICON = '/icons/driver-192.png';
+const DISMISS_KEY = 'gozipp_driver_install_dismissed';
+const DISMISS_DAYS = 14;
+
+type Step = { Icon: typeof Share; text: string };
+
+const STEPS: Partial<Record<InstallWay, Step[]>> = {
+  IOS_SAFARI: [
+    { Icon: Share, text: 'แตะปุ่มแชร์ (ถ้าไม่เห็น ให้แตะ ••• ก่อน)' },
+    { Icon: PlusSquare, text: 'เลื่อนลง แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”' },
+    { Icon: Smartphone, text: 'แตะ “เพิ่ม” แล้วเปิดจากไอคอนบนหน้าจอโฮม' },
+  ],
+  IOS_CHROME: [
+    { Icon: Share, text: 'แตะปุ่มแชร์ที่ช่องที่อยู่เว็บ' },
+    { Icon: PlusSquare, text: 'เลื่อนลง แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”' },
+    { Icon: Smartphone, text: 'แตะ “เพิ่ม” แล้วเปิดจากไอคอนบนหน้าจอโฮม' },
+  ],
+  ANDROID_MENU: [
+    { Icon: MoreVertical, text: 'แตะเมนู ⋮ ของเบราว์เซอร์' },
+    { Icon: PlusSquare, text: 'เลือก “ติดตั้งแอป” หรือ “เพิ่มลงในหน้าจอหลัก”' },
+    { Icon: Smartphone, text: 'เปิดจากไอคอนบนหน้าจอโฮม' },
+  ],
+  OPEN_BROWSER: [
+    { Icon: Copy, text: 'คัดลอกลิงก์ด้านล่าง' },
+    { Icon: Smartphone, text: 'เปิด Safari (iPhone) หรือ Chrome (Android) แล้ววางลิงก์' },
+    { Icon: PlusSquare, text: 'เลือก “เพิ่มไปยังหน้าจอโฮม” จากเมนูของเบราว์เซอร์นั้น' },
+  ],
+};
+
+function recentlyDismissed() {
+  try {
+    return Date.now() - Number(localStorage.getItem(DISMISS_KEY) || 0) < DISMISS_DAYS * 86400000;
+  } catch {
+    return false;
+  }
 }
 
-const InstallPwaPrompt: React.FC<InstallPwaPromptProps> = ({ mode = 'button', className = '' }) => {
-  const [supportsPWA, setSupportsPWA] = useState(false);
-  const [promptInstall, setPromptInstall] = useState<any>(null);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isStandalone, setIsStandalone] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const [showIosModal, setShowIosModal] = useState(false);
+function GuideSheet({ way, onClose }: { way: InstallWay; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.origin}${window.location.pathname}`;
+  const copy = () => navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {});
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
-    if (sessionStorage.getItem('gozipp_driver_pwa_dismissed') === 'true') {
-      setDismissed(true);
-    }
+  return createPortal(
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/75" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="install-title"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-[#00e58b]/40 bg-[#091b27] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white animate-in slide-in-from-bottom-4"
+      >
+        <div className="flex items-center gap-3">
+          <img src={ICON} alt="" className="h-14 w-14 rounded-2xl border border-white/10" />
+          <div className="min-w-0 flex-1">
+            <h2 id="install-title" className="text-lg font-bold leading-tight">ใช้ GOZIPP Driver แบบเต็มจอ</h2>
+            <p className="mt-0.5 text-sm text-slate-300">ไม่มีแถบเบราว์เซอร์ เปิดได้จากหน้าจอโฮม</p>
+          </div>
+          <button onClick={onClose} aria-label="ปิด" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 active:scale-95">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <ol className="mt-4 space-y-2">
+          {(STEPS[way] || []).map(({ Icon, text }, i) => (
+            <li key={text} className="flex min-h-[56px] items-center gap-3 rounded-2xl bg-white/5 px-3 py-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00e58b] text-sm font-bold text-[#04211a]">{i + 1}</span>
+              <span className="flex-1 text-base">{text}</span>
+              <Icon aria-hidden="true" className="h-6 w-6 shrink-0 text-[#5dffb9]" />
+            </li>
+          ))}
+        </ol>
+        {way === 'OPEN_BROWSER' && (
+          <button onClick={copy} className="mt-4 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2fe08a] text-lg font-bold text-[#04211a] active:scale-[0.98]">
+            <Copy className="h-5 w-5" /> {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
+          </button>
+        )}
+        <p className="mt-3 text-center text-sm text-slate-300">เปิดครั้งแรกจากไอคอน อาจต้องเข้าสู่ระบบใหม่หนึ่งครั้ง</p>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as any).standalone;
-    setIsStandalone(standalone);
-    if (standalone) return;
+/**
+ * Invites the user to put the app on the home screen, where it opens without browser bars.
+ * banner: slim, dismissible, only where there is spare room · row: settings entry · card/button: sign-in screens.
+ * Renders nothing once installed or on desktop.
+ */
+export default function InstallPwaPrompt({ mode = 'card' }: { mode?: 'banner' | 'row' | 'card' | 'button' }) {
+  const { ready, installed, prompt, way } = useInstallStore();
+  const [guide, setGuide] = useState(false);
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => setDismissed(recentlyDismissed()), []);
 
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isApple = /iphone|ipad|ipod/.test(ua);
-    setIsIOS(isApple);
-    setIsMobile(isApple || /android|mobile/.test(ua));
+  if (!ready || installed || way === 'NONE' || (mode === 'banner' && dismissed)) return null;
 
-    const handler = (e: any) => {
-      e.preventDefault();
-      setSupportsPWA(true);
-      setPromptInstall(e);
-    };
-
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
-  }, []);
-
-  if (isStandalone) return null;
-
-  const handleDismiss = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const open = () => (prompt ? void runInstallPrompt() : setGuide(true));
+  const dismiss = () => {
     setDismissed(true);
     try {
-      sessionStorage.setItem('gozipp_driver_pwa_dismissed', 'true');
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
     } catch {}
   };
+  const sheet = guide && <GuideSheet way={way} onClose={() => setGuide(false)} />;
 
-  const handleInstallClick = async (e?: React.MouseEvent) => {
-    if (e) e.preventDefault();
-    if (supportsPWA && promptInstall) {
-      await promptInstall.prompt();
-      const choiceResult = await promptInstall.userChoice;
-      if (choiceResult.outcome === 'accepted') {
-        setSupportsPWA(false);
-        handleDismiss();
-      }
-    } else if (isIOS) {
-      setShowIosModal(true);
-    }
-  };
-
-  // If dismissed, do not render banner
-  if (dismissed && mode === 'banner') return null;
-  if (!isMobile && !supportsPWA && !isIOS) return null;
-
-  // Mode: Dedicated Install Button
   if (mode === 'button') {
     return (
       <>
-        <button
-          onClick={handleInstallClick}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[#A3FF3F] text-xs font-bold transition-all active:scale-95 shadow-sm backdrop-blur-md ${className}`}
-          title="ติดตั้งแอป GOZIPP Driver ลงหน้าจอโฮม"
-        >
-          <span>📲</span>
-          <span>ติดตั้งแอป</span>
+        <button onClick={open} className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-sm font-bold text-[#A3FF3F] active:scale-95">
+          <Smartphone className="h-4 w-4" /> ติดตั้งแอป
         </button>
-
-        {/* iOS Step-by-Step Guide Modal */}
-        {showIosModal && (
-          <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-            <div className="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-3xl p-6 text-white shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
-              <button
-                onClick={() => setShowIosModal(false)}
-                className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-                aria-label="ปิด"
-              >
-                ✕
-              </button>
-              <div className="w-14 h-14 bg-[#A3FF3F] rounded-2xl flex items-center justify-center text-3xl mb-4 shadow-lg shadow-green-900/30">
-                🛵
-              </div>
-              <h3 className="text-xl font-black mb-1">ติดตั้ง GOZIPP Driver (iOS)</h3>
-              <p className="text-xs text-slate-400 mb-6">เปิดใช้งานเต็มจอแบบ Native App สะดวกรวดเร็ว ไม่ต้องเปิด Safari ซ้ำ</p>
-              
-              <div className="space-y-3.5 bg-slate-950/60 border border-white/5 p-4 rounded-2xl text-sm mb-6">
-                <div className="flex items-center gap-3">
-                  <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center font-bold text-xs text-[#A3FF3F] shrink-0">1</span>
-                  <span className="text-slate-200">แตะปุ่ม <strong>แชร์</strong> (ไอคอน <span className="inline-block px-1.5 py-0.5 bg-white/10 rounded text-xs">⎋</span>) แถบด้านล่าง</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center font-bold text-xs text-[#A3FF3F] shrink-0">2</span>
-                  <span className="text-slate-200">เลื่อนลงแล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม"</strong></span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center font-bold text-xs text-[#A3FF3F] shrink-0">3</span>
-                  <span className="text-slate-200">แตะ <strong>"เพิ่ม"</strong> ที่มุมขวาบน</span>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setShowIosModal(false)}
-                className="w-full bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] font-extrabold py-3.5 rounded-2xl text-base transition-all active:scale-95 shadow-lg shadow-green-900/20"
-              >
-                เข้าใจแล้ว
-              </button>
-            </div>
-          </div>
-        )}
+        {sheet}
       </>
     );
   }
 
-  // Mode: Banner with Reliable Working Close Button
-  return (
+  const body = (
     <>
-      <div className={`fixed bottom-4 left-4 right-4 z-50 animate-in slide-in-from-bottom-4 ${className}`}>
-        <div className="bg-slate-900/95 backdrop-blur-xl text-white p-4 rounded-3xl shadow-2xl border border-slate-700/80 max-w-sm mx-auto relative ring-1 ring-[#A3FF3F]/30">
-          {/* Working Close Button */}
-          <button
-            onClick={handleDismiss}
-            className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-slate-800 border border-slate-600 text-white flex items-center justify-center text-sm font-bold shadow-lg hover:bg-slate-700 active:scale-90 transition-all z-10"
-            aria-label="ปิดการแจ้งเตือน"
-            title="ปิด"
-          >
-            ✕
-          </button>
-
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-[#A3FF3F] rounded-2xl flex items-center justify-center text-2xl shadow-lg shadow-green-900/30 shrink-0">
-              🛵
-            </div>
-            <div className="flex-1 min-w-0 pr-2">
-              <div className="font-extrabold text-sm text-white truncate">ติดตั้ง GOZIPP Driver</div>
-              <div className="text-xs text-slate-400 leading-tight mt-0.5">เปิดเต็มจอเหมือนแอป ใช้งานเร็วกว่า</div>
-            </div>
-          </div>
-
-          {supportsPWA && promptInstall ? (
-            <button
-              onClick={handleInstallClick}
-              className="mt-3.5 w-full bg-[#A3FF3F] hover:bg-green-300 text-slate-950 font-extrabold py-3 rounded-2xl text-sm shadow-lg active:scale-95 transition-all"
-            >
-              📲 กดติดตั้งแอปทันที
-            </button>
-          ) : isIOS ? (
-            <div className="mt-3 bg-slate-950/60 border border-white/5 p-3 rounded-2xl text-xs text-slate-300 space-y-1">
-              <div className="flex items-center justify-between">
-                <span>1) แตะปุ่มแชร์ ⎋ ด้านล่างจอ</span>
-                <span className="text-xs text-[#A3FF3F] font-bold">iOS Safari</span>
-              </div>
-              <div>2) เลือก "เพิ่มไปยังหน้าจอโฮม"</div>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <img src={ICON} alt="" className={`${mode === 'banner' ? 'h-9 w-9 rounded-xl' : 'h-11 w-11 rounded-xl'} shrink-0 border border-white/10`} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-sm font-bold text-white">ใช้ GOZIPP Driver แบบเต็มจอ</span>
+        <span className="block truncate text-xs text-slate-300">เพิ่มลงหน้าจอโฮม เปิดได้เหมือนแอป</span>
+      </span>
     </>
   );
-};
 
-export default InstallPwaPrompt;
+  if (mode === 'banner') {
+    return (
+      <div className="gz-if-room min-h-0 flex-1 px-3 sm:px-4">
+        <div className="gz-if-room-item w-full items-center rounded-2xl border border-[#00e58b]/30 bg-[#0c2a33]">
+          <button onClick={open} className="flex min-h-[52px] min-w-0 flex-1 items-center gap-2.5 pl-2.5 active:opacity-80">
+            {body}
+            <span className="shrink-0 rounded-full bg-[#00e58b] px-3 py-1 text-sm font-bold text-[#04211a]">ติดตั้ง</span>
+          </button>
+          <button onClick={dismiss} aria-label="ปิด" className="flex h-[52px] w-11 shrink-0 items-center justify-center text-slate-300">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {sheet}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button onClick={open} className="flex min-h-[60px] w-full items-center gap-3 rounded-2xl border border-[#00e58b]/30 bg-[#0c2a33] p-3 active:scale-[0.99]">
+        {body}
+        <ChevronRight className="h-5 w-5 shrink-0 text-slate-300" />
+      </button>
+      {sheet}
+    </>
+  );
+}

@@ -42,6 +42,7 @@ import {
   Smartphone,
   Car,
 } from 'lucide-react';
+import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import PromoCodeInput from '../../components/PromoCodeInput';
 import PassModal from '../pass/PassModal';
 import DriverPicker from './DriverPicker';
@@ -1054,7 +1055,7 @@ export default function HomeView() {
   return (
     <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none bg-gradient-to-b from-[#040d14] via-[#071622] to-[#091b27]">
       {/* 1. CLEAN CARD HEADER & GPS PICKUP HANDOFF (No background real-time map tiles) */}
-      <div className="relative z-20 px-3 pt-2 sm:px-4 sm:pt-3 space-y-2.5 shrink-0 w-full max-w-full min-w-0 box-border">
+      <div className="relative z-20 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4 space-y-2.5 shrink-0 w-full max-w-full min-w-0 box-border">
         {/* Header Bar */}
         <div className="flex items-center justify-between pointer-events-auto w-full max-w-full min-w-0">
           {/* Logo (Official GoZipp Branding - High-Res Horizontal Transparent) */}
@@ -1062,7 +1063,7 @@ export default function HomeView() {
             <img
               src="/brand/logo-gozipp-horizontal-transparent.png"
               alt="GOZIPP - RIDE FAST. MOVE SMART."
-              className="h-9 sm:h-11 w-auto object-contain drop-shadow-[0_2px_12px_rgba(0,229,139,0.35)] select-none pointer-events-none"
+              className="h-9 max-[359px]:h-7 sm:h-11 w-auto object-contain drop-shadow-[0_2px_12px_rgba(0,229,139,0.35)] select-none pointer-events-none"
             />
           </div>
 
@@ -1187,6 +1188,8 @@ export default function HomeView() {
           </div>
         </div>
       </div>
+
+      <InstallPwaPrompt mode="banner" />
 
       {/* 3. BOOKING SHEET: options scroll if they ever outgrow the screen, the call button never does */}
       <div className="relative z-20 min-h-0 flex flex-col w-full box-border bg-[#091b27] rounded-t-3xl border-t border-slate-700/60 px-3 pt-3 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.45)] pointer-events-auto">

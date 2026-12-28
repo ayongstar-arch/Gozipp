@@ -66,6 +66,7 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
         ],
       },
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }] },
       ...appRoutes.map((route) => ({ source: `${route}/:path*`, headers: noindex })),
     ];
   },

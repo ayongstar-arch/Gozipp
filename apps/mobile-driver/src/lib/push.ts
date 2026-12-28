@@ -17,7 +17,7 @@ export async function enableJobPush(): Promise<'enabled' | 'denied' | 'unsupport
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') return 'denied';
 
-  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+  const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
   const token = await getToken(getMessaging(firebaseApp), { vapidKey, serviceWorkerRegistration: registration });
   if (!token) return 'unsupported';
   if (localStorage.getItem('gozipp_push_token') === token) return 'enabled';

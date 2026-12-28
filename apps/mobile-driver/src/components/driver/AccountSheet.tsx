@@ -1,5 +1,6 @@
 'use client';
 
+import InstallPwaPrompt from '../InstallPwaPrompt';
 import React, { useState } from 'react';
 import { API_BASE_URL } from '../../constants';
 import { useAuthStore } from '../../stores/authStore';
@@ -85,6 +86,7 @@ export default function AccountSheet({ name, phone, onClose, onLogout }: Account
           <>
             <p className="mt-1 text-base text-slate-300">{name} · {phone}</p>
             <button type="button" onClick={() => go('CURRENT')} className={`${row} mt-5 bg-slate-700`}>เปลี่ยน PIN</button>
+            <div className="mt-3"><InstallPwaPrompt mode="row" /></div>
             <button type="button" onClick={onLogout} className={`${row} mt-3 border-2 border-red-500 text-red-300`}>ออกจากระบบ</button>
           </>
         ) : (

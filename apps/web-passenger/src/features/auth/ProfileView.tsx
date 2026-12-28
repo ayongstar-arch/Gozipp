@@ -30,6 +30,7 @@ import {
   Star,
 } from 'lucide-react';
 import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
+import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import { useT } from '@/lib/i18n';
 import LanguageToggle from '@/components/LanguageToggle';
 
@@ -388,6 +389,7 @@ const ProfileView: React.FC = () => {
         <h4 className="text-xs font-black text-slate-400 uppercase tracking-wider px-2">
           {t('ตั้งค่าและบริการทั้งหมด')}
         </h4>
+        <InstallPwaPrompt mode="row" />
         <LanguageToggle />
         {menuItems.map((item, i) => (
           <button

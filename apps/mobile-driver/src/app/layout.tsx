@@ -32,8 +32,15 @@ const kanit = Kanit({
   display: 'swap',
 });
 
+// iPhone launch screens: [width, height, pixel ratio].
+const SPLASH = [[375, 667, 2], [414, 896, 2], [414, 896, 3], [375, 812, 3], [390, 844, 3], [428, 926, 3], [393, 852, 3], [430, 932, 3], [402, 874, 3], [420, 912, 3], [440, 956, 3]];
+const startupImage = SPLASH.map(([w, h, r]) => ({
+  url: `/splash/${w}x${h}@${r}x.png`,
+  media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)`,
+}));
+
 export const metadata: Metadata = {
-  title: 'GOZIPP – แอปเรียกวินอัจฉริยะ รวดเร็ว ปลอดภัย',
+  title: 'GOZIPP Driver – แอปรับงานสำหรับคนขับ',
   description: 'จองรถมอเตอร์ไซค์รับจ้างได้ทันทีกับ GOZIPP ปลอดภัย ฉลาด และราคาประหยัด เพื่อการเดินทางในเมืองที่ไร้ขีดจำกัด',
   manifest: '/manifest.json',
   openGraph: {
@@ -57,12 +64,19 @@ export const metadata: Metadata = {
     description: 'จุดเริ่มความเร็ว เพื่อทุกการเดินทาง ไปกับ GOZIPP',
     images: ['/og-gozipp.png'],
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'GOZIPP Driver',
+    startupImage,
+  },
 };
 
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
-  viewportFit: 'cover',
+  viewportFit: 'cover' as const,
+  themeColor: '#04070B',
 };
 
 export default function RootLayout({

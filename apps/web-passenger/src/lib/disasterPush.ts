@@ -37,7 +37,7 @@ export async function enableDisasterPush(
   if (permission !== 'granted') return 'denied';
 
   try {
-    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     const token = await getToken(getMessaging(firebaseApp), {
       vapidKey,
       serviceWorkerRegistration: registration,

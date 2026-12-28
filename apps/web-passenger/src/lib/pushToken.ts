@@ -12,7 +12,7 @@ export async function enableTopupPush(): Promise<void> {
     // Must be the first await: browsers only show the prompt while handling the tap.
     const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
     if (permission !== 'granted' || !(await isSupported())) return;
-    const serviceWorkerRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    const serviceWorkerRegistration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     const token = await getToken(getMessaging(firebaseApp), { vapidKey, serviceWorkerRegistration });
     if (token) await apiFetch('/api/v1/passenger/push-token', { method: 'POST', body: JSON.stringify({ token }) });
   } catch {
