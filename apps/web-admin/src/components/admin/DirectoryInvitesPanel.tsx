@@ -22,6 +22,7 @@ interface AllDriver {
   name: string;
   phone: string;
   plate: string;
+  vestNumber?: string | null;
   stationId?: string;
   approvalStatus: string;
   currentStatus: string;
@@ -117,6 +118,21 @@ export default function DirectoryInvitesPanel() {
         body: JSON.stringify({ driverId: d.id, status: nextStatus }),
       });
       notify(`เปลี่ยนสถานะ ${d.name} เป็น ${nextStatus} สำเร็จ`);
+      loadData();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const handleEditVest = async (d: AllDriver) => {
+    const value = window.prompt(`เบอร์เสื้อวินของ "${d.name}" (เว้นว่างเพื่อลบ)`, d.vestNumber || '');
+    if (value === null || value.trim() === (d.vestNumber || '')) return;
+    try {
+      await adminFetch('/api/v1/admin/drivers/vest-number', {
+        method: 'POST',
+        body: JSON.stringify({ driverId: d.id, vestNumber: value }),
+      });
+      notify(`บันทึกเบอร์เสื้อของ ${d.name} แล้ว`);
       loadData();
     } catch (e: any) {
       setError(e.message);
@@ -309,6 +325,9 @@ export default function DirectoryInvitesPanel() {
                       <td className="py-3.5 px-4">
                         <div className="font-mono font-bold text-amber-300">{d.plate || '-'}</div>
                         <div className="text-[10px] text-slate-500">{d.stationId || 'อิสระ'}</div>
+                        <button onClick={() => handleEditVest(d)} className="mt-1 rounded-lg bg-white/5 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/10">
+                          {d.vestNumber ? `เบอร์เสื้อ ${d.vestNumber} · แก้ไข` : '+ เบอร์เสื้อ'}
+                        </button>
                       </td>
                       <td className="py-3.5 px-4 space-x-1.5">
                         <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">

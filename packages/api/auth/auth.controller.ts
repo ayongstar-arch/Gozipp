@@ -206,6 +206,8 @@ export class AuthController {
             phoneNumber: me.phone,
             fullName: body.fullName || body.name,
             licensePlate: body.licensePlate || body.plate,
+            nickname: body.nickname,
+            vestNumber: body.vestNumber,
             winId: body.winId,
             winName: body.winName,
             inviteCode: body.inviteCode,

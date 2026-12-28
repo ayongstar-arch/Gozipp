@@ -1423,18 +1423,23 @@ export class PassengerService implements OnModuleInit {
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)) {
       qb.andWhere('driver.id = :id', { id: clean });
     } else {
+      // "เบอร์ 12" / "วินเบอร์ 12" / "12" all find vest number 12, listed before partial matches.
+      const vest = clean.replace(/^(วิน\s*)?เบอร์(\s*เสื้อ)?\s*/, '').toUpperCase();
       qb.andWhere(
-        '(driver.name ILIKE :q OR driver.nickname ILIKE :q OR driver.plate ILIKE :q)',
-        { q: `%${clean}%` }
-      );
+        '(driver.name ILIKE :q OR driver.nickname ILIKE :q OR driver.plate ILIKE :q OR driver.vest_number = :vest)',
+        { q: `%${clean}%`, vest }
+      )
+        .addSelect('CASE WHEN driver.vest_number = :vest THEN 0 ELSE 1 END', 'vest_rank')
+        .orderBy('vest_rank', 'ASC');
     }
 
-    const drivers = await qb.take(8).getMany();
+    const drivers = await qb.limit(8).getMany();
     return drivers.map((d) => ({
       id: d.id,
       name: d.name,
       nickname: d.nickname || d.name,
       plate: d.plate,
+      vestNumber: d.vest_number || null,
       rating: Number(d.rating || 5),
       stationId: d.station_id,
       totalTrips: d.total_trips,
@@ -1453,9 +1458,47 @@ export class PassengerService implements OnModuleInit {
       name: d.name,
       nickname: d.nickname || d.name,
       plate: d.plate,
+      vestNumber: d.vest_number || null,
       rating: Number(d.rating || 5),
       stationId: d.station_id,
       totalTrips: d.total_trips,
+    }));
+  }
+
+  /** Status of up to 20 saved drivers, plus when this passenger last rode with each. No location is returned. */
+  async getSavedDriverStatus(passengerId: string, rawIds: string[]) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = [...new Set(rawIds.map((id) => id.trim().toLowerCase()))].filter((id) => uuid.test(id)).slice(0, 20);
+    if (!passengerId || ids.length === 0) return [];
+
+    const [drivers, rides] = await Promise.all([
+      this.driverRepo.find({ where: { id: In(ids), approval_status: 'APPROVED' } }),
+      this.tripRepo.createQueryBuilder('trip')
+        .select('trip.driver_id', 'driverId')
+        .addSelect('MAX(trip.completed_at)', 'lastRideAt')
+        .where('trip.passenger_id = :passengerId', { passengerId })
+        .andWhere('trip.driver_id IN (:...ids)', { ids })
+        .andWhere('trip.status = :status', { status: 'COMPLETED' })
+        .groupBy('trip.driver_id')
+        .getRawMany<{ driverId: string; lastRideAt: Date | null }>(),
+    ]);
+    const lastRide = new Map(rides.map((r) => [r.driverId, r.lastRideAt]));
+
+    return Promise.all(drivers.map(async (d) => {
+      let lastSeen = d.last_seen_at ? new Date(d.last_seen_at).getTime() : 0;
+      try {
+        lastSeen = Math.max(lastSeen, Number(await this.redis.hget(`driver:${d.id}:location`, 'timestamp')) || 0);
+      } catch {}
+      const fresh = Date.now() - lastSeen <= 300000; // same 5-minute gate as the nearby radar
+      return {
+        id: d.id,
+        status: !fresh ? 'OFFLINE' : d.current_status === 'IDLE' ? 'AVAILABLE' : d.current_status === 'BUSY' ? 'BUSY' : 'OFFLINE',
+        profilePicUrl: d.profile_pic_url || null,
+        vestNumber: d.vest_number || null,
+        rating: Number(d.rating || 5),
+        totalTrips: d.total_trips,
+        lastRideAt: lastRide.get(d.id) || null,
+      };
     }));
   }
 

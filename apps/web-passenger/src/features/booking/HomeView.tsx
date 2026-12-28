@@ -33,13 +33,9 @@ import {
   CreditCard,
   Sparkles,
   Plus,
-  Calendar,
   Clock,
   Star,
-  UserCheck,
   Search,
-  Trash2,
-  User,
   QrCode,
   Download,
   ArrowLeft,
@@ -48,6 +44,8 @@ import {
 } from 'lucide-react';
 import PromoCodeInput from '../../components/PromoCodeInput';
 import PassModal from '../pass/PassModal';
+import DriverPicker from './DriverPicker';
+import SchedulePicker from './SchedulePicker';
 import { takeRememberedPass } from '../pass/offer';
 import { useActivePass, usePassStore } from '../pass/passStore';
 import { useT } from '@/lib/i18n';
@@ -80,6 +78,7 @@ export interface FavoriteDriver {
   id: string;
   name: string;
   nickname?: string;
+  vestNumber?: string | null;
   plate: string;
   phone?: string;
   rating?: number;
@@ -382,15 +381,11 @@ export default function HomeView() {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [scheduledAt, setScheduledAt] = useState<string | null>(null);
   const [scheduledDisplay, setScheduledDisplay] = useState<string>('');
-  const [customScheduleInput, setCustomScheduleInput] = useState<string>('');
 
   // Regular / Favorite Driver Selection (เลือกวินขาประจำ)
   const [preferredDriver, setPreferredDriver] = useState<FavoriteDriver | null>(null);
   const [showDriverPickerModal, setShowDriverPickerModal] = useState(false);
   const [favoriteDrivers, setFavoriteDrivers] = useState<FavoriteDriver[]>([]);
-  const [driverSearchQuery, setDriverSearchQuery] = useState('');
-  const [driverSearchResults, setDriverSearchResults] = useState<FavoriteDriver[]>([]);
-  const [isSearchingDriver, setIsSearchingDriver] = useState(false);
   const [suggestedDrivers, setSuggestedDrivers] = useState<FavoriteDriver[]>([]);
 
   // Dynamic Location-Aware Pickup Chips (Adapts to user's real GPS position)
@@ -704,23 +699,6 @@ export default function HomeView() {
     }
     setToastMessage('🗑️ ลบออกจากรายการวินประจำแล้ว');
   }, [preferredDriver, setToastMessage]);
-
-  const handleSearchDriver = useCallback(async (q: string) => {
-    setDriverSearchQuery(q);
-    if (!q.trim()) {
-      setDriverSearchResults([]);
-      return;
-    }
-    setIsSearchingDriver(true);
-    try {
-      const res = await apiFetch(`/api/v1/passenger/drivers/search?q=${encodeURIComponent(q.trim())}`);
-      setDriverSearchResults(Array.isArray(res) ? res : []);
-    } catch {
-      setDriverSearchResults([]);
-    } finally {
-      setIsSearchingDriver(false);
-    }
-  }, []);
 
   // Load favorite drivers from localStorage & check URL ref/driverId on mount
   useEffect(() => {
@@ -2144,381 +2122,36 @@ export default function HomeView() {
         </div>
       )}
 
-      {/* 10. MODAL: ADVANCE RIDE APPOINTMENT (นัดหมายเวลาวินล่วงหน้า) */}
+      {/* 10. SCREEN: ADVANCE RIDE APPOINTMENT (นัดหมายเวลาวินล่วงหน้า) */}
       {showScheduleModal && (
-        <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="bg-[#091b27] border-t sm:border border-emerald-500/40 rounded-t-3xl sm:rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
-                  <Clock className="w-5 h-5 text-emerald-400" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-white">{t('นัดหมายเวลาวินล่วงหน้า')}</h4>
-                  <p className="text-xs text-slate-400">{t('จองเวลารถล่วงหน้าเพื่อเตรียมพร้อมตรงเวลา')}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowScheduleModal(false)}
-                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Quick Time Presets */}
-            <div>
-              <span className="text-xs font-bold text-slate-300 block mb-2 flex items-center gap-1.5">
-                <Sparkles className="w-3 h-3 text-[#00e58b]" />
-                {t('เลือกเวลานัดหมายด่วน')}
-              </span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {[
-                  { label: t('+15 นาที'), offsetMin: 15 },
-                  { label: t('+30 นาที'), offsetMin: 30 },
-                  { label: t('+1 ชั่วโมง'), offsetMin: 60 },
-                  { label: t('+2 ชั่วโมง'), offsetMin: 120 },
-                ].map((preset) => {
-                  const target = new Date(Date.now() + preset.offsetMin * 60 * 1000);
-                  return (
-                    <button
-                      key={preset.label}
-                      onClick={() => handleSelectScheduleDate(target)}
-                      className="p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 hover:bg-emerald-950/40 hover:border-emerald-500/40 text-slate-200 transition-all text-left flex items-center justify-between group active:scale-95"
-                    >
-                      <div>
-                        <div className="font-bold text-xs group-hover:text-emerald-300">{preset.label}</div>
-                        <div className="text-xs text-slate-400">
-                          {target.getHours().toString().padStart(2, '0')}:{target.getMinutes().toString().padStart(2, '0')} น.
-                        </div>
-                      </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Tomorrow Presets */}
-              <div className="grid grid-cols-2 gap-2 mt-2">
-                {[
-                  { label: t('พรุ่งนี้ 07:30 น.'), h: 7, m: 30 },
-                  { label: t('พรุ่งนี้ 08:30 น.'), h: 8, m: 30 },
-                ].map((preset) => {
-                  const target = new Date();
-                  target.setDate(target.getDate() + 1);
-                  target.setHours(preset.h, preset.m, 0, 0);
-                  return (
-                    <button
-                      key={preset.label}
-                      onClick={() => handleSelectScheduleDate(target)}
-                      className="p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 hover:bg-emerald-950/40 hover:border-emerald-500/40 text-slate-200 transition-all text-left flex items-center justify-between group active:scale-95"
-                    >
-                      <div>
-                        <div className="font-bold text-xs group-hover:text-emerald-300">{preset.label}</div>
-                        <div className="text-xs text-slate-400">{t('รอบเช้าไปทำงาน')}</div>
-                      </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Custom Date & Time Picker */}
-            <div className="bg-slate-900/90 rounded-2xl p-3 border border-slate-800 space-y-2">
-              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#00e58b]" />
-                {t('หรือระบุวันและเวลาเอง')}
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="datetime-local"
-                  aria-label={t('หรือระบุวันและเวลาเอง')}
-                  value={customScheduleInput}
-                  onChange={(e) => setCustomScheduleInput(e.target.value)}
-                  className="bg-slate-950 border border-slate-700 text-slate-100 rounded-xl px-3 py-2 text-xs w-full outline-none focus:border-emerald-500 font-mono"
-                />
-                <button
-                  disabled={!customScheduleInput}
-                  onClick={() => {
-                    if (customScheduleInput) {
-                      const d = new Date(customScheduleInput);
-                      if (!isNaN(d.getTime())) {
-                        handleSelectScheduleDate(d);
-                      }
-                    }
-                  }}
-                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition-all"
-                >
-                  {t('เลือก')}
-                </button>
-              </div>
-            </div>
-
-            {/* Current Schedule Status */}
-            {scheduledAt && (
-              <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-3 flex items-center justify-between text-xs text-emerald-300">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="text-xs text-emerald-400/80">{t('เวลานัดหมายที่เลือกไว้:')}</div>
-                    <div className="font-black text-sm text-emerald-200">{scheduledDisplay}</div>
-                  </div>
-                </div>
-                <button
-                  onClick={handleClearSchedule}
-                  className="text-xs text-red-400 hover:text-red-300 bg-red-950/60 border border-red-500/40 px-2 py-1 rounded-lg"
-                >
-                  {t('ล้างค่า')}
-                </button>
-              </div>
-            )}
-
-            <div className="pt-1">
-              <button
-                onClick={() => setShowScheduleModal(false)}
-                className="w-full bg-[#00e58b] text-[#041a12] font-black py-2.5 rounded-xl text-xs hover:brightness-105 active:scale-95 transition-all"
-              >
-                {t('เสร็จสิ้น')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <SchedulePicker
+          scheduledAt={bookingMode === 'SCHEDULE' ? scheduledAt : null}
+          onConfirm={handleSelectScheduleDate}
+          onClear={handleClearSchedule}
+          onClose={() => setShowScheduleModal(false)}
+        />
       )}
 
-      {/* 11. MODAL: REGULAR / FAVORITE DRIVER PICKER (เลือกวินขาประจำ) */}
+      {/* 11. SCREEN: REGULAR / FAVORITE DRIVER PICKER (เลือกวินขาประจำ) */}
       {showDriverPickerModal && (
-        <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="bg-[#091b27] border-t sm:border border-amber-500/40 rounded-t-3xl sm:rounded-3xl p-5 w-full max-w-sm space-y-4 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/30">
-                  <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-white">{t('เลือกวินขาประจำ')}</h4>
-                  <p className="text-xs text-slate-400">{t('เลือกพี่วินที่คุณคุ้นเคย หรือค้นหาจากรหัส/เบอร์เสื้อ')}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowDriverPickerModal(false)}
-                aria-label={t('ปิด')} className="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Current Active Selection Badge */}
-            {preferredDriver ? (
-              <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-3 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center font-bold text-base border border-amber-500/30">
-                    🛵
-                  </div>
-                  <div>
-                    <div className="text-xs text-amber-400 font-bold uppercase tracking-wider">{t('กำลังเลือกเป็นวินประจำ')}</div>
-                    <div className="text-sm font-black text-white">{preferredDriver.nickname || preferredDriver.name}</div>
-                    <div className="text-xs text-slate-300">
-                      ทะเบียน/เบอร์: {preferredDriver.plate} • ⭐ {preferredDriver.rating?.toFixed(1) || '5.0'}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setPreferredDriver(null);
-                    setToastMessage('🔄 ยกเลิกวินประจำแล้ว (กลับมาใช้วินทั่วไปตามคิว)');
-                  }}
-                  className="text-xs text-red-300 bg-red-950/70 border border-red-500/40 px-2 py-1 rounded-lg"
-                >
-                  {t('ล้างการเลือก')}
-                </button>
-              </div>
-            ) : (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Bike className="w-4 h-4 text-[#00e58b]" />
-                  <span>{t('สถานะปัจจุบัน:')} <strong>{t('วินทั่วไปตามคิว')}</strong></span>
-                </div>
-                <span className="text-xs text-[#00e58b] bg-[#00e58b]/10 px-2 py-0.5 rounded-full font-bold">Fair Queue</span>
-              </div>
-            )}
-
-            {/* Search Input for Driver ID / Shirt Number / Plate / Phone */}
-            <div className="space-y-1.5">
-              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5 text-amber-400" />
-                {t('ค้นหาพี่วิน (รหัสคนขับ, เบอร์เสื้อ, ชื่อ หรือ ทะเบียน)')}
-              </span>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={driverSearchQuery}
-                  onChange={(e) => handleSearchDriver(e.target.value)}
-                  placeholder="เช่น พี่สมชาย, วินเบอร์ 12, 1กข 1234..."
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-amber-400"
-                />
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              </div>
-
-              {/* Search Results */}
-              {isSearchingDriver ? (
-                <div className="text-center py-2 text-xs text-slate-400 flex items-center justify-center gap-2">
-                  <div className="w-3 h-3 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin" />
-                  <span>{t('กำลังค้นหาข้อมูลคนขับ...')}</span>
-                </div>
-              ) : driverSearchResults.length > 0 ? (
-                <div className="space-y-1.5 mt-2 max-h-40 overflow-y-auto">
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('ผลการค้นหา:')}</span>
-                  {driverSearchResults.map((d) => (
-                    <div
-                      key={d.id}
-                      className="bg-slate-900 border border-slate-800 p-2.5 rounded-xl flex items-center justify-between hover:border-amber-500/50 transition-colors"
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-white">{d.nickname || d.name}</div>
-                        <div className="text-xs text-slate-400">ทะเบียน: {d.plate} • ⭐ {d.rating?.toFixed(1) || '5.0'}</div>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => {
-                            saveFavoriteDriver(d);
-                            setPreferredDriver(d);
-                            setShowDriverPickerModal(false);
-                            setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
-                          }}
-                          className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold px-2.5 py-1 rounded-lg text-xs"
-                        >
-                          {t('เลือก')}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : driverSearchQuery.trim() ? (
-                <div className="text-center py-2 text-xs text-slate-400">
-                  {t('ไม่พบคนขับที่ตรงกับข้อความที่ค้นหา')}
-                </div>
-              ) : null}
-            </div>
-
-            {/* Saved Favorite Drivers List */}
-            <div className="space-y-2 pt-1">
-              <span className="text-xs font-bold text-slate-300 block flex items-center gap-1.5">
-                <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                วินขาประจำที่คุณบันทึกไว้ ({favoriteDrivers.length})
-              </span>
-
-              {favoriteDrivers.length === 0 ? (
-                <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-3 text-center text-xs text-slate-400">
-                  {t('คุณยังไม่มีรายชื่อวินขาประจำ')}<br />
-                  <span className="text-xs text-slate-500">{t('สแกน QR Code คนขับ หรือ ค้นหาจากรหัสเพื่อบันทึก')}</span>
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {favoriteDrivers.map((d) => {
-                    const isSelected = preferredDriver?.id === d.id;
-                    return (
-                      <div
-                        key={d.id}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between transition-all ${
-                          isSelected
-                            ? 'bg-amber-950/40 border-amber-500/60 shadow-sm'
-                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-slate-800 text-amber-300 flex items-center justify-center text-xs font-bold">
-                            🛵
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-white flex items-center gap-1">
-                              <span>{d.nickname || d.name}</span>
-                              {isSelected && (
-                                <span className="text-xs bg-amber-500/20 text-amber-300 px-1 rounded">{t('กำลังเลือก')}</span>
-                              )}
-                            </div>
-                            <div className="text-xs text-slate-400">
-                              {d.plate} • ⭐ {d.rating?.toFixed(1) || '5.0'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => {
-                              setPreferredDriver(d);
-                              setShowDriverPickerModal(false);
-                              setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                              isSelected
-                                ? 'bg-amber-500 text-[#041a12]'
-                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                            }`}
-                          >
-                            {isSelected ? 'เลือกอยู่' : t('เลือก')}
-                          </button>
-                          <button
-                            onClick={() => removeFavoriteDriver(d.id)}
-                            className="p-1 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-950/40 transition-colors"
-                            title="ลบออกจากรายการ"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Suggested Drivers in Station / Area */}
-            {suggestedDrivers.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                  {t('แนะนำพี่วินเรตติ้งดีในพื้นที่:')}
-                </span>
-                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {suggestedDrivers.map((d) => (
-                    <div
-                      key={d.id}
-                      className="bg-slate-900 border border-slate-800 p-2 rounded-xl shrink-0 w-36 text-center space-y-1"
-                    >
-                      <div className="text-xs font-bold text-white truncate">{d.nickname || d.name}</div>
-                      <div className="text-xs text-amber-400 font-bold">⭐ {d.rating?.toFixed(1) || '5.0'}</div>
-                      <div className="text-xs text-slate-400 truncate">{d.plate}</div>
-                      <button
-                        onClick={() => {
-                          saveFavoriteDriver(d);
-                          setPreferredDriver(d);
-                          setShowDriverPickerModal(false);
-                          setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
-                        }}
-                        className="w-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold py-1 rounded text-xs"
-                      >
-                        {t('เลือกคนนี้')}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2 pt-1">
-              <button
-                onClick={() => {
-                  setPreferredDriver(null);
-                  setShowDriverPickerModal(false);
-                  setToastMessage('🛵 ใช้วินทั่วไปตามคิวมาตรฐาน');
-                }}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl text-xs transition-colors"
-              >
-                {t('ใช้วินทั่วไปตามคิว (ไม่เจาะจงคนขับ)')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <DriverPicker
+          selected={preferredDriver}
+          favorites={favoriteDrivers}
+          suggested={suggestedDrivers}
+          onSelect={(d) => {
+            saveFavoriteDriver(d);
+            setPreferredDriver(d);
+            setShowDriverPickerModal(false);
+            setToastMessage(`⭐ เลือกพี่วิน "${d.nickname || d.name}" เป็นวินประจำแล้ว!`);
+          }}
+          onRemove={removeFavoriteDriver}
+          onUseQueue={() => {
+            setPreferredDriver(null);
+            setShowDriverPickerModal(false);
+            setToastMessage('🛵 ใช้วินทั่วไปตามคิวมาตรฐาน');
+          }}
+          onClose={() => setShowDriverPickerModal(false)}
+        />
       )}
 
       {/* 12. OVERLAY: ACTIVE SCHEDULED TRIP CONFIRMATION */}

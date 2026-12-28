@@ -80,6 +80,7 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS phone VARCHAR(20);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS name VARCHAR(200);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS nickname VARCHAR(100);`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS vest_number VARCHAR(10);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS plate VARCHAR(50) DEFAULT '';`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS line_id VARCHAR(100);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS profile_pic_url TEXT;`);

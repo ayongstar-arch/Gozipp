@@ -1,3 +1,4 @@
+import { parseVestNumber } from './common/vest-number';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, UnauthorizedException, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -591,6 +592,12 @@ export class DriverService implements OnModuleInit {
     return { success: true, message: 'ปฏิเสธงานแล้ว อันดับคิวของคุณจะถูกปรับเปลี่ยน' };
   }
 
+  async updateVestNumber(driverId: string, value: string) {
+    const vestNumber = parseVestNumber(value);
+    await this.driverRepo.update(driverId, { vest_number: vestNumber });
+    return { success: true, vestNumber };
+  }
+
   // --- ONBOARDING METHODS ---
 
   async updateOnboardingProfile(dto: UpdateDriverProfileDto) {
@@ -805,6 +812,7 @@ export class DriverService implements OnModuleInit {
       phone: driver.phone,
       name: driver.name,
       nickname: driver.nickname,
+      vestNumber: driver.vest_number || null,
       plate: driver.plate,
       lineId: driver.line_id,
       stationId: driver.station_id,

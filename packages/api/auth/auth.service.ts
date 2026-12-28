@@ -1,3 +1,4 @@
+import { parseVestNumber } from '../common/vest-number';
 import { passengerPassEnabled } from '../payments/pass-packages';
 import { Injectable, BadRequestException, ForbiddenException, UnauthorizedException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -120,16 +121,22 @@ export class AuthService {
         phoneNumber: string;
         fullName: string;
         licensePlate?: string;
+        nickname?: string;
+        vestNumber?: string;
         winId?: string;
         winName?: string;
         inviteCode?: string;
         profilePicUrl?: string;
     }) {
         const phone = normalizeThaiMobileNumber(data.phoneNumber) || data.phoneNumber;
+        const nickname = String(data.nickname ?? '').trim().slice(0, 100);
+        const vestNumber = parseVestNumber(data.vestNumber);
         let driver = await this.driverRepo.findOne({ where: { phone } });
         if (driver) {
             if (data.fullName?.trim()) driver.name = data.fullName.trim();
             if (data.licensePlate) driver.plate = data.licensePlate;
+            if (nickname) driver.nickname = nickname;
+            if (vestNumber) driver.vest_number = vestNumber;
             if (data.inviteCode) driver.invite_code = data.inviteCode;
             if (data.profilePicUrl) driver.profile_pic_url = data.profilePicUrl;
             return await this.driverRepo.save(driver);
@@ -138,6 +145,8 @@ export class AuthService {
             phone,
             name: (data.fullName || '').trim() || 'พาร์ทเนอร์คนขับ',
             plate: data.licensePlate || '',
+            nickname: nickname || undefined,
+            vest_number: vestNumber,
             invite_code: data.inviteCode || 'WIN888',
             approval_status: 'PENDING',
             auth_provider: 'OTP',

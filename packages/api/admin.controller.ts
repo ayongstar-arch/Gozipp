@@ -230,6 +230,22 @@ export class AdminController {
     return result;
   }
 
+  @Post('drivers/vest-number')
+  @Roles('ADMIN', 'OPERATIONS', 'SAFETY', 'SECURITY', 'REGIONAL_ADMIN', 'SUPER_ADMIN')
+  async updateDriverVestNumber(@Body() body: { driverId: string; vestNumber: string }, @Req() req: any) {
+    const result = await this.adminService.updateDriverVestNumber(body.driverId, body.vestNumber);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: this.actorRole(req),
+      action: AdminAction.DRIVER_UPDATED,
+      resourceType: 'DRIVER',
+      resourceId: body.driverId,
+      metadata: { field: 'vest_number', from: result.previous, to: result.vestNumber },
+      ipAddress: req.ip,
+    });
+    return { success: true, vestNumber: result.vestNumber };
+  }
+
   @Get('passengers')
   @Roles('ADMIN', 'OPERATIONS', 'REGIONAL_ADMIN', 'SUPPORT', 'MARKETING', 'FINANCE', 'SAFETY', 'AUDITOR', 'SUPER_ADMIN')
   async getAllPassengers(

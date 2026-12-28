@@ -20,6 +20,9 @@ export class DriverEntity {
   @Column({ nullable: true })
   nickname: string;
 
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  vest_number: string | null;
+
   @Column({ nullable: true })
   line_id: string;
 

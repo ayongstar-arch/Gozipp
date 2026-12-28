@@ -183,6 +183,13 @@ export class PassengerController {
     return this.passengerService.lookupDrivers(query || '');
   }
 
+  /** GET /api/v1/passenger/drivers/status?ids=a,b: live status of the passenger's saved drivers */
+  @Get('drivers/status')
+  @UseGuards(AuthGuard)
+  async getSavedDriverStatus(@Req() req: any, @Query('ids') ids?: string) {
+    return this.passengerService.getSavedDriverStatus(req.user?.sub || req.user?.id, String(ids || '').split(','));
+  }
+
   /** GET /api/v1/passenger/drivers/candidates?stationId=... */
   @Get('drivers/candidates')
   @UseGuards(AuthGuard)

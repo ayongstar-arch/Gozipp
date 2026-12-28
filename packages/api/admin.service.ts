@@ -1,3 +1,4 @@
+import { parseVestNumber } from './common/vest-number';
 import { PassengerPassService } from './passenger-pass.service';
 import { passengerPassEnabled, readReferralDays } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
@@ -529,6 +530,7 @@ export class AdminService {
       phone: d.phone,
       plate: d.plate,
       nickname: d.nickname,
+      vestNumber: d.vest_number || null,
       lineId: d.line_id,
       documents: d.documents,
       preferences: d.preferences,
@@ -555,7 +557,7 @@ export class AdminService {
 
     if (query.search && query.search.trim()) {
       const s = `%${query.search.trim()}%`;
-      qb.andWhere('(driver.name ILIKE :s OR driver.phone ILIKE :s OR driver.plate ILIKE :s OR driver.nickname ILIKE :s)', { s });
+      qb.andWhere('(driver.name ILIKE :s OR driver.phone ILIKE :s OR driver.plate ILIKE :s OR driver.nickname ILIKE :s OR driver.vest_number ILIKE :s)', { s });
     }
 
     qb.orderBy('driver.created_at', 'DESC').skip(skip).take(limit);
@@ -569,6 +571,7 @@ export class AdminService {
         phone: d.phone,
         plate: d.plate,
         nickname: d.nickname,
+        vestNumber: d.vest_number || null,
         stationId: d.station_id,
         approvalStatus: d.approval_status,
         currentStatus: d.current_status,
@@ -584,6 +587,14 @@ export class AdminService {
       limit,
       totalPages: Math.ceil(total / limit)
     };
+  }
+
+  async updateDriverVestNumber(driverId: string, value: string) {
+    const vestNumber = parseVestNumber(value);
+    const driver = await this.driverRepo.findOne({ where: { id: driverId } });
+    if (!driver) throw new BadRequestException('ไม่พบข้อมูลคนขับ');
+    await this.driverRepo.update(driverId, { vest_number: vestNumber });
+    return { success: true, vestNumber, previous: driver.vest_number || null };
   }
 
   async updateDriverStatus(driverId: string, status: string) {

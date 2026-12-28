@@ -7,6 +7,7 @@ import {
   TripActionDto,
   DriverRegisterDto,
   UpdateDriverProfileDto,
+  UpdateVestNumberDto,
   UploadDriverDocumentDto,
   SaveDriverPreferencesDto,
   SubmitTrainingDto,
@@ -61,6 +62,13 @@ export class DriverController {
   @Roles('DRIVER')
   async getProfile(@Req() req: any) {
     return this.driverService.getProfile(req.user.sub);
+  }
+
+  @Patch('vest-number')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('DRIVER')
+  async updateVestNumber(@Body() body: UpdateVestNumberDto, @Req() req: any) {
+    return this.driverService.updateVestNumber(req.user.sub, body.vestNumber);
   }
 
   @Get('trips')

@@ -73,6 +73,8 @@ const Badge = ({ status }: { status?: string }) => (
 export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [profiles, setProfiles] = useState<ServiceProfile[]>([]);
+  const [vest, setVest] = useState('');
+  const [savedVest, setSavedVest] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -92,6 +94,13 @@ export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; o
 
   useEffect(() => { if (isOpen) load(); }, [isOpen, load]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    api<{ vestNumber?: string | null }>('/driver/profile')
+      .then((p) => { setVest(p.vestNumber || ''); setSavedVest(p.vestNumber || ''); })
+      .catch((e: any) => setMsg({ ok: false, text: e.message }));
+  }, [isOpen]);
+
   const run = async (fn: () => Promise<any>, okText: string) => {
     setBusy(true);
     setMsg(null);
@@ -105,6 +114,13 @@ export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; o
       setBusy(false);
     }
   };
+
+  const saveVest = () =>
+    run(async () => {
+      const r = await api<{ vestNumber: string | null }>('/driver/vest-number', { method: 'PATCH', body: JSON.stringify({ vestNumber: vest }) });
+      setVest(r.vestNumber || '');
+      setSavedVest(r.vestNumber || '');
+    }, 'บันทึกเบอร์เสื้อแล้ว');
 
   const toggleOnline = (type: 'MOTO' | 'TAXI', online: boolean) =>
     run(() => api(`/driver/services/${type}/toggle`, { method: 'PATCH', body: JSON.stringify({ is_online: online }) }),
@@ -183,6 +199,18 @@ export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; o
               </div>
             );
           })}
+        </div>
+
+        {/* Vest number: how regular passengers find this driver */}
+        <div className="mb-6">
+          <label htmlFor="vest-number" className="text-base font-bold">เบอร์เสื้อวิน</label>
+          <p className="mb-2 text-xs text-slate-300">ผู้โดยสารขาประจำใช้ค้นหาคุณ เว้นว่างได้ถ้าไม่มี</p>
+          <div className="flex gap-2">
+            <input id="vest-number" className="h-12 min-w-0 flex-1 rounded-xl border border-slate-600 bg-slate-800 px-3 text-base text-white placeholder-slate-400"
+              placeholder="เช่น 12" maxLength={10} autoComplete="off" value={vest}
+              onChange={(e) => setVest(e.target.value.replace(/[^0-9A-Za-zก-ฮ/-]/g, ''))} />
+            <button disabled={busy || vest === savedVest} onClick={saveVest} className="h-12 shrink-0 rounded-xl bg-[#A3FF3F] px-5 text-sm font-black text-[#04070B] disabled:opacity-40">บันทึก</button>
+          </div>
         </div>
 
         {/* Vehicles */}

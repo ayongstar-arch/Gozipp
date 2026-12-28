@@ -83,6 +83,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     const [regForm, setRegForm] = useState({
         name: '',
         nickname: '',
+        vestNumber: '',
         plate: '',
         inviteCode: '',
         winId: '',
@@ -665,6 +666,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                             phoneNumber,
                             fullName: regForm.name,
                             licensePlate: regForm.plate,
+                            nickname: regForm.nickname,
+                            vestNumber: regForm.vestNumber,
                             winId: regForm.winId || '',
                             winName: regForm.winName || '',
                             inviteCode: regForm.inviteCode || 'WIN888',
@@ -760,6 +763,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     phoneNumber,
                     fullName: regForm.name,
                     licensePlate: regForm.plate || 'TBD',
+                    nickname: regForm.nickname,
+                    vestNumber: regForm.vestNumber,
                     winId: regForm.winId || '',
                     winName: regForm.winName || '',
                     inviteCode: regForm.inviteCode || 'WIN888',
@@ -1629,6 +1634,17 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                                         onChange={e => setRegForm({ ...regForm, plate: e.target.value })}
                                         placeholder="เช่น 1กข 1234 กทม."
                                         required
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="reg-vest" className="text-xs font-bold text-slate-600 uppercase mb-2 block">เบอร์เสื้อวิน (ถ้ามี)</label>
+                                    <input
+                                        id="reg-vest"
+                                        className="w-full bg-slate-50 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
+                                        value={regForm.vestNumber}
+                                        onChange={e => setRegForm({ ...regForm, vestNumber: e.target.value.replace(/[^0-9A-Za-zก-ฮ/-]/g, '') })}
+                                        maxLength={10}
+                                        placeholder="เช่น 12"
                                     />
                                 </div>
                                 <div>

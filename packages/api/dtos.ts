@@ -74,6 +74,11 @@ export class UpdateDriverProfileDto {
   profilePicUrl?: string;
 }
 
+export class UpdateVestNumberDto {
+  @IsString()
+  vestNumber: string; // empty clears it
+}
+
 export class UploadDriverDocumentDto {
   @IsString()
   @IsNotEmpty()

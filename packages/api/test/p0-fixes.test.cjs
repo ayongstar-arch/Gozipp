@@ -100,7 +100,9 @@ test('S1: passenger driver search and candidates require AuthGuard and strip pho
   const makeQb = () => ({
     where() { return this; },
     andWhere(sql) { andWhereClauses.push(sql); return this; },
+    addSelect() { return this; },
     orderBy() { return this; },
+    limit() { return this; },
     take() { return this; },
     async getMany() { return [sampleDriver]; },
   });
