@@ -692,7 +692,7 @@ export class AdminController {
       ipAddress: req.ip,
     });
 
-    return { success: true, message: 'Referral reward points updated successfully.' };
+    return { success: true, message: inDays ? 'อัปเดตวันรางวัลชวนเพื่อนสำเร็จ' : 'Referral reward points updated successfully.' };
   }
 
   @Get('config/pricing')

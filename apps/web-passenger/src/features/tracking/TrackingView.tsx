@@ -4,7 +4,6 @@
  */
 'use client';
 import React, { useState } from 'react';
-import dynamic from 'next/dynamic';
 import { useAuthStore } from '../../stores/authStore';
 import { useRideStore } from '../../stores/rideStore';
 import { useUIStore } from '../../stores/uiStore';
@@ -12,10 +11,21 @@ import { useRide } from '../../hooks/useRide';
 import { apiFetch } from '../../services/api';
 import SOSButton from '@/components/SOSButton';
 import ChatModal from '@/components/ChatModal';
-import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check, AlertTriangle } from 'lucide-react';
+import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check, AlertTriangle, MapPin, Navigation } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 
-const LiveMapView = dynamic(() => import('@/components/LiveMapView'), { ssr: false });
+const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): number => {
+  const R = 6371;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+};
+
+const formatDistance = (km: number) =>
+  km < 1 ? `${Math.round(km * 1000)} ม.` : `${km.toFixed(1)} กม.`;
 
 const RATING_TAGS = [
   'ขับขี่ปลอดภัย 🛵',
@@ -171,18 +181,103 @@ const TrackingView: React.FC = () => {
   };
 
   const phase = phaseConfig[rideStatus || 'ACCEPTED'] || phaseConfig.ACCEPTED;
+  const stageIndex =
+    rideStatus === 'COMPLETED' ? 3 : rideStatus === 'IN_PROGRESS' ? 3 : rideStatus === 'DRIVER_ARRIVED' ? 2 : 1;
+  const driverDistKm =
+    myLocation && driverLocation
+      ? haversineKm(driverLocation.lat, driverLocation.lng, myLocation.lat, myLocation.lng)
+      : null;
 
   return (
-    <div className="flex flex-col h-full relative">
-      {/* Map */}
-      <div className="flex-1 relative isolate min-h-[220px]">
-        <LiveMapView
-          myLocation={myLocation}
-          counterpartLocation={driverLocation ? { lat: driverLocation.lat, lng: driverLocation.lng } : null}
-          userType="PASSENGER"
-          serviceType={isTaxiRide ? 'TAXI' : 'MOTO'}
-          bannerTop="top-20"
-        />
+    <div className="flex flex-col h-full bg-[#040d14] relative">
+      {/* Clean Card Status & Shared GPS Handoff (Zero Real-time Map Tiles) */}
+      <div className="relative isolate flex-1 min-h-0">
+      <div className="h-full overflow-y-auto p-4 pb-24 sm:p-5 sm:pb-24 space-y-4 bg-gradient-to-b from-[#040d14] via-[#071622] to-[#091b27]">
+        {offRouteAlert?.active && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="bg-red-600 text-white rounded-2xl px-4 py-3 shadow-xl flex items-start gap-3"
+          >
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex-1 min-w-0">
+              <div className="font-black text-sm">{t('รถออกนอกเส้นทางที่แนะนำ')}</div>
+              <div className="text-xs opacity-90 mt-0.5">
+                ห่างจากเส้นทางประมาณ{' '}
+                {offRouteAlert.distanceM && offRouteAlert.distanceM >= 1000
+                  ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
+                  : `${Math.round(offRouteAlert.distanceM || 0)} ม.`}{' '}
+                • หากผิดปกติ กรุณาติดต่อคนขับหรือแจ้งปัญหา
+              </div>
+            </div>
+            {activeDriver?.phone && (
+              <a
+                href={`tel:${activeDriver.phone}`}
+                aria-label="โทรหาคนขับ"
+                className="shrink-0 bg-white/20 hover:bg-white/30 rounded-lg px-3 py-2 text-xs font-black flex items-center gap-1"
+              >
+                <Phone className="w-3.5 h-3.5" aria-hidden="true" /> {t('โทร')}
+              </a>
+            )}
+          </div>
+        )}
+
+        <div className="bg-white rounded-2xl p-4 shadow-lg space-y-4" role="status" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-2xl shrink-0">
+              {phase.icon}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className={`font-black text-base leading-snug ${phase.color}`}>{phase.label}</div>
+              {driverDistKm !== null && rideStatus !== 'COMPLETED' && (
+                <div className="text-xs font-semibold text-slate-600 mt-0.5 flex items-center gap-1">
+                  <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>คนขับอยู่ห่างประมาณ ~{formatDistance(driverDistKm)}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 4-stage trip progress stepper */}
+          <div className="grid grid-cols-4 gap-1.5 text-xs font-bold">
+            {['รับงานแล้ว', 'กำลังมารับ', 'ถึงจุดรับ', 'กำลังส่ง'].map((step, idx) => {
+              const active = idx <= stageIndex;
+              return (
+                <div key={step} className="space-y-1">
+                  <div className={`h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-slate-200'}`} />
+                  <div className={`truncate ${active ? 'text-emerald-700' : 'text-slate-600'}`}>{step}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Shared GPS Pickup Handoff Card */}
+        {myLocation && (
+          <div className="rounded-2xl bg-[#0e2433] border border-slate-700/70 p-4 text-slate-100 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#00e58b]">
+                <MapPin className="w-4 h-4 shrink-0" />
+                <span>พิกัด GPS จุดรับที่แชร์ให้คนขับแล้ว</span>
+              </div>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${myLocation.lat},${myLocation.lng}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-bold text-sky-300 hover:text-sky-200 underline underline-offset-2 shrink-0"
+              >
+                เปิดดูหมุด
+              </a>
+            </div>
+            <div className="text-xs font-mono text-slate-300">
+              {myLocation.lat.toFixed(6)}, {myLocation.lng.toFixed(6)}
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              ระบบส่งพิกัดนี้ให้คนขับเปิดนำทางมารับคุณโดยตรง (ไม่ต้องโหลดแผนที่ Realtime ประหยัดเน็ตและแบตเตอรี่)
+            </p>
+          </div>
+        )}
+      </div>
         <SOSButton
           userId={user?.id || 'unknown'}
           userType="PASSENGER"
@@ -190,42 +285,6 @@ const TrackingView: React.FC = () => {
           currentLocation={myLocation}
           disabled={!currentTripId}
         />
-
-        {/* Phase badge + off-route alert */}
-        <div className="absolute top-4 left-4 right-4 z-[1001] space-y-2">
-          {offRouteAlert?.active && (
-            <div
-              role="alert"
-              aria-live="assertive"
-              className="bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3 animate-pulse"
-            >
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="flex-1 min-w-0">
-                <div className="font-black text-sm">{t('รถออกนอกเส้นทางที่แนะนำ')}</div>
-                <div className="text-xs opacity-90 mt-0.5">
-                  ห่างจากเส้นทางประมาณ{' '}
-                  {offRouteAlert.distanceM && offRouteAlert.distanceM >= 1000
-                    ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
-                    : `${Math.round(offRouteAlert.distanceM || 0)} ม.`}
-                  {' '}• หากผิดปกติ กรุณาติดต่อคนขับหรือแจ้งปัญหา
-                </div>
-              </div>
-              {activeDriver?.phone && (
-                <a
-                  href={`tel:${activeDriver.phone}`}
-                  aria-label="โทรหาคนขับ"
-                  className="shrink-0 bg-white/20 hover:bg-white/30 rounded-lg px-3 py-2 text-xs font-black flex items-center gap-1"
-                >
-                  <Phone className="w-3.5 h-3.5" aria-hidden="true" /> {t('โทร')}
-                </a>
-              )}
-            </div>
-          )}
-          <div className="bg-white rounded-xl px-4 py-3 shadow-lg flex items-center gap-3" role="status" aria-live="polite">
-            <span className="text-2xl">{phase.icon}</span>
-            <span className={`font-black text-sm ${phase.color}`}>{phase.label}</span>
-          </div>
-        </div>
       </div>
 
       {/* Driver & Vehicle Identification Card (License Plate, Color, Brand, Model) */}

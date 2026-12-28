@@ -110,9 +110,25 @@ interface ActiveTripProps {
   onChat: () => void;
   onCancel: () => void;
   onNext: () => void;
-  map: React.ReactNode;
+  pickupAddress?: string;
+  destinationAddress?: string;
+  tripDistance?: string;
+  sos: React.ReactNode;
 }
 
+function StopCard({ label, address, note, active }: { label: string; address: string; note?: string; active: boolean }) {
+  return (
+    <section aria-label={label} className={`rounded-2xl border p-4 ${active ? 'border-emerald-500 bg-emerald-950' : 'border-slate-800 bg-slate-900'}`}>
+      <div className="flex items-center justify-between gap-2 text-base text-slate-300">
+        <span className={active ? 'font-bold text-emerald-300' : ''}>{label}</span>
+        {note && <span>{note}</span>}
+      </div>
+      <div className="mt-1 text-lg font-bold leading-snug text-white">{address}</div>
+    </section>
+  );
+}
+
+/** No live map here: Google Maps does the navigation, which saves battery and data. */
 export function ActiveTrip(props: ActiveTripProps) {
   const phase = PHASES[props.phase];
   return (
@@ -134,7 +150,11 @@ export function ActiveTrip(props: ActiveTripProps) {
       </div>
 
       <div className="relative isolate min-h-0 flex-1">
-        {props.map}
+        <div className={`h-full space-y-3 overflow-y-auto p-4 pb-24 ${props.offRoute ? 'pt-20' : ''}`}>
+          <StopCard label="จุดรับ" address={props.pickupAddress || 'ตามพิกัด GPS ผู้โดยสาร'} active={props.phase !== 'TO_DEST'} />
+          <StopCard label="จุดส่ง" address={props.destinationAddress || 'ผู้โดยสารแจ้งเมื่อขึ้นรถ'} note={props.tripDistance && `~${props.tripDistance}`} active={props.phase === 'TO_DEST'} />
+        </div>
+        {props.sos}
         {props.offRoute && (
           <div role="alert" className="absolute inset-x-3 top-3 z-[1002] flex items-center gap-2 rounded-2xl bg-red-700 pl-4 text-white shadow-xl">
             <div className="min-w-0 flex-1 py-3 text-base font-bold">ออกนอกเส้นทาง {props.offRoute}</div>

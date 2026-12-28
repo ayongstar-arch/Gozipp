@@ -26,7 +26,6 @@ import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import { OfflineHome, OnlineHome } from './driver/DriverHome';
 import { ActiveTrip, JobOffer, type TripPhase } from './driver/JobScreens';
 
-const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
 
 interface DriverAppProps {
@@ -53,8 +52,11 @@ interface DriverJob {
 }
 
 // Free Google Maps navigation (Maps URLs scheme — no API key, no billing).
-const buildGoogleMapsUrl = (lat: number, lng: number): string =>
-    `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+// MOTO uses two-wheeler mode; TAXI uses driving mode.
+const buildGoogleMapsUrl = (lat: number, lng: number, serviceType?: string): string => {
+    const mode = String(serviceType || '').toUpperCase() === 'TAXI' ? 'driving' : 'two-wheeler';
+    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=${mode}`;
+};
 
 const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): number => {
     const R = 6371;
@@ -2315,7 +2317,10 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     phase={tripPhase}
                     distance={tripPhase === 'AT_PICKUP' ? undefined : distanceTo(target)}
                     address={tripPhase === 'TO_DEST' ? activeJob?.destination.address : activeJob?.pickup.address}
-                    navigateUrl={target && tripPhase !== 'AT_PICKUP' ? buildGoogleMapsUrl(target.lat, target.lng) : undefined}
+                    pickupAddress={activeJob?.pickup.address}
+                    destinationAddress={activeJob?.destination.address}
+                    tripDistance={activeJob?.distanceKm ? formatDist(activeJob.distanceKm) : undefined}
+                    navigateUrl={target && tripPhase !== 'AT_PICKUP' ? buildGoogleMapsUrl(target.lat, target.lng, activeJob?.serviceType) : undefined}
                     passengerName={activeJob?.passengerName}
                     message={activeJob?.message || matchedRider?.message}
                     offRoute={offRouteAlert?.active ? formatDist(offRouteAlert.distanceM / 1000) : null}
@@ -2323,22 +2328,13 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     onChat={handleChat}
                     onCancel={confirmCancelTrip}
                     onNext={tripPhase === 'TO_PICKUP' ? handleArrivedPickup : tripPhase === 'AT_PICKUP' ? handleStartTrip : confirmCompleteJob}
-                    map={
-                        <>
-                        <LiveMapView
-                            myLocation={driverData?.location || null}
-                            pickupLocation={matchedRider?.location || null}
-                            destinationLocation={matchedRider?.destination || null}
+                    sos={
+                        <SOSButton
+                            userId={driverData?.id || 'driver'}
                             userType="DRIVER"
-                            showRoute={true}
+                            tripId={currentTripId}
+                            currentLocation={driverData?.location || null}
                         />
-                <SOSButton
-                    userId={driverData?.id || 'driver'}
-                    userType="DRIVER"
-                    tripId={currentTripId}
-                    currentLocation={driverData?.location || null}
-                />
-                        </>
                     }
                 />
 

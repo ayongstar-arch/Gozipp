@@ -251,15 +251,19 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
                 center={[center.lat, center.lng]}
                 zoom={15}
                 scrollWheelZoom={true}
+                className="gozipp-osm-dark"
                 style={{ height: '100%', width: '100%', background: '#0f172a' }}
-                attributionControl={false}
+                attributionControl={true}
                 zoomControl={false}
             >
-                {/* Same Esri tiles as the passenger home map: CARTO now answers "API key required". */}
+                {/* OpenStreetMap Tiles (0 THB, On-Demand Loading) */}
                 <TileLayer
-                    url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-                    maxNativeZoom={16}
+                    url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                     maxZoom={19}
+                    updateWhenIdle={true}
+                    updateWhenZooming={false}
+                    keepBuffer={2}
                 />
 
                 {/* Auto-fit bounds */}

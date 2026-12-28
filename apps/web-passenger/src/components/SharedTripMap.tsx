@@ -60,12 +60,14 @@ const SharedTripMap: React.FC<Props> = ({ pickup, destination, driver, serviceTy
   const fitPoints = [pickup, ...(destination ? [destination] : []), ...(driver ? [driver] : [])];
 
   return (
-    <MapContainer center={[pickup.lat, pickup.lng]} zoom={15} className="w-full h-full" zoomControl={false}>
+    <MapContainer center={[pickup.lat, pickup.lng]} zoom={15} className="w-full h-full gozipp-osm-dark" zoomControl={false}>
       <TileLayer
-        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-        attribution="&copy; Esri &copy; OpenStreetMap"
-        maxNativeZoom={16}
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         maxZoom={19}
+        updateWhenIdle={true}
+        updateWhenZooming={false}
+        keepBuffer={2}
       />
       <Fit points={fitPoints} />
       <Marker position={[pickup.lat, pickup.lng]} icon={icon('📍', '#3b82f6', 34)} />
