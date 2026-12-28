@@ -129,8 +129,9 @@ const SOSButton: React.FC<SOSButtonProps> = ({
                 onTouchStart={startHold}
                 onTouchEnd={cancelHold}
                 disabled={disabled}
+                aria-label="แจ้งเหตุฉุกเฉิน กดค้าง 3 วินาที"
                 className={`
-          fixed bottom-24 right-4 z-[999]
+          absolute bottom-4 right-4 z-[1001]
           w-16 h-16 rounded-full
           flex items-center justify-center
           shadow-2xl
@@ -183,14 +184,14 @@ const SOSButton: React.FC<SOSButtonProps> = ({
 
             {/* Hold Instruction Tooltip */}
             {!isTriggered && !isHolding && (
-                <div className="fixed bottom-[110px] right-4 z-[998] bg-slate-900/90 text-white text-[10px] px-2 py-1 rounded-lg shadow-lg opacity-70">
+                <div className="absolute bottom-9 right-24 z-[998] bg-slate-900/90 text-white text-xs px-2 py-1 rounded-lg shadow-lg">
                     กดค้าง 3 วิ
                 </div>
             )}
 
             {/* Holding Progress Modal */}
             {isHolding && (
-                <div className="fixed inset-0 z-[998] bg-red-900/30 backdrop-blur-sm flex items-center justify-center animate-in fade-in duration-150">
+                <div className="fixed inset-0 z-[1000] bg-red-900/30 backdrop-blur-sm flex items-center justify-center animate-in fade-in duration-150">
                     <div className="text-center text-white">
                         <div className="text-6xl mb-4 animate-pulse">🆘</div>
                         <div className="text-2xl font-bold mb-2">กำลังส่งสัญญาณฉุกเฉิน</div>
@@ -208,7 +209,7 @@ const SOSButton: React.FC<SOSButtonProps> = ({
 
             {/* Confirmation Modal */}
             {showConfirmation && (
-                <div className="fixed inset-0 z-[1000] bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
+                <div className="fixed inset-0 z-[1100] bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
                     <div className="bg-white w-full max-w-sm rounded-3xl p-8 text-center shadow-2xl animate-in slide-in-from-bottom-10 duration-300">
                         <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
                             <span className="text-5xl">✅</span>

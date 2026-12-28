@@ -46,7 +46,7 @@ export default function AppPreviewSection() {
               {[
                 PLAY_STORE_URL || APP_STORE_URL ? 'รองรับทั้ง iOS และ Android' : 'ใช้งานผ่านเว็บได้ทันที ทั้ง iOS และ Android',
                 'สลับโหมดผู้โดยสาร-คนขับได้ในแอปเดียว',
-                'ใช้งานฟรี ไม่มีค่าใช้จ่ายแอบแฝง'
+                'เลือกแพ็กเกจตามวันใช้งานจริง ไม่ตัดเงินอัตโนมัติ'
               ].map((text, i) => (
                 <li key={i} className="flex items-center gap-3 text-gray-300 font-kanit font-medium text-lg">
                   <div className="w-6 h-6 rounded-full bg-[#A3FF3F]/20 flex items-center justify-center shrink-0">
@@ -67,7 +67,7 @@ export default function AppPreviewSection() {
               className="flex items-center gap-6 pt-4"
             >
               <div className="w-32 h-32 bg-white rounded-2xl p-2 shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.1)] border-2 border-transparent hover:border-[#A3FF3F] transition-colors cursor-pointer">
-                <img loading="lazy" decoding="async" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https%3A%2F%2Fgozipp.app" alt="GOZIPP QR Code" className="w-full h-full object-contain" />
+                <img loading="lazy" decoding="async" src="/api/v1/public/qr/invite.png" alt="GOZIPP QR Code" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col gap-4">
                 {PLAY_STORE_URL && (
@@ -149,11 +149,11 @@ export default function AppPreviewSection() {
              >
                 <div className="absolute inset-0 bg-gradient-to-b from-yellow-500/10 to-transparent pointer-events-none" />
                 <div className="h-14 bg-gray-900 flex justify-center items-center border-b border-gray-800">
-                    <span className="text-white font-kanit text-sm font-bold">หน้าแต้มสะสม</span>
+                    <span className="text-white font-kanit text-sm font-bold">GOZIPP Pass</span>
                 </div>
                 <div className="p-6 flex flex-col items-center mt-4">
                    <div className="w-20 h-20 rounded-full bg-yellow-500/20 border-2 border-yellow-500 flex items-center justify-center mb-4">
-                      <span className="text-yellow-500 font-bold text-xl">100</span>
+                      <span className="text-yellow-500 font-bold text-base">30 วัน</span>
                    </div>
                    <div className="w-full h-8 bg-gray-800 rounded-full" />
                 </div>

@@ -166,7 +166,7 @@ const DevicesView: React.FC<DevicesViewProps> = ({ onClose }) => {
                     <h3 className="font-bold text-base flex items-center gap-2">
                       {session.deviceName}
                       {isCurrent && (
-                        <span className="bg-[#39B54A]/20 text-[#39B54A] text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">
+                        <span className="bg-[#39B54A]/20 text-[#39B54A] text-xs px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">
                           {t('อุปกรณ์นี้')}
                         </span>
                       )}

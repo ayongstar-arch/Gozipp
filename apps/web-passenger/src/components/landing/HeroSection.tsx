@@ -3,11 +3,9 @@
 import { motion } from 'framer-motion';
 import { CheckCircle2, ChevronRight, Gift, Percent } from 'lucide-react';
 import Link from 'next/link';
-import { useActivePromotion } from '@/hooks/useActivePromotion';
 import { DRIVER_APP_URL } from '@/lib/links';
 
 export default function HeroSection() {
-  const { newPassengerBadge } = useActivePromotion();
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
@@ -108,7 +106,6 @@ export default function HeroSection() {
                   <span className="text-lg">สมัครผู้โดยสาร</span>
                   <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </div>
-                <span className="text-xs text-[#04070B]/70 relative z-10 font-medium">{newPassengerBadge}</span>
               </Link>
               <Link
                 href={DRIVER_APP_URL}

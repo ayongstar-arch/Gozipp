@@ -1,12 +1,12 @@
 /**
  * Unified authenticated API client for GOZIPP Control Center (apps/web-admin).
- * Uses HttpOnly session cookies minted by POST /api/v1/admin/auth/mfa/verify,
- * with automatic fallback to Bearer token when present.
+ * Uses HttpOnly session cookies minted by POST /api/v1/admin/auth/mfa/verify.
+ * Automatically refreshes expired 15-minute access_token cookies via POST /api/v1/auth/refresh.
  */
+import { useAdminStore } from '@/stores/adminStore';
 
 const getApiOrigin = () => {
   if (typeof window !== 'undefined') {
-    // Prefer same-origin Next.js rewrite (/api/v1/*) when configured, or explicit NEXT_PUBLIC_API_URL
     const explicit = process.env.NEXT_PUBLIC_API_URL;
     if (explicit && !explicit.includes('localhost:3000')) {
       return explicit.replace(/\/$/, '');
@@ -15,6 +15,33 @@ const getApiOrigin = () => {
   }
   return (process.env.NEST_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/$/, '');
 };
+
+const SKIP_REFRESH_PATHS = [
+  '/api/v1/admin/auth/login',
+  '/api/v1/admin/auth/mfa/',
+  '/api/v1/admin/auth/logout',
+  '/api/v1/auth/refresh',
+];
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function tryRefreshSession(origin: string): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(`${origin}/api/v1/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
 
 export async function adminFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const origin = getApiOrigin();
@@ -33,11 +60,27 @@ export async function adminFetch<T = any>(path: string, init: RequestInit = {}):
     }
   }
 
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     ...init,
     headers,
     credentials: 'include',
   });
+
+  const canRefresh = !SKIP_REFRESH_PATHS.some((prefix) => normalizedPath.startsWith(prefix));
+  if (res.status === 401 && canRefresh) {
+    const refreshed = await tryRefreshSession(origin);
+    if (refreshed) {
+      res = await fetch(url, {
+        ...init,
+        headers,
+        credentials: 'include',
+      });
+    } else if (typeof window !== 'undefined' && normalizedPath !== '/api/v1/admin/auth/me') {
+      const store = useAdminStore.getState();
+      store.setAdminUser(null);
+      store.setRole('AUDITOR');
+    }
+  }
 
   if (res.status === 401) {
     const errBody = await res.json().catch(() => ({}));
@@ -72,7 +115,6 @@ export async function resolvePresignedDocumentUrl(
     `/api/v1/upload/presigned?key=${encodeURIComponent(keyOrUrl)}`,
   );
 
-  // If local fallback returns relative `/upload/file/...`, normalize with `/api/v1` prefix
   const resolvedUrl =
     data.url && data.url.startsWith('/upload/file/')
       ? `${getApiOrigin()}/api/v1${data.url}`

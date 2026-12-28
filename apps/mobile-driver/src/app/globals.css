@@ -17,6 +17,7 @@ body {
   color: rgb(var(--foreground-rgb));
   background: rgb(var(--background-start-rgb));
   min-height: 100vh;
+  min-height: 100dvh; /* accounts for mobile browser/WebView dynamic toolbars */
   font-family: 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
   overscroll-behavior-y: none;
   padding-bottom: env(safe-area-inset-bottom);
@@ -50,6 +51,22 @@ html {
   font-family: inherit;
 }
 
+/* Zero-cost OpenStreetMap Dark Theme (filters raster tiles only; markers/overlays stay vivid) */
+.gozipp-osm-dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+}
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(2, 6, 23, 0.78) !important;
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  border-radius: 6px 0 0 0;
+  backdrop-filter: blur(6px);
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: #34d399 !important;
+}
+
 /* Animations */
 @keyframes slideUp {
   from { transform: translateY(100%); }
@@ -58,4 +75,57 @@ html {
 
 .animate-slide-up {
   animation: slideUp 0.3s ease-out forwards;
+}
+
+/* Phone-first baseline for the app screens (not the marketing pages): 44px touch targets,
+   16px form text (smaller makes iOS zoom in on focus), visible keyboard focus. */
+@layer base {
+  :where(.gz-app) :where(button:not([role='switch']), [role='button'], select) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  :where(.gz-app) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'])) {
+    min-height: 44px;
+  }
+  :where(.gz-app) :where(input[type='checkbox'], input[type='radio']) {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
+.gz-app :is(input, select, textarea):is(.text-xs, .text-sm) {
+  font-size: 16px;
+}
+/* Switches keep their shape; the tappable area grows around them. */
+.gz-app [role='switch'] {
+  position: relative;
+}
+.gz-app [role='switch']::after {
+  content: '';
+  position: absolute;
+  inset: -12px -4px;
+}
+.gz-app :focus-visible {
+  outline: 3px solid #38bdf8;
+  outline-offset: 2px;
+}
+.no-scrollbar,
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+/* Full screen minus the notch and home bar that body already pads. */
+.gz-screen {
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

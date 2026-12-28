@@ -42,7 +42,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             }`}
           >
             <span className="text-2xl">{tab.icon}</span>
-            <span className="text-[10px] font-bold tracking-tight">{tab.label}</span>
+            <span className="text-xs font-bold tracking-tight">{tab.label}</span>
             {activeTab === tab.id && (
               <div className="w-1.5 h-1.5 bg-green-600 rounded-full animate-pulse"></div>
             )}

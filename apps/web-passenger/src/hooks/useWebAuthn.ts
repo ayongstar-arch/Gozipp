@@ -4,6 +4,12 @@ import { apiFetch } from '../services/api';
 import { useUIStore } from '../stores/uiStore';
 import { useAuthStore } from '../stores/authStore';
 
+const PASSKEY_KEY = 'gozipp_passkey_phone';
+
+/** True when this phone number has used face/fingerprint sign-in on this device. */
+export const hasPasskeyHere = (phone: string): boolean =>
+  typeof window !== 'undefined' && Boolean(phone) && localStorage.getItem(PASSKEY_KEY) === phone;
+
 export const useWebAuthn = () => {
   const { setIsLoading, setToastMessage } = useUIStore();
   const { setUser, setAuthStep } = useAuthStore();
@@ -33,6 +39,8 @@ export const useWebAuthn = () => {
       });
 
       if (verifyRes.verified) {
+        const phone = useAuthStore.getState().user?.phone;
+        if (phone) localStorage.setItem(PASSKEY_KEY, phone);
         setToastMessage('เปิดใช้งานการสแกนสำเร็จ!');
         return true;
       }
@@ -83,6 +91,13 @@ export const useWebAuthn = () => {
           pointsBalance: result.user.pointsBalance ?? 0,
           freeRidesRemaining: result.user.freeRidesRemaining ?? 0,
         });
+        localStorage.setItem(PASSKEY_KEY, phoneNumber);
+        localStorage.setItem('gozipp_saved_phone', phoneNumber);
+        localStorage.setItem('gozipp_has_pin', 'true');
+        if (result.user.name) localStorage.setItem('gozipp_saved_name', result.user.name);
+        sessionStorage.setItem('gozipp_pin_passed', 'true');
+        sessionStorage.removeItem('gozipp_explicit_switch');
+        sessionStorage.removeItem('gozipp_signed_out');
         setAuthStep('APP_SHELL');
         setToastMessage('เข้าสู่ระบบสำเร็จ');
         return true;
@@ -91,8 +106,8 @@ export const useWebAuthn = () => {
       return false;
     } catch (err: any) {
       if (err.message === 'REQUIRE_OTP' || err.message.includes('REQUIRE_OTP')) {
-        setToastMessage('ระบบตรวจพบความเสี่ยง กรุณายืนยันตัวตนใหม่ด้วย OTP');
-        setAuthStep('LOGIN');
+        localStorage.removeItem(PASSKEY_KEY);
+        setToastMessage('เพื่อความปลอดภัย กรุณากรอก PIN แล้วยืนยันด้วย OTP');
         return false;
       }
       console.error(err);

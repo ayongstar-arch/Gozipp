@@ -14,6 +14,7 @@ import OtpView from '@/features/auth/OtpView';
 import PinView from '@/features/auth/PinView';
 
 // App Views
+import ToastHost from '@/components/ToastHost';
 import AppLayout from '@/components/AppLayout';
 import HomeView from '@/features/booking/HomeView';
 import WalletView from '@/features/wallet/WalletView';
@@ -36,16 +37,19 @@ export default function PassengerPage() {
   const setUser = useAuthStore((state) => state.setUser);
 
   React.useEffect(() => {
-    // If returning user has registered on this device, route immediately to LOGIN_PIN
+    let active = true;
+
+    // Only jump straight to LOGIN_PIN when a verified PIN exists on this device
     if (typeof window !== 'undefined') {
       const savedPhone = localStorage.getItem('gozipp_saved_phone');
+      const hasPin = localStorage.getItem('gozipp_has_pin') === 'true';
       const explicitSwitch = sessionStorage.getItem('gozipp_explicit_switch') === 'true';
       const isPinPassed = sessionStorage.getItem('gozipp_pin_passed') === 'true';
 
-      if (savedPhone && !explicitSwitch && !isPinPassed) {
+      if (savedPhone && hasPin && !explicitSwitch && !isPinPassed) {
         const savedName = localStorage.getItem('gozipp_saved_name') || '';
         const savedId = localStorage.getItem('gozipp_passenger_id') || '';
-        if (!user?.phone) {
+        if (!useAuthStore.getState().user?.phone) {
           setUser({
             id: savedId,
             name: savedName,
@@ -57,38 +61,52 @@ export default function PassengerPage() {
           });
         }
         setAuthStep('LOGIN_PIN');
+      } else if (!hasPin && useAuthStore.getState().authStep === 'LOGIN_PIN') {
+        setAuthStep('LOGIN');
       }
-    }
 
-    restoreSession();
-
-    // Capture referral code from URL if arriving via referral link/QR
-    if (typeof window !== 'undefined') {
+      // Capture referral code from URL if arriving via referral link/QR
       try {
         const params = new URLSearchParams(window.location.search);
         const ref = params.get('ref') || params.get('code');
         if (ref) {
           localStorage.setItem('gozipp_referrer_code', ref.trim().toUpperCase());
         }
-      } catch (e) {
+      } catch {
         // Silently ignore URL parsing errors
       }
     }
 
-    const timer = setTimeout(() => setIsBooting(false), 1200);
-    return () => clearTimeout(timer);
-  }, [restoreSession, setAuthStep, setUser, user?.phone]);
+    const fallbackTimer = setTimeout(() => {
+      if (active) setIsBooting(false);
+    }, 600);
+
+    restoreSession().finally(() => {
+      if (active) {
+        clearTimeout(fallbackTimer);
+        setIsBooting(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      clearTimeout(fallbackTimer);
+    };
+  }, [restoreSession, setAuthStep, setUser]);
 
   if (isBooting) {
     return (
-      <div className="min-h-screen bg-[#04070B] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-5">
-          <div className="w-28 h-28 rounded-[32px] bg-white/5 border border-white/10 flex items-center justify-center shadow-2xl">
-            <img src="/logo-gozipp.png" alt="GOZIPP" className="w-20 h-20 object-contain" />
-          </div>
-          <div className="text-center">
-            <div className="text-3xl font-black tracking-tight text-white">GOZIPP</div>
-            <div className="text-slate-400 text-sm">Ride Fast. Move Smart.</div>
+      <div className="gz-app min-h-[100dvh] bg-black flex items-center justify-center px-6">
+        <ToastHost />
+        <div className="flex flex-col items-center gap-4 text-center">
+          <img
+            src="/brand/logo-gozipp-square-transparent.png"
+            alt="GOZIPP"
+            className="w-24 h-24 object-contain"
+          />
+          <div>
+            <div className="text-2xl font-bold font-heading tracking-tight text-white">GOZIPP</div>
+            <div className="text-zinc-400 text-sm mt-1">{t('เรียกวินและแท็กซี่ใกล้คุณ รวดเร็ว ปลอดภัย')}</div>
           </div>
         </div>
       </div>
@@ -96,9 +114,16 @@ export default function PassengerPage() {
   }
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full flex flex-col bg-slate-950 overflow-hidden box-border">
+    <div
+      className={
+        authStep !== 'APP_SHELL'
+          ? 'gz-app min-h-[100dvh] w-full flex flex-col bg-black text-white overflow-y-auto overflow-x-hidden box-border'
+          : 'gz-app h-[100dvh] max-h-[100dvh] w-full flex flex-col bg-slate-950 overflow-hidden box-border'
+      }
+    >
+      <ToastHost />
       {authStep !== 'APP_SHELL' ? (
-        <div className="flex-1 flex flex-col max-w-md w-full mx-auto h-[100dvh] shadow-2xl bg-black relative overflow-hidden border-x border-white/5 box-border">
+        <div className="flex-1 flex flex-col max-w-md w-full mx-auto min-h-[100dvh] bg-black relative box-border">
           {authStep === 'ONBOARDING' && <OnboardingView />}
           {authStep === 'LOGIN' && <LoginView />}
           {authStep === 'REGISTER_METHOD' && <RegisterMethodView />}
@@ -126,9 +151,9 @@ export default function PassengerPage() {
           {!isTracking && activeTab === 'HISTORY' && <HistoryView />}
           {!isTracking && activeTab === 'ACTIVITY' && (
             <div className="p-8 flex flex-col items-center justify-center min-h-[60vh] text-center">
-               <div className="w-24 h-24 bg-slate-900 rounded-full flex items-center justify-center text-4xl mb-6 grayscale opacity-30">📋</div>
-               <h3 className="text-xl font-bold text-slate-400">{t('ยังไม่มีกิจกรรมที่รอดำเนินการ')}</h3>
-               <p className="text-slate-600 text-sm mt-2">{t('ประวัติการเดินทางจะปรากฏที่นี่หลังคุณใช้บริการ')}</p>
+              <div className="w-24 h-24 bg-slate-900 rounded-full flex items-center justify-center text-4xl mb-6 grayscale opacity-30">📋</div>
+              <h3 className="text-xl font-bold text-slate-400">{t('ยังไม่มีกิจกรรมที่รอดำเนินการ')}</h3>
+              <p className="text-slate-600 text-sm mt-2">{t('ประวัติการเดินทางจะปรากฏที่นี่หลังคุณใช้บริการ')}</p>
             </div>
           )}
           {!isTracking && activeTab === 'PROFILE' && <ProfileView />}

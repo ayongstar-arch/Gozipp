@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import { FirebaseVerifyDto } from '../dtos';
 import { GoogleAuthGuard } from './guards/google-auth.guard';
 import { setAuthCookies, clearAuthCookies } from '../common/cookie.util';
+import { deviceMetaFrom } from '../common/device-meta.util';
 import { AuthGuard as ApiAuthGuard } from '../common/guards';
 import { Throttle } from '@nestjs/throttler';
 
@@ -69,18 +70,7 @@ export class AuthController {
     // --- PIN AUTHENTICATION ---
 
     private getDeviceMeta(req: any) {
-        const UAParser = require('ua-parser-js');
-        const parser = new UAParser(req.headers['user-agent']);
-        const result = parser.getResult();
-        
-        return {
-            ipAddress: req.ip || req.connection?.remoteAddress,
-            deviceId: req.headers['x-device-id'] as string,
-            deviceName: (req.headers['x-device-name'] as string) || `${result.device.vendor || result.os.name} ${result.device.model || ''}`.trim(),
-            os: `${result.os.name} ${result.os.version || ''}`.trim(),
-            browser: `${result.browser.name} ${result.browser.version || ''}`.trim(),
-            location: req.headers['x-device-location'] as string,
-        };
+        return deviceMetaFrom(req);
     }
 
     // Public oracle by design (login UX needs exists/hasPin) — strict per-IP throttle is the mitigation.
@@ -238,13 +228,15 @@ export class AuthController {
         const deviceMeta = this.getDeviceMeta(req);
         const result = await this.authService.refreshTokens(tokenToRefresh, deviceMeta);
         setAuthCookies(res, result.accessToken, result.refreshToken);
+        // Native apps get no cookies cross-site: whoever sent the token in the body gets its replacement back.
+        if (body?.refreshToken) return { success: true, ...result };
         const { accessToken, refreshToken, ...rest } = result;
         return rest;
     }
 
     @Post('logout')
-    async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
-        await this.authService.revokeRefreshToken(req.cookies?.refresh_token);
+    async logout(@Req() req: any, @Res({ passthrough: true }) res: Response, @Body() body?: { refreshToken?: string }) {
+        await this.authService.revokeRefreshToken(body?.refreshToken || req.cookies?.refresh_token);
         clearAuthCookies(res);
         return { success: true };
     }

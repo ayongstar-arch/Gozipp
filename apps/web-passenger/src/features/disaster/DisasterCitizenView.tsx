@@ -200,7 +200,7 @@ export default function DisasterCitizenView() {
           >
             <Bell className="h-5 w-5" />
             {unread > 0 && (
-              <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">
+              <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-xs font-semibold text-white">
                 {unread}
               </span>
             )}
@@ -238,7 +238,7 @@ export default function DisasterCitizenView() {
                   {item.title}
                 </p>
                 <p className="text-xs text-slate-500">{item.body}</p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   {new Date(item.createdAt).toLocaleString('th-TH')}
                 </p>
               </li>
@@ -279,7 +279,7 @@ export default function DisasterCitizenView() {
                 {CATEGORIES.find((c) => c.value === incident.category)?.label ?? incident.category}
               </p>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold text-white ${
                   PRIORITY_COLORS[incident.priority] ?? 'bg-slate-500'
                 }`}
               >
@@ -296,7 +296,7 @@ export default function DisasterCitizenView() {
                 {incident.addressText}
               </p>
             )}
-            <p className="text-[10px] text-slate-400">
+            <p className="text-xs text-slate-400">
               แจ้งเมื่อ {new Date(incident.createdAt).toLocaleString('th-TH')}
             </p>
           </article>
@@ -423,7 +423,7 @@ function RequestForm({
             ['vulnerableMedical', 'ผู้ป่วย'],
           ] as const
         ).map(([key, label]) => (
-          <label key={key} className="text-[11px] text-slate-600">
+          <label key={key} className="text-xs text-slate-600">
             {label}
             <input
               className={input}

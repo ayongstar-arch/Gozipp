@@ -290,7 +290,7 @@ test('PIN is hashed, persisted, and can be used for a new login session', async 
     passengerRepo, // 1: passengerRepo
     { findOne: async () => null, update: async () => ({ affected: 0 }) }, // 2: driverRepo
     refreshRepo,   // 3: refreshRepo
-    { query: async () => [] },  // 4: dataSource
+    { query: async () => [{ trusted: true }] },  // 4: dataSource (known device)
     { sign: () => 'signed-access-token' }, // 5: jwtService
     { get: () => null },        // 6: configService
     { log: async () => undefined, logAdminAction: async () => undefined }, // 7: auditLog
@@ -298,11 +298,11 @@ test('PIN is hashed, persisted, and can be used for a new login session', async 
     {},            // 9: firebaseService
   );
 
-  await auth.setPin(user.id, '246810', 'PASSENGER');
-  assert.notEqual(user.pin_hash, '246810');
+  await auth.setPin(user.id, '482913', 'PASSENGER');
+  assert.notEqual(user.pin_hash, '482913');
   assert.match(user.pin_hash, /^\$argon2id\$/);
 
-  const login = await auth.validatePinLogin(user.phone, '246810', 'PASSENGER');
+  const login = await auth.validatePinLogin(user.phone, '482913', 'PASSENGER', { deviceId: 'dev-1' });
   assert.equal(login.success, true);
   assert.equal(login.user.id, user.id);
   assert.equal(login.user.pointsBalance, 125);

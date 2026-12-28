@@ -6,6 +6,7 @@ import { JwtService } from '@nestjs/jwt';
 import { FairQueueService } from './fair-queue.service';
 import { SmsService } from './sms.service'; // ADDED
 import { CreditService } from './credit.service';
+import { FareEstimationService } from './fare-estimation.service';
 import { DriverOnlineDto, TripActionDto, DriverRegisterDto, CreateInviteCodeDto, InviteCode } from './dtos';
 import { DriverEntity } from './entities/driver.entity';
 import { PassengerEntity } from './entities/passenger.entity';
@@ -71,6 +72,8 @@ export class DriverService implements OnModuleInit {
     private assignmentRepo?: Repository<DriverActiveAssignmentEntity>,
     @Optional()
     private stationService?: StationService,
+    @Optional()
+    private fareEstimationService?: FareEstimationService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
@@ -363,10 +366,49 @@ export class DriverService implements OnModuleInit {
     }
 
     const passengerId = await this.redis.hget(`trip:${dto.tripId}`, 'passengerId');
-    // Charge the platform fee in points (trip.credits_used), honoring Trip Price Snapshot billing trigger (P0-3 + Pricing R1.0).
+
+    // ตรวจสอบว่าต้องการจ่ายเป็นแต้มหรือไม่ (จาก config)
+    const pointsConfig = {
+      pointsPerFareUnit: 20,
+      fareUnitThb: 100,
+      enablePointsPayment: true
+    };
+
+    let pointsToCharge = 0;
+    let chargeMethod = 'points'; // 'points' | 'cash'
+
+    // ถ้ามีการตั้งค่า enablePointsPayment และผู้โดยสารมียอดแต้มพอ
+    if (pointsConfig.enablePointsPayment) {
+      // คำนวณแต้มที่ต้องหักจากระยะทาง
+      const distanceKm = trip.distance_km || 0;
+      const pointsNeeded = this.fareEstimationService?.calculatePointsForRide
+        ? this.fareEstimationService.calculatePointsForRide(distanceKm, trip.service_type)
+        : 0;
+
+      // ดึงยอดแต้มของผู้โดยสาร
+      const passenger = passengerId
+        ? await this.passengerRepo?.findOne({ where: { id: passengerId } })
+        : null;
+      const hasEnoughPoints = (passenger?.points_balance || 0) >= pointsNeeded;
+
+      if (hasEnoughPoints && pointsNeeded > 0) {
+        // หักแต้ม
+        pointsToCharge = pointsNeeded;
+        chargeMethod = 'points';
+      } else {
+        // ไม่พอแต้ม หรือ คำนวณไม่ได้ ให้ชำระเงินปกติ
+        chargeMethod = 'cash';
+        // ใช้ค่า credits_used ตามปกติ
+        pointsToCharge = Math.max(0, Number(trip.credits_used) || 0);
+      }
+    } else {
+      // แสดงเป็น cash ปกติ
+      chargeMethod = 'cash';
+      pointsToCharge = Math.max(0, Number(trip.credits_used) || 0);
+    }
+
     const snapshot = (trip as any).pricing_snapshot;
     const chargeTrigger = snapshot?.chargeTrigger || 'ON_DRIVER_ACCEPT';
-    const pointsToCharge = Math.max(0, Number(trip.credits_used) || 0);
     const shouldChargeNow = pointsToCharge > 0 && chargeTrigger !== 'ON_TRIP_COMPLETED';
     const isEmergency = (await this.redis.hget(`trip:${dto.tripId}`, 'isEmergency')) === 'true';
     const deductionSuccess = shouldChargeNow

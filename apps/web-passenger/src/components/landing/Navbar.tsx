@@ -17,6 +17,22 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
   const navLinks = [
     { name: 'หน้าแรก', href: '#' },
     { name: 'สำหรับผู้โดยสาร', href: '#passenger' },
@@ -69,7 +85,7 @@ export default function Navbar() {
 
             {/* Desktop Actions */}
             <div className="hidden lg:flex items-center space-x-4 shrink-0">
-              <button className="text-gray-300 hover:text-white transition-colors flex items-center gap-1">
+              <button type="button" className="text-gray-300 hover:text-white transition-colors flex items-center gap-1">
                 <Globe className="w-4 h-4" />
                 <span className="text-sm font-medium">TH</span>
               </button>
@@ -90,10 +106,13 @@ export default function Navbar() {
             {/* Mobile Menu Button */}
             <div className="lg:hidden flex items-center">
               <button
+                type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="text-white hover:text-[#A3FF3F] transition-colors p-2"
+                aria-label={mobileMenuOpen ? 'ปิดเมนู' : 'เปิดเมนู'}
+                aria-expanded={mobileMenuOpen}
+                className="text-white hover:text-[#A3FF3F] transition-colors p-2 min-w-[44px] min-h-[44px] flex items-center justify-center"
               >
-                {mobileMenuOpen ? <X className="w-7 h-7" /> : <Menu className="w-7 h-7" />}
+                {mobileMenuOpen ? <X className="w-7 h-7" aria-hidden="true" /> : <Menu className="w-7 h-7" aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -104,27 +123,31 @@ export default function Navbar() {
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="เมนูหลัก"
             initial={{ opacity: 0, x: '100%' }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: '100%' }}
             transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-            className="fixed inset-0 z-40 bg-[#04070B] flex flex-col pt-6 px-6 lg:hidden overflow-y-auto"
+            className="fixed inset-0 z-[60] bg-[#04070B] flex flex-col pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] px-6 lg:hidden overflow-y-auto"
           >
-            {/* Drawer Header with Prominent Brand Logo */}
-            <div className="flex items-center justify-between pb-6 mb-6 border-b border-gray-800">
+            {/* Drawer Header with Single Brand Logo and Close Button */}
+            <div className="flex items-center justify-between pb-5 mb-6 border-b border-gray-800">
               <Link href="/" onClick={() => setMobileMenuOpen(false)} className="flex items-center">
-                <img 
-                  src="/brand/logo-gozipp-horizontal-transparent.png" 
-                  alt="GOZIPP" 
-                  className="h-12 w-auto object-contain drop-shadow-[0_0_20px_rgba(163,255,63,0.4)]" 
+                <img
+                  src="/brand/logo-gozipp-horizontal-transparent.png"
+                  alt="GOZIPP"
+                  className="h-9 w-auto object-contain"
                 />
               </Link>
               <button
+                type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="text-gray-400 hover:text-white p-2.5 rounded-2xl bg-gray-900 border border-gray-800 transition-colors"
-                aria-label="Close menu"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-white rounded-full flex items-center justify-center transition-colors"
+                aria-label="ปิดเมนู"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
             <div className="flex flex-col space-y-6 flex-1">

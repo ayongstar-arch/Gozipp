@@ -1,6 +1,14 @@
 'use client';
 
 import React from 'react';
+import {
+  LayoutDashboard,
+  Radio,
+  UserCheck,
+  ShieldAlert,
+  Shield,
+  Menu,
+} from 'lucide-react';
 import Sidebar from './Sidebar';
 import AdminHeader from './AdminHeader';
 import OperationsDashboard from './OperationsDashboard';
@@ -18,10 +26,25 @@ import SupportDisputeCenter from './SupportDisputeCenter';
 import StaffManagementPanel from './StaffManagementPanel';
 import AuditLogViewer from './AuditLogViewer';
 import DisasterCenter from './DisasterCenter';
-import { useAdminStore } from '@/stores/adminStore';
+import { useAdminStore, type AdminSection } from '@/stores/adminStore';
+
+const MOBILE_QUICK_TABS: Array<{
+  id: AdminSection;
+  label: string;
+  perm: string;
+  icon: React.ElementType;
+}> = [
+  { id: 'dashboard', label: 'ภาพรวม', perm: 'view_dashboard', icon: LayoutDashboard },
+  { id: 'warroom', label: 'แผนที่', perm: 'view_warroom', icon: Radio },
+  { id: 'kyc', label: 'อนุมัติรถ', perm: 'manage_kyc', icon: UserCheck },
+  { id: 'safety', label: 'ศูนย์ SOS', perm: 'manage_safety', icon: ShieldAlert },
+  { id: 'audit', label: 'Audit', perm: 'view_audit', icon: Shield },
+];
 
 export default function AdminShell() {
-  const { activeSection } = useAdminStore();
+  const { activeSection, setActiveSection, setMobileSidebarOpen, hasPermission } = useAdminStore();
+
+  const quickTabs = MOBILE_QUICK_TABS.filter((tab) => hasPermission(tab.perm)).slice(0, 4);
 
   const renderContent = () => {
     switch (activeSection) {
@@ -61,13 +84,47 @@ export default function AdminShell() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-950 overflow-hidden">
+    <div className="flex h-screen h-[100dvh] bg-slate-950 overflow-hidden">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <AdminHeader />
         <main className="flex-1 overflow-y-auto admin-scrollbar">
           {renderContent()}
         </main>
+        <nav
+          aria-label="เมนูด่วนบนมือถือ"
+          className="lg:hidden shrink-0 border-t border-white/10 bg-slate-950/95 backdrop-blur-md px-1.5 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="grid grid-flow-col auto-cols-fr gap-1">
+            {quickTabs.map((tab) => {
+              const IconComp = tab.icon;
+              const isActive = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveSection(tab.id)}
+                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-emerald-500/15 text-emerald-400'
+                      : 'text-slate-400 hover:text-white active:bg-white/5'
+                  }`}
+                >
+                  <IconComp className="w-4 h-4 shrink-0" />
+                  <span className="truncate max-w-full">{tab.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-semibold text-slate-400 hover:text-white active:bg-white/5 transition-colors"
+            >
+              <Menu className="w-4 h-4 shrink-0" />
+              <span>เมนู</span>
+            </button>
+          </div>
+        </nav>
       </div>
     </div>
   );

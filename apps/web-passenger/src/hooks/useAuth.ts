@@ -5,11 +5,11 @@
 import { useState, useCallback } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
-import { apiFetch } from '../services/api';
+import { apiFetch, ApiError } from '../services/api';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 export const useAuth = () => {
-  const { setAuthStep, setUser, setOtpPurpose, user, logout: storeLogout } = useAuthStore();
+  const { setAuthStep, setUser, setOtpPurpose, requireDeviceOtp, user, logout: storeLogout } = useAuthStore();
   const { setIsLoading, setToastMessage } = useUIStore();
   const [error, setError] = useState<string | null>(null);
 
@@ -80,22 +80,6 @@ export const useAuth = () => {
       });
 
       if (data.success || data.user || data.passengerId) {
-        // Read active promotion points from cached config if available
-        let promoPoints = 60;
-        if (typeof window !== 'undefined') {
-          try {
-            const cached = localStorage.getItem('gozipp_promotions_config');
-            if (cached) {
-              const parsed = JSON.parse(cached);
-              const p = parsed.find((item: any) => item.type === 'NEW_PASSENGER' && item.isActive);
-              if (p && typeof p.points === 'number') promoPoints = p.points;
-            }
-          } catch {}
-        }
-        const finalBalance = (typeof data.pointsBalance === 'number' && data.pointsBalance > 0)
-          ? data.pointsBalance
-          : promoPoints;
-
         const passengerId = data.passengerId || data.user?.id || '';
         if (typeof window !== 'undefined' && passengerId) {
           localStorage.setItem('gozipp_passenger_id', passengerId);
@@ -107,7 +91,7 @@ export const useAuth = () => {
           phone: phoneNumber,
           email: data.user?.email || '',
           avatarSeed: (data.passengerId || data.user?.id || 'user').slice(0, 8),
-          pointsBalance: finalBalance,
+          pointsBalance: Number(data.pointsBalance ?? data.user?.pointsBalance) || 0,
           freeRidesRemaining: data.freeRidesRemaining ?? 3,
         });
 
@@ -173,6 +157,28 @@ export const useAuth = () => {
   }, [setIsLoading, setToastMessage, user?.id, user?.phone, user?.name]);
 
   // --- STEP 3 ALT: Login with PIN (returning user) ---
+  const openAccount = useCallback((data: any) => {
+    setUser({
+      id: data.user.id,
+      name: data.user.name,
+      phone: data.user.phone,
+      email: data.user.email || '',
+      avatarSeed: data.user.id.slice(0, 8),
+      pointsBalance: data.user.pointsBalance ?? 0,
+      freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
+    });
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('gozipp_passenger_id', data.user.id);
+      localStorage.setItem('gozipp_saved_phone', data.user.phone);
+      if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
+      localStorage.setItem('gozipp_has_pin', 'true');
+      sessionStorage.setItem('gozipp_pin_passed', 'true');
+      sessionStorage.removeItem('gozipp_explicit_switch');
+      sessionStorage.removeItem('gozipp_signed_out');
+    }
+    setAuthStep('APP_SHELL');
+  }, [setAuthStep, setUser]);
+
   const loginWithPin = useCallback(async (phoneNumber: string, pin: string): Promise<boolean> => {
     setIsLoading(true);
     setError(null);
@@ -185,31 +191,11 @@ export const useAuth = () => {
         body: JSON.stringify({ phoneNumber, pin, role: 'PASSENGER' }),
       });
 
-      setUser({
-        id: data.user.id,
-        name: data.user.name,
-        phone: data.user.phone,
-        email: data.user.email || '',
-        avatarSeed: data.user.id.slice(0, 8),
-        pointsBalance: data.user.pointsBalance ?? 0,
-        freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
-      });
-      if (typeof window !== 'undefined') {
-        if (data.user?.id) {
-          localStorage.setItem('gozipp_passenger_id', data.user.id);
-        }
-        sessionStorage.setItem('gozipp_pin_passed', 'true');
-        localStorage.setItem('gozipp_saved_phone', data.user.phone);
-        if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
-        localStorage.setItem('gozipp_has_pin', 'true');
-        sessionStorage.removeItem('gozipp_explicit_switch');
-      }
-      setAuthStep('APP_SHELL');
+      openAccount(data);
       return true;
     } catch (err: any) {
-      if (err.message === 'REQUIRE_OTP' || err.message.includes('REQUIRE_OTP')) {
-        setToastMessage('ระบบต้องการให้เริ่มยืนยันบัญชีใหม่อีกครั้ง');
-        setAuthStep('LOGIN');
+      if (err instanceof ApiError && err.data?.deviceTicket) {
+        requireDeviceOtp(err.data.deviceTicket);
         return false;
       }
       setError(err.message);
@@ -217,7 +203,59 @@ export const useAuth = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [setAuthStep, setIsLoading, setUser, setToastMessage]);
+  }, [openAccount, requireDeviceOtp, setIsLoading]);
+
+  // --- New device: the PIN was right, now prove the phone number by OTP ---
+  const deviceOtpFailed = useCallback((err: any) => {
+    if (err instanceof ApiError && err.data?.code === 'DEVICE_TICKET_EXPIRED') {
+      setToastMessage(err.message);
+      setAuthStep('LOGIN_PIN');
+    }
+    setError(err.message);
+    return false;
+  }, [setAuthStep, setToastMessage]);
+
+  const requestDeviceOtp = useCallback(async (phoneNumber: string): Promise<boolean> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const deviceTicket = useAuthStore.getState().deviceTicket;
+      const res = await apiFetch('/api/v1/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phoneNumber, purpose: 'VERIFY_DEVICE', deviceTicket, ...(await otpExtras()) }),
+      });
+      rememberOtpRequest(phoneNumber, res);
+      return true;
+    } catch (err: any) {
+      return deviceOtpFailed(err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [deviceOtpFailed, setIsLoading]);
+
+  const verifyDeviceOtp = useCallback(async (phoneNumber: string, proof: { otp: string } | { idToken: string }): Promise<boolean> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await apiFetch('/api/v1/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          phoneNumber,
+          purpose: 'VERIFY_DEVICE',
+          deviceTicket: useAuthStore.getState().deviceTicket,
+          otpRequestId: otpRequestIdFor(phoneNumber),
+          ...proof,
+        }),
+      });
+      openAccount(data);
+      setToastMessage('ยืนยันเครื่องนี้แล้ว ครั้งต่อไปใช้แค่ PIN');
+      return true;
+    } catch (err: any) {
+      return deviceOtpFailed(err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [deviceOtpFailed, openAccount, setIsLoading, setToastMessage]);
 
   const resetPinWithOtp = useCallback(async (
     phoneNumber: string,
@@ -242,12 +280,22 @@ export const useAuth = () => {
       });
 
       if (data.success || data.passengerId || data.user) {
+        const passengerId = data.passengerId || data.user?.id || '';
+        const name = data.name || data.user?.name || '';
+        if (typeof window !== 'undefined') {
+          if (passengerId) localStorage.setItem('gozipp_passenger_id', passengerId);
+          localStorage.setItem('gozipp_saved_phone', phoneNumber);
+          if (name) localStorage.setItem('gozipp_saved_name', name);
+          localStorage.setItem('gozipp_has_pin', 'true');
+          sessionStorage.setItem('gozipp_pin_passed', 'true');
+          sessionStorage.removeItem('gozipp_explicit_switch');
+        }
         setUser({
-          id: data.passengerId || data.user?.id,
-          name: data.name || data.user?.name || '',
+          id: passengerId,
+          name,
           phone: phoneNumber,
           email: data.user?.email || '',
-          avatarSeed: (data.passengerId || data.user?.id || 'user').slice(0, 8),
+          avatarSeed: (passengerId || 'user').slice(0, 8),
           pointsBalance: data.pointsBalance ?? 0,
           freeRidesRemaining: data.freeRidesRemaining ?? 0,
         });
@@ -305,10 +353,8 @@ export const useAuth = () => {
 
   // --- Restore Session ---
   const restoreSession = useCallback(async (): Promise<boolean> => {
-    const savedPhone =
-      (typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_phone') : null) ||
-      user?.phone ||
-      useAuthStore.getState().user?.phone;
+    const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_phone') : null;
+    const hasPin = typeof window !== 'undefined' && localStorage.getItem('gozipp_has_pin') === 'true';
     const isExplicitSwitch =
       typeof window !== 'undefined' && sessionStorage.getItem('gozipp_explicit_switch') === 'true';
 
@@ -317,6 +363,12 @@ export const useAuth = () => {
         method: 'GET',
       });
       if (data.success && data.user) {
+        if (typeof window !== 'undefined') {
+          if (data.user.id) localStorage.setItem('gozipp_passenger_id', data.user.id);
+          localStorage.setItem('gozipp_saved_phone', data.user.phone);
+          if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
+          localStorage.setItem('gozipp_has_pin', 'true');
+        }
         setUser({
           id: data.user.id,
           name: data.user.name,
@@ -326,12 +378,6 @@ export const useAuth = () => {
           pointsBalance: data.user.pointsBalance ?? 0,
           freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
         });
-        if (typeof window !== 'undefined') {
-          if (data.user.id) localStorage.setItem('gozipp_passenger_id', data.user.id);
-          localStorage.setItem('gozipp_saved_phone', data.user.phone);
-          if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
-          localStorage.setItem('gozipp_has_pin', 'true');
-        }
         const isPinPassed = typeof window !== 'undefined' && sessionStorage.getItem('gozipp_pin_passed') === 'true';
         if (isPinPassed) {
           setAuthStep('APP_SHELL');
@@ -342,7 +388,7 @@ export const useAuth = () => {
       }
       return false;
     } catch {
-      if (savedPhone && !isExplicitSwitch) {
+      if (savedPhone && hasPin && !isExplicitSwitch) {
         if (!useAuthStore.getState().user?.phone) {
           const savedName = typeof window !== 'undefined' ? localStorage.getItem('gozipp_saved_name') || '' : '';
           setUser({
@@ -356,12 +402,14 @@ export const useAuth = () => {
           });
         }
         setAuthStep('LOGIN_PIN');
+      } else if (!hasPin && useAuthStore.getState().authStep === 'LOGIN_PIN') {
+        setAuthStep('LOGIN');
       } else if (useAuthStore.getState().authStep === 'APP_SHELL') {
         storeLogout();
       }
       return false;
     }
-  }, [setUser, setAuthStep, storeLogout, user?.phone]);
+  }, [setUser, setAuthStep, storeLogout]);
 
   // --- Logout ---
   const logout = useCallback(async () => {
@@ -382,6 +430,8 @@ export const useAuth = () => {
     verifyOtp,
     setupPin,
     loginWithPin,
+    requestDeviceOtp,
+    verifyDeviceOtp,
     resetPinWithOtp,
     redeemRecoveryTicket,
     refreshAccessToken,

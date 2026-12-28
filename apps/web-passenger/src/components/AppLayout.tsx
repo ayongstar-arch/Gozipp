@@ -2,7 +2,6 @@ import React from 'react';
 import { useUIStore } from '../stores/uiStore';
 import { useAuthStore } from '../stores/authStore';
 import { Home, Clock, Wallet, User } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useT } from '@/lib/i18n';
 
 const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean }> = ({
@@ -10,7 +9,7 @@ const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean 
   hideNavigation = false,
 }) => {
   const t = useT();
-  const { activeTab, setActiveTab, toastMessage } = useUIStore();
+  const { activeTab, setActiveTab } = useUIStore();
   const { user } = useAuthStore();
 
   const tabs = [
@@ -22,25 +21,6 @@ const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean 
 
   return (
     <div className="flex flex-col h-[100dvh] max-h-[100dvh] w-full max-w-md mx-auto bg-[#07131d] font-kanit shadow-2xl relative overflow-hidden text-white box-border">
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -40 }}
-            className="absolute top-3 left-3 right-3 z-[2000]"
-          >
-            <div className="bg-[#0e2433]/95 backdrop-blur-xl text-white px-3.5 py-2 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.6)] flex items-center gap-2 border border-[#00e58b]/30">
-              <div className="w-6 h-6 rounded-full bg-[#00e58b]/20 flex items-center justify-center shrink-0">
-                <span className="text-[#00e58b] text-xs">✨</span>
-              </div>
-              <span className="font-medium text-xs text-slate-100 truncate">{toastMessage}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Main Content Area - flex-1 fills exactly between top and bottom nav */}
       <main
         className={`flex-1 min-h-0 relative z-10 w-full max-w-full overflow-hidden ${

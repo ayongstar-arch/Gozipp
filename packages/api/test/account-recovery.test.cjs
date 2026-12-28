@@ -27,15 +27,42 @@ function resetSvc(lastActive) {
 
 test('dormant account (>180 days) cannot reset PIN by OTP', async () => {
   const { s, calls } = resetSvc(Date.now() - 200 * DAY);
-  await assert.rejects(s.resetPinWithOtp('0812345678', '123456', '246810'), (e) => status(e) === 403);
+  await assert.rejects(s.resetPinWithOtp('0812345678', '123456', '482913'), (e) => status(e) === 403);
   assert.deepEqual(calls, []);
 });
 
 test('active account reset revokes all existing sessions before issuing new tokens', async () => {
   const { s, calls } = resetSvc(Date.now() - 2 * DAY);
-  const res = await s.resetPinWithOtp('0812345678', '123456', '246810');
+  const res = await s.resetPinWithOtp('0812345678', '123456', '482913');
   assert.equal(res.success, true);
   assert.deepEqual(calls, ['pin-updated', 'sessions-revoked']);
+});
+
+test('driver can reset the PIN by OTP; the driver account is the one changed', async () => {
+  const { s, calls } = resetSvc(Date.now() - 2 * DAY);
+  s.passengerRepo = {};
+  s.driverRepo = { findOne: async () => ({ id: 'd1', name: 'D', phone: '0812345678' }), update: async (id) => calls.push(`driver-pin:${id}`) };
+  let role;
+  s.authService.issueTokens = async (_, r) => { role = r; return { accessToken: 'a', refreshToken: 'r' }; };
+  const res = await s.resetPinWithOtp('0812345678', '123456', '482913', {}, { role: 'DRIVER' });
+  assert.deepEqual(calls, ['driver-pin:d1', 'sessions-revoked']);
+  assert.equal(role, 'DRIVER');
+  assert.equal(res.user.id, 'd1');
+});
+
+test('PIN reset with a Firebase token for another phone is refused', async () => {
+  const { s, calls } = resetSvc(Date.now() - 2 * DAY);
+  s.authService.assertFirebasePhone = async () => { throw new Error('phone mismatch'); };
+  await assert.rejects(s.resetPinWithOtp('0812345678', '', '482913', {}, { idToken: 'x' }), /mismatch/);
+  assert.deepEqual(calls, []);
+});
+
+test('refresh returns new tokens only to a client that sent its token in the body', async () => {
+  const ctl = new AuthController({ refreshTokens: async () => ({ accessToken: 'a2', refreshToken: 'r2' }) }, {}, {});
+  ctl.getDeviceMeta = () => ({});
+  const res = { cookie() {} };
+  assert.equal((await ctl.refresh({ refreshToken: 'r1' }, {}, res)).accessToken, 'a2');
+  assert.deepEqual(await ctl.refresh({}, { cookies: { refresh_token: 'r1' } }, res), {});
 });
 
 test('Firebase OTP cannot open an existing account that has a PIN (409)', async () => {

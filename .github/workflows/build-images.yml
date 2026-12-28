@@ -62,7 +62,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
           NEXT_PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_VAPID_KEY }}
-          NEXT_PUBLIC_OTP_PROVIDER: ${{ vars.NEXT_PUBLIC_OTP_PROVIDER || 'firebase' }}
+          NEXT_PUBLIC_OTP_PROVIDER: ${{ vars.NEXT_PUBLIC_OTP_PROVIDER || 'thaibulksms' }}
         run: |
           set -euo pipefail
 
@@ -85,7 +85,7 @@ jobs:
           : "${NEXT_PUBLIC_SUPABASE_ANON_KEY:=}"
           : "${NEXT_PUBLIC_TURNSTILE_SITE_KEY:=}"
           : "${NEXT_PUBLIC_FIREBASE_VAPID_KEY:=}"
-          : "${NEXT_PUBLIC_OTP_PROVIDER:=firebase}"
+          : "${NEXT_PUBLIC_OTP_PROVIDER:=thaibulksms}"
 
           emit() { printf '%s=%s\n' "$1" "${2:-}"; }
           shared() {

@@ -11,8 +11,11 @@ import {
   CheckCircle2,
   RefreshCw,
   Plus,
+  CalendarDays,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminApi';
+import { adjustPassDays, usePassCatalog } from '@/lib/passMode';
 
 interface AllDriver {
   id: string;
@@ -34,6 +37,7 @@ interface PassengerItem {
   pointsBalance: number;
   totalRides: number;
   communityPoints: number;
+  pass?: { active: boolean; onTrial: boolean; daysLeft: number; expiresAt: string | null } | null;
   createdAt?: string;
 }
 
@@ -61,6 +65,13 @@ export default function DirectoryInvitesPanel() {
 
   // New Invite Code Form
   const [newCode, setNewCode] = useState({ code: '', winId: 'WIN-CENTRAL-01', maxUses: 50, note: '' });
+  const passOn = usePassCatalog().enabled;
+  const [adjustModal, setAdjustModal] = useState<{
+    passenger: PassengerItem;
+    days: number;
+    reason: string;
+    busy: boolean;
+  } | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -109,6 +120,36 @@ export default function DirectoryInvitesPanel() {
       loadData();
     } catch (e: any) {
       setError(e.message);
+    }
+  };
+
+  const handleSubmitAdjustDays = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustModal) return;
+    if (!Number.isInteger(adjustModal.days) || adjustModal.days === 0 || Math.abs(adjustModal.days) > 365) {
+      setError('จำนวนวันต้องเป็นเลขจำนวนเต็มที่ไม่ใช่ 0 (ระหว่าง -365 ถึง 365)');
+      return;
+    }
+    if (!adjustModal.reason.trim()) {
+      setError('กรุณาระบุเหตุผล (บันทึกลง Audit Log)');
+      return;
+    }
+    setAdjustModal((prev) => (prev ? { ...prev, busy: true } : null));
+    setError(null);
+    try {
+      await adjustPassDays({
+        passengerId: adjustModal.passenger.id,
+        days: adjustModal.days,
+        reason: adjustModal.reason.trim(),
+      });
+      notify(
+        `ปรับวันใช้งานของ ${adjustModal.passenger.name} (${adjustModal.days > 0 ? `+${adjustModal.days}` : adjustModal.days} วัน) สำเร็จ`,
+      );
+      setAdjustModal(null);
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'ปรับวันใช้งานไม่สำเร็จ');
+      setAdjustModal((prev) => (prev ? { ...prev, busy: false } : null));
     }
   };
 
@@ -171,12 +212,12 @@ export default function DirectoryInvitesPanel() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="admin-glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-white/5 text-xs font-bold">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+      <div className="admin-glass rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center overflow-x-auto max-w-full gap-1.5 bg-slate-950 p-1 rounded-xl border border-white/5 text-xs font-bold whitespace-nowrap">
           {[
             { id: 'DRIVERS', label: 'ทำเนียบคนขับทั้งหมด', icon: UserCheck },
-            { id: 'PASSENGERS', label: 'ผู้โดยสาร & แต้มสะสม', icon: Users },
+            { id: 'PASSENGERS', label: passOn ? 'ผู้โดยสาร & วันใช้งาน' : 'ผู้โดยสาร & แต้มสะสม', icon: Users },
             { id: 'INVITES', label: 'รหัสเชิญคนขับ (Invite)', icon: Key },
           ].map((t) => {
             const Icon = t.icon;
@@ -319,9 +360,9 @@ export default function DirectoryInvitesPanel() {
                 <tr>
                   <th className="py-3.5 px-4">ชื่อผู้โดยสาร</th>
                   <th className="py-3.5 px-4">เบอร์โทร</th>
-                  <th className="py-3.5 px-4">แต้มคงเหลือ</th>
+                  <th className="py-3.5 px-4">{passOn ? 'วันใช้งาน' : 'แต้มคงเหลือ'}</th>
                   <th className="py-3.5 px-4">จำนวนเที่ยวสะสม</th>
-                  <th className="py-3.5 px-4 text-right">ปรับแต้ม (Audit)</th>
+                  <th className="py-3.5 px-4 text-right">{passOn ? 'ปรับวัน (Audit)' : 'ปรับแต้ม (Audit)'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -334,16 +375,32 @@ export default function DirectoryInvitesPanel() {
                     <tr key={p.id} className="hover:bg-white/[0.02]">
                       <td className="py-3.5 px-4 font-bold text-white">{p.name || 'ผู้โดยสาร GOZIPP'}</td>
                       <td className="py-3.5 px-4 font-mono text-slate-300">{p.phone}</td>
-                      <td className="py-3.5 px-4 font-mono font-black text-emerald-400">
-                        {p.pointsBalance.toLocaleString()} แต้ม
+                      <td className="py-3.5 px-4 font-mono font-bold text-emerald-400 tabular-nums">
+                        {passOn ? (
+                          <>
+                            {p.pass?.active ? `${p.pass.daysLeft} วัน` : <span className="text-slate-500">หมดแล้ว</span>}
+                            {p.pass?.onTrial && <span className="ml-1.5 text-[10px] font-sans text-sky-300">ทดลองใช้</span>}
+                            {p.pointsBalance > 0 && (
+                              <div className="text-[10px] font-normal font-sans text-slate-500">แต้มเดิม {p.pointsBalance.toLocaleString()}</div>
+                            )}
+                          </>
+                        ) : (
+                          `${p.pointsBalance.toLocaleString()} แต้ม`
+                        )}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-slate-300">{p.totalRides} เที่ยว</td>
-                      <td className="py-3.5 px-4 text-right space-x-1.5">
+                      <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                         <button
-                          onClick={() => handleAdjustPoints(p)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[11px] inline-flex items-center gap-1"
+                          type="button"
+                          onClick={() =>
+                            passOn
+                              ? setAdjustModal({ passenger: p, days: 3, reason: 'ชดเชยการใช้งาน', busy: false })
+                              : handleAdjustPoints(p)
+                          }
+                          className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[11px] inline-flex items-center gap-1"
                         >
-                          <Coins className="w-3.5 h-3.5" /> ปรับแต้ม
+                          {passOn ? <CalendarDays className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                          <span>{passOn ? 'ปรับวัน' : 'ปรับแต้ม'}</span>
                         </button>
                         <button
                           onClick={() => handleTogglePassengerBan(p as any)}
@@ -439,6 +496,93 @@ export default function DirectoryInvitesPanel() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {adjustModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleSubmitAdjustDays} role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-5 sm:p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-bold text-white">ปรับวันใช้งาน GOZIPP Pass</h4>
+                <p className="text-slate-400 mt-0.5">
+                  {adjustModal.passenger.name || 'ผู้โดยสาร GOZIPP'} • <span className="font-mono">{adjustModal.passenger.phone}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustModal(null)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5"
+                aria-label="ปิด"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <span className="text-slate-400 block mb-1.5">เลือกด่วน</span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[3, 7, 14, 30, -3].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setAdjustModal({ ...adjustModal, days: d })}
+                    className={`h-9 rounded-lg border font-bold tabular-nums transition-colors ${
+                      adjustModal.days === d
+                        ? d > 0
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                          : 'border-rose-400 bg-rose-500/20 text-rose-300'
+                        : 'border-white/10 bg-slate-950 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {d > 0 ? `+${d}` : d}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">จำนวนวัน (ใส่ค่าลบเพื่อหัก, -365 ถึง 365)</label>
+              <input
+                type="number"
+                required
+                min={-365}
+                max={365}
+                value={adjustModal.days}
+                onChange={(e) => setAdjustModal({ ...adjustModal, days: parseInt(e.target.value, 10) || 0 })}
+                className="h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">เหตุผล (บังคับบันทึกลง Audit Log)</label>
+              <input
+                required
+                value={adjustModal.reason}
+                onChange={(e) => setAdjustModal({ ...adjustModal, reason: e.target.value })}
+                placeholder="เช่น ชดเชยการใช้งาน / กิจกรรมส่งเสริมการตลาด"
+                className="h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={adjustModal.busy}
+                className="flex-1 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold disabled:opacity-50"
+              >
+                {adjustModal.busy ? 'กำลังบันทึก...' : `ยืนยันปรับ ${adjustModal.days > 0 ? `+${adjustModal.days}` : adjustModal.days} วัน`}
+              </button>
+              <button
+                type="button"
+                disabled={adjustModal.busy}
+                onClick={() => setAdjustModal(null)}
+                className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-semibold"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

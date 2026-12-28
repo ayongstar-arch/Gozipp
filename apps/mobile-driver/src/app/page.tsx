@@ -5,7 +5,7 @@ import DriverApp from '@/components/DriverApp';
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-slate-950">
+    <div className="gz-app gz-screen overflow-y-auto overflow-x-hidden bg-slate-950">
       <DriverApp driverData={undefined} matchedRider={undefined} />
     </div>
   );

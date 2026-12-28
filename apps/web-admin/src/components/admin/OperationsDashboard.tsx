@@ -31,6 +31,9 @@ import LiveActivityFeed from './LiveActivityFeed';
 import OtpFunnelPanel from './OtpFunnelPanel';
 import { useAdminDashboard } from '@/hooks/useAdminDashboard';
 import { useAdminStore } from '@/stores/adminStore';
+import { adminFetch } from '@/lib/adminApi';
+import { usePassCatalog, type PassOverview } from '@/lib/passMode';
+import { CalendarDays } from 'lucide-react';
 
 function ChartTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
@@ -50,6 +53,21 @@ export default function OperationsDashboard() {
   const { kpis, hourlyTrips, dailyRevenue, recentActivity, activeQueues, isLoading, error, refresh } =
     useAdminDashboard();
   const setActiveSection = useAdminStore((s) => s.setActiveSection);
+  const passOn = usePassCatalog().enabled;
+  const [passOverview, setPassOverview] = React.useState<PassOverview | null>(null);
+
+  React.useEffect(() => {
+    if (!passOn) return;
+    let active = true;
+    adminFetch<PassOverview>('/api/v1/admin/pass/overview')
+      .then((res) => {
+        if (active && res?.enabled) setPassOverview(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [passOn]);
 
   const healthColor =
     kpis.systemHealth === 'HEALTHY'
@@ -61,7 +79,7 @@ export default function OperationsDashboard() {
   const maxQueue = Math.max(1, ...activeQueues.map((q) => q.queueCount || 0));
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-4 sm:space-y-6 p-4 sm:p-6">
       {/* Live Data Status Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -82,8 +100,9 @@ export default function OperationsDashboard() {
         </div>
 
         <button
+          type="button"
           onClick={refresh}
-          className="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           <span>อัปเดต KPI</span>
@@ -135,65 +154,68 @@ export default function OperationsDashboard() {
 
       {/* ── Dual-Mobility Breakdown + Pending Action Cards ── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between">
-          <div>
+        <div className="admin-glass rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <div className="text-[10px] font-black text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Bike className="w-3.5 h-3.5" /> GOZIPP MOTO (วิน 0% GP)
+              <Bike className="w-3.5 h-3.5 shrink-0" /> GOZIPP MOTO (วิน 0% GP)
             </div>
-            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+            <div className="text-2xl font-black text-white mt-1.5 font-mono tabular-nums">
               {kpis.serviceBreakdown.motoTripsToday} <span className="text-xs font-sans text-slate-400">เที่ยววันนี้</span>
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              คนขับวินออนไลน์: <strong className="text-emerald-400">{kpis.serviceBreakdown.motoDriversOnline}</strong> • ผู้โดยสารรวม {kpis.totalPassengers.toLocaleString()}
+              คนขับวินออนไลน์: <strong className="text-emerald-400 tabular-nums">{kpis.serviceBreakdown.motoDriversOnline}</strong> • ผู้โดยสารรวม {kpis.totalPassengers.toLocaleString()}
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setActiveSection('warroom')}
-            className="p-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400"
+            className="min-w-[40px] min-h-[40px] shrink-0 flex items-center justify-center rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400"
             title="เปิดแผนที่ War Room"
           >
             <ArrowUpRight className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between border border-amber-400/15">
-          <div>
+        <div className="admin-glass rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 border border-amber-400/15">
+          <div className="min-w-0">
             <div className="text-[10px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Car className="w-3.5 h-3.5" /> GOZIPP TAXI (DLT มิเตอร์)
+              <Car className="w-3.5 h-3.5 shrink-0" /> GOZIPP TAXI (DLT มิเตอร์)
             </div>
-            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+            <div className="text-2xl font-black text-white mt-1.5 font-mono tabular-nums">
               {kpis.serviceBreakdown.taxiTripsToday} <span className="text-xs font-sans text-slate-400">เที่ยววันนี้</span>
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              แท็กซี่พร้อมรับงาน: <strong className="text-amber-300">{kpis.serviceBreakdown.taxiDriversOnline}</strong> • รถผ่าน DLT {kpis.serviceBreakdown.totalTaxiVehicles} คัน
+              แท็กซี่พร้อมรับงาน: <strong className="text-amber-300 tabular-nums">{kpis.serviceBreakdown.taxiDriversOnline}</strong> • รถผ่าน DLT {kpis.serviceBreakdown.totalTaxiVehicles} คัน
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setActiveSection('taxi')}
-            className="p-2.5 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 text-amber-300"
+            className="min-w-[40px] min-h-[40px] shrink-0 flex items-center justify-center rounded-xl bg-amber-400/10 hover:bg-amber-400/20 text-amber-300"
             title="เปิดศูนย์ควบคุมแท็กซี่"
           >
             <ArrowUpRight className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="admin-glass rounded-2xl p-5 flex items-center justify-between">
-          <div>
+        <div className="admin-glass rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <div className="text-[10px] font-black text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5" /> คิวรอตรวจ KYC & รถ DLT
+              <UserCheck className="w-3.5 h-3.5 shrink-0" /> คิวรอตรวจ KYC & รถ DLT
             </div>
-            <div className="text-2xl font-black text-white mt-1.5 font-mono">
+            <div className="text-2xl font-black text-white mt-1.5 font-mono tabular-nums">
               {kpis.pendingDrivers + kpis.pendingVehicles}{' '}
               <span className="text-xs font-sans text-slate-400">รายการค้างตรวจ</span>
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              คนขับใหม่ <strong className="text-white">{kpis.pendingDrivers}</strong> • ยานพาหนะใหม่{' '}
-              <strong className="text-amber-300">{kpis.pendingVehicles}</strong>
+              คนขับใหม่ <strong className="text-white tabular-nums">{kpis.pendingDrivers}</strong> • ยานพาหนะใหม่{' '}
+              <strong className="text-amber-300 tabular-nums">{kpis.pendingVehicles}</strong>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setActiveSection('kyc')}
-            className="p-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-400"
+            className="min-w-[40px] min-h-[40px] shrink-0 flex items-center justify-center rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-400"
             title="เปิดหน้าอนุมัติเอกสาร PDPA"
           >
             <ArrowUpRight className="w-5 h-5" />
@@ -201,14 +223,42 @@ export default function OperationsDashboard() {
         </div>
       </div>
 
+      {/* ── GOZIPP Pass Live Summary Strip ── */}
+      {passOn && passOverview && (
+        <div className="admin-glass rounded-2xl p-4 sm:p-5 border border-emerald-500/20 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">สรุปแพ็กเกจ GOZIPP Pass (ผู้โดยสาร)</h3>
+              <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                ยอดขายวันนี้ <strong className="text-emerald-400">฿{passOverview.salesBaht.today.toLocaleString()}</strong> •
+                30 วัน <strong className="text-white">฿{passOverview.salesBaht.last30Days.toLocaleString()}</strong> •
+                ผู้โดยสารมี Pass <strong className="text-white">{passOverview.members.withPass.toLocaleString()}</strong> คน •
+                ช่วงทดลองฟรี {passOverview.rules?.trialDays ?? 14} วัน <strong className="text-sky-300">{passOverview.members.onTrial.toLocaleString()}</strong> คน
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection('finance')}
+            className="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          >
+            <span>จัดการแพ็กเกจ GOZIPP Pass</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* ── Real Charts Row ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="admin-glass rounded-2xl p-6"
+          className="admin-glass rounded-2xl p-4 sm:p-6"
         >
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
             <div>
               <h3 className="text-sm font-black text-white tracking-tight">จำนวนเที่ยวรายชั่วโมง (ฐานข้อมูลจริง)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
@@ -245,16 +295,16 @@ export default function OperationsDashboard() {
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="admin-glass rounded-2xl p-6"
+          className="admin-glass rounded-2xl p-4 sm:p-6"
         >
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
             <div>
               <h3 className="text-sm font-black text-white tracking-tight">มูลค่าค่าโดยสาร 7 วันย้อนหลัง (฿)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
                 7-Day Gross Volume (100% To Drivers)
               </p>
             </div>
-            <span className="text-[10px] font-bold text-slate-300 bg-white/5 px-2.5 py-1 rounded-lg font-mono">
+            <span className="text-[10px] font-bold text-slate-300 bg-white/5 px-2.5 py-1 rounded-lg font-mono tabular-nums">
               วันนี้ ฿{kpis.revenueToday.toLocaleString()}
             </span>
           </div>
@@ -280,8 +330,8 @@ export default function OperationsDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LiveActivityFeed events={recentActivity} loading={isLoading} />
 
-        <div className="admin-glass rounded-2xl p-6">
-          <div className="flex items-center justify-between mb-5">
+        <div className="admin-glass rounded-2xl p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
             <div>
               <h3 className="text-sm font-black text-white tracking-tight">สถานะคิววินปัจจุบัน (Live Redis Queues)</h3>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">

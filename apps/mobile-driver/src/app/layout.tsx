@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { Noto_Sans_Thai, Inter, Prompt, Kanit } from 'next/font/google';
+import 'leaflet/dist/leaflet.css';
 import './globals.css';
 import Providers from './providers';
 
@@ -61,8 +62,6 @@ export const metadata: Metadata = {
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: 'cover',
 };
 
@@ -73,7 +72,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="th" className={`${notoThai.variable} ${inter.variable} ${prompt.variable} ${kanit.variable}`}>
-      <body className="bg-slate-950 text-slate-50 antialiased overflow-x-hidden min-h-screen overscroll-none touch-pan-y">
+      <body className="bg-slate-950 text-slate-50 antialiased overflow-x-hidden min-h-screen overscroll-none touch-manipulation">
         <Providers>{children}</Providers>
       </body>
     </html>

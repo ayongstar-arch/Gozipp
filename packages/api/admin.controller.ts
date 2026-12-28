@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards, Optional, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Query, Param, Req, UseGuards, Optional, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { PromotionService } from './promotion.service';
 import { DriverService } from './driver.service';
@@ -21,10 +21,13 @@ import {
   ResolveSupportTicketDto,
   CreateAdminStaffDto,
   UpdateAdminStaffDto,
+  SetOtpProviderDto,
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
 import { AuditLogService, AdminAction } from './common/audit-log.service';
+import { OtpProviderService } from './common/otp-provider.service';
+import { PassengerService } from './passenger.service';
 
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard)
@@ -33,6 +36,7 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly promotionService: PromotionService,
     private readonly driverService: DriverService,
+    private readonly passengerService: PassengerService,
     private readonly auditLogService: AuditLogService,
     private readonly authService: AuthService,
     private readonly sosService: SosService,
@@ -48,6 +52,8 @@ export class AdminController {
     private readonly adminAuthService?: AdminAuthService,
     @Optional()
     private readonly routeDeviationService?: RouteDeviationService,
+    @Optional()
+    private readonly otpProviderService?: OtpProviderService,
   ) {}
 
   private actorRole(req: any): string {
@@ -123,6 +129,49 @@ export class AdminController {
   @Roles('ADMIN', 'MARKETING', 'FINANCE', 'SUPER_ADMIN')
   async analyzePromotions() {
     return this.promotionService.analyzePromotions();
+  }
+
+  // --- Share Event Tracking ---
+
+  @Post('promotions/share-event')
+  @Roles('ADMIN', 'MARKETING', 'SUPER_ADMIN')
+  async trackShareEvent(
+    @Body() body: {
+      sharerId: string;
+      shareeId: string;
+      shareeRole: 'PASSENGER' | 'DRIVER';
+      shareType: 'TRIP' | 'RECRUIT';
+    },
+    @Req() req: any
+  ) {
+    const result = await this.passengerService.addSharePoints(
+      body.sharerId,
+      body.shareeId,
+      body.shareeRole,
+      body.shareType
+    );
+
+    // บันทึกการกระทำของแอดมินลง Log
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id,
+      actorRole: this.actorRole(req),
+      action: AdminAction.SHARE_EVENT,
+      resourceType: 'PROMOTION',
+      resourceId: `${body.sharerId}:${body.shareType}`,
+      metadata: {
+        sharerId: body.sharerId,
+        shareeId: body.shareeId,
+        shareType: body.shareType,
+        shareeRole: body.shareeRole,
+      },
+      ipAddress: req.ip,
+    });
+
+    return {
+      success: true,
+      message: 'บันทึกเหตุการณ์การแชร์สำเร็จ',
+      shareResult: result,
+    };
   }
 
   // --- Invite Code Management ---
@@ -623,21 +672,23 @@ export class AdminController {
   @Roles(...ADMIN_ROLES)
   async getReferralReward() {
     const referralPoints = await this.adminService.getReferralReward();
-    return { referralPoints };
+    return { referralPoints, referralDays: await this.adminService.getReferralDays() };
   }
 
   @Post('config/referral')
   @Roles('ADMIN', 'FINANCE', 'MARKETING', 'OPERATIONS', 'SUPER_ADMIN')
-  async setReferralReward(@Body() body: { points: number }, @Req() req: any) {
-    await this.adminService.setReferralReward(body.points);
+  async setReferralReward(@Body() body: { points?: number; days?: number }, @Req() req: any) {
+    const inDays = body.days !== undefined;
+    if (inDays) await this.adminService.setReferralDays(body.days);
+    else await this.adminService.setReferralReward(body.points);
 
     await this.auditLogService.logAdminAction({
       actorId: req.user?.id,
       actorRole: this.actorRole(req),
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'CONFIG',
-      resourceId: 'referral_points',
-      metadata: { newValue: body.points },
+      resourceId: inDays ? 'referral_days' : 'referral_points',
+      metadata: { newValue: inDays ? body.days : body.points },
       ipAddress: req.ip,
     });
 
@@ -1073,6 +1124,7 @@ export class AdminController {
       status: body.status,
       resolutionNote: body.resolutionNote || '',
       refundPoints: body.refundPoints,
+      compensationDays: body.compensationDays,
       adminActor,
     });
     await this.auditLogService.logAdminAction({
@@ -1081,7 +1133,7 @@ export class AdminController {
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'SUPPORT_TICKET',
       resourceId: id,
-      metadata: { status: body?.status, refundPoints: body?.refundPoints },
+      metadata: { status: body?.status, refundPoints: body?.refundPoints, compensationDays: body?.compensationDays },
       ipAddress: req.ip,
     });
     return result;
@@ -1166,6 +1218,39 @@ export class AdminController {
       },
       { failClosed: true },
     );
+    return result;
+  }
+
+  // --- OTP Provider Runtime Toggle (SUPER_ADMIN Only) ---
+
+  @Get('otp-provider')
+  @Roles('SUPER_ADMIN')
+  async getOtpProvider(@Query('checkCredit') checkCredit?: string) {
+    if (!this.otpProviderService) {
+      throw new ServiceUnavailableException('OtpProviderService is not available');
+    }
+    return this.otpProviderService.getAdminStatus({ checkCredit: checkCredit === 'true' });
+  }
+
+  @Post('otp-provider')
+  @Roles('SUPER_ADMIN')
+  async setOtpProvider(@Body() body: SetOtpProviderDto, @Req() req: any) {
+    if (!this.otpProviderService) {
+      throw new ServiceUnavailableException('OtpProviderService is not available');
+    }
+    const result = await this.otpProviderService.setActiveProvider(body.provider);
+    await this.auditLogService.logAdminAction({
+      actorId: req.user?.id || req.user?.sub,
+      actorRole: this.actorRole(req),
+      action: AdminAction.CONFIG_CHANGED,
+      resourceType: 'OTP_PROVIDER',
+      resourceId: body.provider,
+      metadata: {
+        previousProvider: result.previousProvider,
+        newProvider: result.activeProvider,
+      },
+      ipAddress: req.ip,
+    });
     return result;
   }
 }

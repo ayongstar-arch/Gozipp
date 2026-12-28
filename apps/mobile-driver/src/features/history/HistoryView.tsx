@@ -228,14 +228,14 @@ const HistoryView: React.FC = () => {
                         ? trip.passenger_name || 'ผู้โดยสาร'
                         : trip.driver_name || 'คนขับ'}
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="text-xs text-slate-400 mt-0.5">
                       {date.toLocaleString('th-TH', {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       })}
                     </div>
                   </div>
-                  <span className={`text-[10px] font-black px-2.5 py-1 rounded-lg ${status.color}`}>
+                  <span className={`text-xs font-black px-2.5 py-1 rounded-lg ${status.color}`}>
                     {status.label}
                   </span>
                 </div>
@@ -257,11 +257,11 @@ const HistoryView: React.FC = () => {
                 <div className="flex justify-between items-center pt-3 border-t border-slate-50">
                   <div className="flex items-center gap-3">
                     {trip.driver_plate && (
-                      <span className="text-[10px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-lg">
+                      <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-lg">
                         {trip.driver_plate}
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-xs text-slate-400">
                       {trip.distance_km?.toFixed(1)} กม.
                     </span>
                   </div>
@@ -290,13 +290,13 @@ const HistoryView: React.FC = () => {
                             ★
                           </span>
                         ))}
-                        <span className="text-[10px] text-slate-400 ml-2">
+                        <span className="text-xs text-slate-400 ml-2">
                           {isDriver ? 'ให้คะแนนผู้โดยสารแล้ว' : 'ให้คะแนนคนขับแล้ว'}
                         </span>
                       </div>
                     ) : (
                       <div>
-                        <p className="text-[10px] text-slate-400 text-center mb-2 font-bold uppercase tracking-wider">
+                        <p className="text-xs text-slate-400 text-center mb-2 font-bold uppercase tracking-wider">
                           {isDriver ? 'ให้คะแนนผู้โดยสารครั้งนี้' : 'ให้คะแนนการเดินทางครั้งนี้'}
                         </p>
                         <div
@@ -340,7 +340,7 @@ const HistoryView: React.FC = () => {
                                         return { ...prev, [trip.id]: next.slice(0, 120) };
                                       })
                                     }
-                                    className={`px-3 py-1.5 rounded-full text-[10px] font-bold border transition-colors ${
+                                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
                                       active
                                         ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
                                         : 'bg-white border-slate-200 text-slate-500 hover:border-emerald-300'

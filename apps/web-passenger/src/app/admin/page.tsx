@@ -28,7 +28,7 @@ export default function AdminRedirectPage() {
         </div>
 
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-bold text-[#A3FF3F]">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-[#A3FF3F]">
             <Lock className="w-3 h-3" />
             Standalone Admin Portal Only
           </div>

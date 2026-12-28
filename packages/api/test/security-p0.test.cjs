@@ -361,6 +361,8 @@ test('SEC-P0-04: Zero external TOTP QR leak, valid local QR matrix, HTML-escaped
     assert.ok(map['Strict-Transport-Security']?.includes('max-age='));
     assert.ok(map['Content-Security-Policy']?.includes("frame-ancestors 'none'"));
     assert.ok(map['Content-Security-Policy']?.includes("object-src 'none'"));
+    assert.ok(map['Content-Security-Policy']?.includes('https://tile.openstreetmap.org'), `${name} CSP must allow bare tile.openstreetmap.org`);
+    assert.equal(map['Content-Security-Policy'].includes('basemaps.cartocdn.com'), false, `${name} CSP must not rely on CARTO tiles`);
     if (name === 'web-admin') {
       assert.equal(map['Content-Security-Policy'].includes('api.qrserver.com'), false);
     }

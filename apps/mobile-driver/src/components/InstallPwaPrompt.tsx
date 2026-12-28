@@ -149,7 +149,7 @@ const InstallPwaPrompt: React.FC<InstallPwaPromptProps> = ({ mode = 'button', cl
             </div>
             <div className="flex-1 min-w-0 pr-2">
               <div className="font-extrabold text-sm text-white truncate">ติดตั้ง GOZIPP Driver</div>
-              <div className="text-[11px] text-slate-400 leading-tight mt-0.5">เปิดเต็มจอเหมือนแอป ใช้งานเร็วกว่า</div>
+              <div className="text-xs text-slate-400 leading-tight mt-0.5">เปิดเต็มจอเหมือนแอป ใช้งานเร็วกว่า</div>
             </div>
           </div>
 
@@ -164,7 +164,7 @@ const InstallPwaPrompt: React.FC<InstallPwaPromptProps> = ({ mode = 'button', cl
             <div className="mt-3 bg-slate-950/60 border border-white/5 p-3 rounded-2xl text-xs text-slate-300 space-y-1">
               <div className="flex items-center justify-between">
                 <span>1) แตะปุ่มแชร์ ⎋ ด้านล่างจอ</span>
-                <span className="text-[10px] text-[#A3FF3F] font-bold">iOS Safari</span>
+                <span className="text-xs text-[#A3FF3F] font-bold">iOS Safari</span>
               </div>
               <div>2) เลือก "เพิ่มไปยังหน้าจอโฮม"</div>
             </div>

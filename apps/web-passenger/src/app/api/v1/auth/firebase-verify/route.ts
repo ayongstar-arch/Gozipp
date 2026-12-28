@@ -1,29 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
-
-function getWelcomePromotionPoints(): number {
-  try {
-    const candidates = [
-      path.join(process.cwd(), 'packages', 'shared', 'promotions-config.json'),
-      path.join(process.cwd(), '..', '..', 'packages', 'shared', 'promotions-config.json'),
-      path.join(process.cwd(), '..', 'packages', 'shared', 'promotions-config.json'),
-      path.resolve('c:/Users/acer/Videos/Project/Gozipp/packages/shared/promotions-config.json'),
-    ];
-    for (const c of candidates) {
-      if (fs.existsSync(c)) {
-        const raw = JSON.parse(fs.readFileSync(c, 'utf8'));
-        const promo = raw.find((p: any) => p.type === 'NEW_PASSENGER' && p.isActive);
-        if (promo && typeof promo.points === 'number') {
-          return promo.points;
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to read welcome promo points in firebase-verify:', e);
-  }
-  return 60;
-}
 
 /**
  * POST /api/v1/auth/firebase-verify — MASTER OTP entrypoint (Firebase Phone Auth).
@@ -56,7 +31,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { idToken, phoneNumber, name, purpose, role, referralCode } = body || {};
+  const {
+    idToken,
+    phoneNumber,
+    name,
+    purpose,
+    role,
+    referralCode,
+    acceptTerms,
+    marketingOptIn,
+    trafficAnalysisOptIn,
+  } = body || {};
   if (!idToken || !phoneNumber) {
     return NextResponse.json(
       { success: false, message: 'ข้อมูลไม่ครบถ้วน กรุณาลองใหม่' },
@@ -67,6 +52,9 @@ export async function POST(request: NextRequest) {
   const nestRole = role === 'DRIVER' ? 'DRIVER' : 'PASSENGER';
   const url = `${NEST_BASE.replace(/\/$/, '')}/api/v1/auth/firebase-verify`;
 
+  const clientPlatform = request.headers.get('x-client-platform');
+  const userAgent = request.headers.get('user-agent');
+  const forwardedFor = request.headers.get('x-forwarded-for');
   let nestRes: Response;
   try {
     nestRes = await fetch(url, {
@@ -75,6 +63,9 @@ export async function POST(request: NextRequest) {
         'Content-Type': 'application/json',
         'X-Device-Id': request.headers.get('x-device-id') || '',
         'X-Device-Name': request.headers.get('x-device-name') || '',
+        ...(clientPlatform ? { 'x-client-platform': clientPlatform } : {}),
+        ...(userAgent ? { 'user-agent': userAgent } : {}),
+        ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}),
       },
       body: JSON.stringify({
         idToken,
@@ -82,6 +73,9 @@ export async function POST(request: NextRequest) {
         name,
         role: nestRole,
         referralCode,
+        ...(typeof acceptTerms === 'boolean' ? { acceptTerms } : {}),
+        ...(typeof marketingOptIn === 'boolean' ? { marketingOptIn } : {}),
+        ...(typeof trafficAnalysisOptIn === 'boolean' ? { trafficAnalysisOptIn } : {}),
       }),
     });
   } catch (err: any) {
@@ -97,13 +91,6 @@ export async function POST(request: NextRequest) {
   }
 
   const data = await nestRes.json().catch(() => ({}));
-
-  // Link Active New Passenger Promotion points to newly registered passenger wallet
-  if (data?.success && nestRole === 'PASSENGER' && (data.isNew || purpose === 'REGISTER')) {
-    if (typeof data.pointsBalance !== 'number' || data.pointsBalance <= 0) {
-      data.pointsBalance = getWelcomePromotionPoints();
-    }
-  }
 
   const res = NextResponse.json(data, { status: nestRes.status });
 

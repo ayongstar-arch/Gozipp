@@ -211,7 +211,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
                     <button
                         type="button"
                         onClick={() => setAutoTranslate(v => !v)}
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full border transition-all ${
+                        className={`text-xs font-bold px-2.5 py-1 rounded-full border transition-all ${
                             autoTranslate
                                 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
                                 : 'bg-white/10 border-white/20 text-slate-400'
@@ -225,7 +225,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
                     {messages.length === 0 && (
-                        <div className="text-center py-10 text-slate-400">
+                        <div className="text-center py-10 text-slate-600">
                             <div className="text-4xl mb-2">💬</div>
                             <div className="text-sm">เริ่มต้นการสนทนา</div>
                         </div>
@@ -246,13 +246,13 @@ const ChatModal: React.FC<ChatModalProps> = ({
                                 >
                                     <div className="text-sm leading-relaxed">{msg.content}</div>
                                     {translateMessageZeroToken(msg.content) && (
-                                        <div className={`text-[11px] mt-1 pt-1 border-t font-medium ${
+                                        <div className={`text-xs mt-1 pt-1 border-t font-medium ${
                                             isMe ? 'border-emerald-400/40 text-emerald-50' : 'border-slate-100 text-emerald-600'
                                         }`}>
                                             {translateMessageZeroToken(msg.content)}
                                         </div>
                                     )}
-                                    <div className={`text-[10px] mt-1 ${isMe ? 'text-emerald-100' : 'text-slate-400'}`}>
+                                    <div className={`text-xs mt-1 ${isMe ? 'text-emerald-100' : 'text-slate-400'}`}>
                                         {formatTime(msg.createdAt)}
                                         {isMe && msg.isRead && ' ✓✓'}
                                     </div>
@@ -279,7 +279,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
 
                 {/* Quick Replies */}
                 <div className="px-4 py-2 bg-white border-t border-slate-100 shrink-0">
-                    <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+                    <div className="flex gap-2 overflow-x-auto no-scrollbar">
                         {quickReplies.map((reply, idx) => (
                             <button
                                 key={idx}

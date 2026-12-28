@@ -1,8 +1,12 @@
+import { PassengerPassService } from './passenger-pass.service';
+import { passengerPassEnabled, readReferralDays, PASS_RULES } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import Redis from 'ioredis';
 import * as argon2 from 'argon2';
+import * as fs from 'fs';
+import * as path from 'path';
 import { RideRequestDto, PassengerRegisterDto, FareEstimateDto } from './dtos';
 import { CreditService } from './credit.service';
 import { MapService } from './map.service';
@@ -19,6 +23,7 @@ import { TaxiMatchingService } from './taxi-matching.service';
 import { ServicePricingService, TripPricingSnapshot } from './pricing/service-pricing.service';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 import { hashPin } from './common/pin-crypto';
+import { assertNewPin } from './common/pin-policy';
 import { randomInt, randomBytes, randomUUID } from 'crypto';
 import { enforceOtpRequestGuards, OtpRequestContext } from './common/otp-guard';
 import { assertConsent, recordConsent, markConsentVerified } from './common/consent';
@@ -27,7 +32,47 @@ import { recordOtpEvent } from './common/otp-metrics';
 const TRIP_SHARE_TTL_SECONDS = 6 * 60 * 60; // share links live at most 6 hours
 const TRIP_SHARE_ACTIVE_STATUSES = ['SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
 
-type OtpPurpose = 'REGISTER' | 'RESET_PIN';
+type OtpPurpose = 'REGISTER' | 'RESET_PIN' | 'VERIFY_DEVICE';
+
+/** Share-point amounts, loaded from packages/shared/promotions-config.json. */
+interface SharePointConfig {
+  passengerShare: number; // points for the passenger who shares a trip
+  driverShare: number; // points for the driver who recruits another driver
+  shareBonusThreshold: number; // number of shares needed before the bonus
+  shareBonusAmount: number; // bonus points awarded once the threshold is reached
+}
+
+const DEFAULT_SHARE_POINTS: SharePointConfig = {
+  passengerShare: 10,
+  driverShare: 25,
+  shareBonusThreshold: 5,
+  shareBonusAmount: 50,
+};
+
+/**
+ * Reads the share-point section of the shared business config.
+ * Falls back to DEFAULT_SHARE_POINTS when the file is missing or not strict JSON.
+ * NOTE: promotions-config.json holds the promotions array for the web apps;
+ * business config (points/share/exchange rates) lives in business-config.json.
+ */
+function loadSharePointsConfig(): SharePointConfig {
+  const candidates = [
+    path.resolve(process.cwd(), 'packages', 'shared', 'business-config.json'),
+    path.resolve(process.cwd(), '..', '..', 'packages', 'shared', 'business-config.json'),
+    path.resolve(process.cwd(), '..', 'packages', 'shared', 'business-config.json'),
+  ];
+  for (const configPath of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      if (parsed?.sharePoints) {
+        return { ...DEFAULT_SHARE_POINTS, ...parsed.sharePoints };
+      }
+    } catch {
+      // try the next candidate
+    }
+  }
+  return DEFAULT_SHARE_POINTS;
+}
 
 @Injectable()
 export class PassengerService implements OnModuleInit {
@@ -57,6 +102,8 @@ export class PassengerService implements OnModuleInit {
     private taxiMatchingService?: TaxiMatchingService,
     @Optional()
     private servicePricingService?: ServicePricingService,
+    @Optional()
+    private passService?: PassengerPassService,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
   }
@@ -251,8 +298,15 @@ export class PassengerService implements OnModuleInit {
       await this.passengerRepo.save(passenger);
 
       if (inviterId) {
-        const referralPoints = parseInt(await this.redis.get('config:referral_points') || '50');
-        await this.creditService.addBonusPoints(inviterId, referralPoints, 'Referral Bonus');
+        if (passengerPassEnabled()) {
+          // The new account is already saved: a failed reward must not break sign-up.
+          await this.rewardReferral(inviterId, passenger.id).catch((err: any) =>
+            this.logger.error(`Referral days failed: inviter=${inviterId} new=${passenger.id}: ${err?.message || err}`),
+          );
+        } else {
+          const referralPoints = parseInt(await this.redis.get('config:referral_points') || '50');
+          await this.creditService.addBonusPoints(inviterId, referralPoints, 'Referral Bonus');
+        }
       }
     }
 
@@ -270,44 +324,61 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
-  async requestPinResetOtp(phoneNumber: string, ctx: OtpRequestContext = {}) {
+  private async rewardReferral(inviterId: string, newPassengerId: string) {
+    const days = await readReferralDays(this.redis);
+    if (days > 0) await this.passService!.reward(inviterId, days, 'REFERRAL', `REF-${newPassengerId}`, 'ชวนเพื่อนสมัคร');
+  }
+
+  private async findAccountForPinReset(phone: string, role: 'PASSENGER' | 'DRIVER') {
+    const account = role === 'DRIVER'
+      ? await this.driverRepo.findOne({ where: { phone } })
+      : await this.passengerRepo.findOne({ where: { phone } });
+    if (!account) throw new BadRequestException(role === 'DRIVER' ? 'ไม่พบบัญชีคนขับนี้' : 'ไม่พบบัญชีผู้โดยสารนี้');
+    return account;
+  }
+
+  async requestPinResetOtp(phoneNumber: string, ctx: OtpRequestContext = {}, role: 'PASSENGER' | 'DRIVER' = 'PASSENGER') {
     phoneNumber = this.requirePhoneNumber(phoneNumber);
-    const existing = await this.passengerRepo.findOne({ where: { phone: phoneNumber } });
-    if (!existing) {
-      throw new BadRequestException('ไม่พบบัญชีผู้โดยสารนี้');
-    }
+    await this.findAccountForPinReset(phoneNumber, role);
     return this.requestOtp(phoneNumber, 'RESET_PIN', ctx);
   }
 
-  async resetPinWithOtp(phoneNumber: string, otp: string, newPin: string, deviceMeta: DeviceMetadata = {}) {
+  async resetPinWithOtp(phoneNumber: string, otp: string, newPin: string, deviceMeta: DeviceMetadata = {}, opts: { role?: 'PASSENGER' | 'DRIVER'; idToken?: string } = {}) {
     phoneNumber = this.requirePhoneNumber(phoneNumber);
-    const existing = await this.passengerRepo.findOne({ where: { phone: phoneNumber } });
-    if (!existing) {
-      throw new BadRequestException('ไม่พบบัญชีผู้โดยสารนี้');
-    }
+    const role = opts.role || 'PASSENGER';
+    const existing = await this.findAccountForPinReset(phoneNumber, role);
 
-    await this.verifyOtp(phoneNumber, otp, 'RESET_PIN');
+    assertNewPin(newPin); // before the OTP is used up
+    // Firebase sends its own SMS; its token proves the same phone number.
+    if (opts.idToken) await this.authService.assertFirebasePhone(opts.idToken, phoneNumber);
+    else await this.verifyOtp(phoneNumber, otp, 'RESET_PIN');
 
     // SIM-swap / recycled-number protection: a dormant account cannot be taken over by OTP alone.
     // PIN_RESET_DORMANT_DAYS (default 180); such users go through the staff-approved pin-reset flow.
     const dormantDays = parseInt(process.env.PIN_RESET_DORMANT_DAYS || '180', 10);
     const lastActive = (await this.authService.lastActivityAt(existing.id).catch(() => null)) || existing.updated_at;
     if (lastActive && Date.now() - new Date(lastActive).getTime() > dormantDays * 86400000) {
-      this.logger.warn(`PIN_RESET_BLOCKED_DORMANT passenger=${existing.id}`);
+      this.logger.warn(`PIN_RESET_BLOCKED_DORMANT ${role}=${existing.id}`);
       throw new ForbiddenException('บัญชีนี้ไม่ได้ใช้งานเป็นเวลานาน เพื่อความปลอดภัยกรุณาติดต่อเจ้าหน้าที่เพื่อยืนยันตัวตนก่อนรีเซ็ต PIN');
     }
 
-    if (!/^\d{6}$/.test(newPin)) {
-      throw new BadRequestException('PIN ต้องเป็นตัวเลข 6 หลัก');
-    }
-
     const hash = await hashPin(newPin);
-    await this.passengerRepo.update(existing.id, { pin_hash: hash });
+    if (role === 'DRIVER') await this.driverRepo.update(existing.id, { pin_hash: hash });
+    else await this.passengerRepo.update(existing.id, { pin_hash: hash });
     // Sign out every existing session so a device in the wrong hands loses access after the reset.
     await this.authService.revokeOtherSessions(existing.id)
       .catch((e: any) => this.logger.warn(`Session revoke after PIN reset failed: ${e?.message || e}`));
-    this.logger.log(`PIN_RESET_SELF_SERVICE passenger=${existing.id}`);
-    const tokens = await this.authService.issueTokens(existing.id, 'PASSENGER', deviceMeta);
+    this.logger.log(`PIN_RESET_SELF_SERVICE ${role}=${existing.id}`);
+    const tokens = await this.authService.issueTokens(existing.id, role, deviceMeta);
+
+    if (role === 'DRIVER') {
+      return {
+        success: true,
+        message: 'รีเซ็ต PIN สำเร็จ',
+        ...tokens,
+        user: { id: existing.id, name: existing.name, phone: existing.phone },
+      };
+    }
 
     return {
       success: true,
@@ -315,8 +386,119 @@ export class PassengerService implements OnModuleInit {
       ...tokens,
       passengerId: existing.id,
       name: existing.name,
-      freeRidesRemaining: existing.free_rides_remaining,
+      freeRidesRemaining: (existing as PassengerEntity).free_rides_remaining,
     };
+  }
+
+  /**
+   * Award points for sharing a trip (TRIP) or recruiting a driver (RECRUIT).
+   *
+   * Both recipients are ledger-backed via CreditService:
+   *  - passenger -> wallet / wallet_transactions + passengers.points_balance
+   *  - driver    -> driver_wallet / driver_wallet_transactions + drivers.points_balance
+   * Points only; drivers still cannot withdraw cash (product rule unchanged).
+   */
+  async addSharePoints(
+    sharerId: string,
+    shareeId: string,
+    shareeRole: 'PASSENGER' | 'DRIVER',
+    shareType: 'TRIP' | 'RECRUIT',
+  ): Promise<{
+    success: boolean;
+    newPoints: number;
+    recipient?: 'PASSENGER' | 'DRIVER';
+    bonusAwarded?: boolean;
+    bonusPoints?: number;
+    bonusThreshold?: number;
+    daysAwarded?: number;
+  }> {
+    try {
+      const config = loadSharePointsConfig();
+
+      const shareKey = `share:count:${sharerId}:${shareType}`;
+      const todayKey = `share:today:${sharerId}:${shareType}:${new Date().toISOString().slice(0, 10)}`;
+
+      await this.redis.incr(todayKey);
+      await this.redis.expire(todayKey, TRIP_SHARE_TTL_SECONDS);
+
+      // INCR keeps the counter atomic; GET + SET could lose concurrent shares.
+      const totalCount = await this.redis.incr(shareKey);
+      await this.redis.expire(shareKey, 365 * 24 * 60 * 60);
+
+      // A share that is not awarded must not consume a count, otherwise the
+      // threshold bonus can be skipped for a real share.
+      const rollbackCounters = async () => {
+        await this.redis.decr(shareKey).catch(() => undefined);
+        await this.redis.decr(todayKey).catch(() => undefined);
+      };
+
+      const pointsAwarded = shareType === 'TRIP' ? config.passengerShare : config.driverShare;
+      if (!(pointsAwarded > 0)) {
+        await rollbackCounters();
+        return { success: false, newPoints: 0 };
+      }
+
+      // One bonus, awarded exactly when the counter reaches the threshold.
+      const isBonus = totalCount === config.shareBonusThreshold;
+      const bonusPoints = isBonus ? config.shareBonusAmount : 0;
+      const amount = pointsAwarded + bonusPoints;
+      const ledgerNote = `Share ${shareType}${isBonus ? ` + threshold bonus (${config.shareBonusThreshold})` : ''}`;
+
+      const passenger = await this.passengerRepo.findOne({ where: { id: sharerId } });
+      if (passenger && passengerPassEnabled() && this.passService) {
+        const daysAwarded = Math.max(1, Math.floor(amount / PASS_RULES.pointsPerDay));
+        await this.passService.reward(passenger.id, daysAwarded, 'SHARE', `SHARE-${randomUUID()}`, ledgerNote);
+        return { success: true, newPoints: 0, daysAwarded, recipient: 'PASSENGER' };
+      }
+      if (passenger) {
+        await this.creditService.addBonusPoints(passenger.id, amount, ledgerNote);
+        // Read the balance back from the ledger instead of the stale snapshot.
+        let newPoints: number;
+        try {
+          newPoints = await this.creditService.getBalance(passenger.id);
+        } catch {
+          newPoints = Number(passenger.points_balance || 0) + amount;
+        }
+        return isBonus
+          ? {
+              success: true,
+              newPoints,
+              recipient: 'PASSENGER',
+              bonusAwarded: true,
+              bonusPoints,
+              bonusThreshold: config.shareBonusThreshold,
+            }
+          : { success: true, newPoints, recipient: 'PASSENGER' };
+      }
+
+      const driver = await this.driverRepo.findOne({ where: { id: sharerId } });
+      if (driver) {
+        const res = await this.creditService.addDriverBonusPoints(
+          driver.id,
+          amount,
+          ledgerNote,
+          shareKey,
+          shareType === 'RECRUIT' ? 'RECRUIT_BONUS' : 'SHARE_BONUS',
+        );
+        return isBonus
+          ? {
+              success: true,
+              newPoints: res.newBalance,
+              recipient: 'DRIVER',
+              bonusAwarded: true,
+              bonusPoints,
+              bonusThreshold: config.shareBonusThreshold,
+            }
+          : { success: true, newPoints: res.newBalance, recipient: 'DRIVER' };
+      }
+
+      this.logger.warn(`addSharePoints: sharer ${sharerId} is neither a passenger nor a driver.`);
+      await rollbackCounters();
+      return { success: false, newPoints: 0 };
+    } catch (err: any) {
+      this.logger.error(`Add share points error: ${err?.message || err}`);
+      return { success: false, newPoints: 0 };
+    }
   }
 
   private requirePhoneNumber(value: string): string {
@@ -328,6 +510,7 @@ export class PassengerService implements OnModuleInit {
   }
 
   private getWelcomePromotionPoints(): number {
+    if (passengerPassEnabled()) return 0; // new passengers get trial days instead
     try {
       const fs = require('fs');
       const path = require('path');
@@ -578,7 +761,7 @@ export class PassengerService implements OnModuleInit {
           passenger = await this.passengerRepo.save({
             id: newId,
             name: 'ผู้โดยสาร',
-            points_balance: 60,
+            points_balance: passengerPassEnabled() ? 0 : 60,
             free_rides_remaining: 3,
           });
           passengerId = passenger.id;
@@ -635,15 +818,18 @@ export class PassengerService implements OnModuleInit {
           ? (pricing.taxiFeePoints ?? pricing.baseFarePoints)
           : (pricing.motoFeePoints ?? pricing.baseFarePoints);
 
+      // With GOZIPP Pass on, rides are covered by days; points, promo points and overdraft play no part.
+      const usePass = passengerPassEnabled() && Boolean(this.passService);
+
       let balance = 0;
-      try {
+      if (!usePass) try {
         balance = await this.creditService.getBalance(dto.passengerId);
       } catch (err: any) {
         this.logger.warn(`Could not fetch balance from credit service: ${err?.message || err}`);
         balance = passenger ? Number(passenger.points_balance) : 60;
       }
 
-      const canAfford = hasFreeRides || pointsRequired === 0 || balance >= pointsRequired;
+      const canAfford = usePass || hasFreeRides || pointsRequired === 0 || balance >= pointsRequired;
 
       if (!canAfford) {
         if (dto.isEmergency) {
@@ -695,11 +881,26 @@ export class PassengerService implements OnModuleInit {
           ? 60
           : 25;
       // promoDiscountPoints is set by the controller after server-side coupon validation, never by the client.
-      const creditsUsed = pricingSnapshot
+      const creditsUsed = usePass
+        ? 0
+        : pricingSnapshot
         ? pricingSnapshot.netFeePoints
         : hasFreeRides
           ? 0
           : Math.max(0, pointsRequired - promoDiscountPts);
+
+      // Last gate before the trip is saved. A ride allowed now stays covered even if the days run out on the way.
+      const rideAccess = usePass
+        ? await this.passService!.authorizeRide(dto.passengerId, tripId, tripStatus === 'SCHEDULED')
+        : null;
+      if (rideAccess && pricingSnapshot) {
+        Object.assign(pricingSnapshot, {
+          netFeePoints: 0,
+          promoCodeDiscountPoints: 0,
+          chargeTrigger: 'ON_TRIP_COMPLETED', // nothing is taken on accept, and the completion charge is 0
+          appliedReason: rideAccess === 'PASS' ? 'PASSENGER_PASS' : 'PASSENGER_MONTHLY_FREE_RIDE',
+        });
+      }
 
       const correlationId = `corr-${tripId}-${Date.now()}`;
 
@@ -814,7 +1015,8 @@ export class PassengerService implements OnModuleInit {
         creditsUsed,
         pointsChargeStatus: pricingSnapshot ? (creditsUsed === 0 ? 'WAIVED' : 'PENDING') : undefined,
         pricingSnapshot: pricingSnapshot || undefined,
-        isFreeRide: hasFreeRides,
+        isFreeRide: usePass ? rideAccess === 'FREE' : hasFreeRides,
+        rideAccess: rideAccess || undefined,
         distance: route.distanceKm.toFixed(1) + ' กม.',
         eta: route.durationMins + ' นาที',
         scheduledAt: scheduledDate ? scheduledDate.toISOString() : undefined,

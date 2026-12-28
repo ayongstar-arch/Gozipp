@@ -19,6 +19,22 @@ const DEV_ORIGINS = [
 ];
 
 /**
+ * Origins emitted by Capacitor WebViews (Android/iOS).
+ * - Android default scheme: https://localhost
+ * - iOS default scheme: capacitor://localhost / ionic://localhost
+ * These are required for the mobile apps to call the API; they are app-local
+ * origins, not public web origins, so they are safe to allow in every environment.
+ */
+const CAPACITOR_ORIGINS = [
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+];
+
+/** Only needed when a native shell runs with the plain-http scheme (local dev builds). */
+const CAPACITOR_DEV_ORIGINS = ['http://localhost'];
+
+/**
  * Returns the deduplicated list of permitted CORS origins for the active NODE_ENV.
  */
 export function getAllowedOrigins(): string[] {
@@ -28,8 +44,8 @@ export function getAllowedOrigins(): string[] {
     .filter(Boolean);
   const base =
     process.env.NODE_ENV === 'production'
-      ? PRODUCTION_ORIGINS
-      : [...PRODUCTION_ORIGINS, ...DEV_ORIGINS];
+      ? [...PRODUCTION_ORIGINS, ...CAPACITOR_ORIGINS]
+      : [...PRODUCTION_ORIGINS, ...DEV_ORIGINS, ...CAPACITOR_ORIGINS, ...CAPACITOR_DEV_ORIGINS];
   return Array.from(new Set([...base, ...configured]));
 }
 

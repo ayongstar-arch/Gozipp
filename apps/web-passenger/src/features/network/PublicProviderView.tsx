@@ -340,7 +340,7 @@ export default function PublicProviderView() {
           <div className="flex items-center gap-2">
             <a
               href="/hospital-staff"
-              className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/30 text-[11px] font-bold"
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/30 text-xs font-bold"
             >
               งานรถเข็น รพ.
             </a>
@@ -372,7 +372,7 @@ export default function PublicProviderView() {
 
         {!isAuthenticated ? (
           <form onSubmit={handleAuth} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px] font-bold">
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setAuthMode('LOGIN')}

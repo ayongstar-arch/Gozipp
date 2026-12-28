@@ -171,7 +171,7 @@ const WalletView: React.FC = () => {
                 key={card.label}
                 className={`bg-gradient-to-br ${card.color} rounded-2xl p-4 text-white shadow-lg`}
               >
-                <div className="text-[9px] font-bold opacity-70 uppercase tracking-widest mb-1">{card.label}</div>
+                <div className="text-xs font-bold opacity-70 uppercase tracking-widest mb-1">{card.label}</div>
                 <div className="text-xl font-black leading-tight">
                   ฿{card.value.toLocaleString()}
                 </div>
@@ -200,13 +200,13 @@ const WalletView: React.FC = () => {
                     <div className="font-bold text-sm text-slate-800 truncate">
                       {e.passenger_name || 'ผู้โดยสาร'} • {e.distance_km?.toFixed(1)} กม.
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-xs text-slate-400">
                       {new Date(e.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}
                     </div>
                   </div>
                   <div className="font-black text-emerald-600 text-sm">
                     +฿{e.fare}
-                    <div className="text-[9px] font-medium opacity-60">บาท</div>
+                    <div className="text-xs font-medium opacity-60">บาท</div>
                   </div>
                 </div>
               ))}
@@ -263,7 +263,7 @@ const WalletView: React.FC = () => {
                           : 'border-slate-100 bg-slate-50 text-slate-800'
                       }`}
                     >
-                      {amt} ฿<div className="text-[9px] font-medium opacity-60 mt-1">≈ {amt} แต้ม</div>
+                      {amt} ฿<div className="text-xs font-medium opacity-60 mt-1">≈ {amt} แต้ม</div>
                     </button>
                   ))}
                 </div>
@@ -305,14 +305,14 @@ const WalletView: React.FC = () => {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="font-bold text-sm text-slate-800 truncate">{TXN_LABELS[tx.type] || tx.type}</div>
-                      <div className="text-[10px] text-slate-400">
+                      <div className="text-xs text-slate-400">
                         {new Date(tx.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}
                       </div>
-                      {tx.note && <div className="text-[10px] text-slate-500 truncate">{tx.note}</div>}
+                      {tx.note && <div className="text-xs text-slate-500 truncate">{tx.note}</div>}
                     </div>
                     <div className={`font-black text-sm ${tx.point_change > 0 ? 'text-emerald-600' : 'text-slate-700'}`}>
                       {tx.point_change > 0 ? `+${tx.point_change}` : tx.point_change}
-                      <div className="text-[9px] font-medium opacity-60">แต้ม</div>
+                      <div className="text-xs font-medium opacity-60">แต้ม</div>
                     </div>
                   </div>
                 ))}

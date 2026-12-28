@@ -1,3 +1,4 @@
+process.env.PASSENGER_PASS_ENABLED = 'false'; // covers points refunds, which exist only in the fallback mode
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');

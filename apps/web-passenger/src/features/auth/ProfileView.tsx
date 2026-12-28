@@ -29,6 +29,7 @@ import {
   Briefcase,
   Star,
 } from 'lucide-react';
+import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import { useT } from '@/lib/i18n';
 import LanguageToggle from '@/components/LanguageToggle';
 
@@ -69,9 +70,8 @@ const ProfileView: React.FC = () => {
       : `https://gozipp.app/passenger?ref=${referralCode}`;
 
   // High-contrast, pure white background QR Code for reliable camera scanning
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
-    inviteUrl
-  )}&margin=12`;
+  // Made by our own API: the page's CSP blocks outside QR websites.
+  const qrImageUrl = `/api/v1/public/qr/invite.png?ref=${encodeURIComponent(referralCode)}`;
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(referralCode);
@@ -92,7 +92,7 @@ const ProfileView: React.FC = () => {
       try {
         await navigator.share({
           title: t('ชวนเพื่อนใช้ GoZipp'),
-          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GoZipp! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode} รับสิทธิ์นั่งฟรี 3 เที่ยวและแต้มสะสมพิเศษทันที!`,
+          text: `นั่งวินมอเตอร์ไซค์สะดวก ปลอดภัยกับ GoZipp! สมัครผ่านรหัสแนะนำของฉัน: ${referralCode}`,
           url: inviteUrl,
         });
       } catch {
@@ -131,6 +131,11 @@ const ProfileView: React.FC = () => {
       return;
     }
 
+    if (isWeakPin(newPin)) {
+      setPinError(WEAK_PIN_MESSAGE);
+      return;
+    }
+
     try {
       setPinBusy(true);
       setPinError('');
@@ -161,8 +166,8 @@ const ProfileView: React.FC = () => {
   // 100% Thai Menu Items
   const menuItems = [
     {
-      label: t('ชวนเพื่อนรับแต้มสะสม (รับสิทธิ์นั่งฟรี & โบนัส)'),
-      desc: t('แชร์รหัสแนะนำ รับแต้มสะสมและสิทธิ์นั่งฟรี 3 เที่ยว'),
+      label: t('ชวนเพื่อน รับวันใช้งานฟรี'),
+      desc: t('แชร์รหัสแนะนำ เพื่อนสมัครแล้วคุณได้วันเพิ่ม'),
       icon: '🎁',
       color: 'text-pink-400',
       onClick: () => setShowReferral(true),
@@ -183,7 +188,7 @@ const ProfileView: React.FC = () => {
     },
     {
       label: t('วิธีการชำระเงินและกระเป๋าเงิน (GoZipp Wallet)'),
-      desc: t('เติมแต้มด้วย PromptPay QR หรือตรวจสอบประวัติการเงิน'),
+      desc: t('ซื้อ GOZIPP Pass หรือดูประวัติการเงิน'),
       icon: '💳',
       color: 'text-emerald-400',
       onClick: () => useUIStore.getState().setActiveTab('WALLET'),
@@ -281,7 +286,7 @@ const ProfileView: React.FC = () => {
             alt="GoZipp Logo"
             className="w-full h-full object-contain select-none pointer-events-none drop-shadow-[0_2px_12px_rgba(0,229,139,0.3)]"
           />
-          <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-slate-900 border-2 border-emerald-500 flex items-center justify-center text-[10px] shadow-md">
+          <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-slate-900 border-2 border-emerald-500 flex items-center justify-center text-xs shadow-md">
             ⚡
           </div>
         </div>
@@ -292,7 +297,7 @@ const ProfileView: React.FC = () => {
         <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
           <span>{user?.phone || t('ยังไม่ได้ระบุเบอร์โทร')}</span>
           <span>•</span>
-          <span className="text-emerald-400 font-bold bg-emerald-950/70 border border-emerald-500/30 px-2 py-0.5 rounded-full text-[10px]">
+          <span className="text-emerald-400 font-bold bg-emerald-950/70 border border-emerald-500/30 px-2 py-0.5 rounded-full text-xs">
             {t('ผู้โดยสารทั่วไป (ใช้งานปกติ)')}
           </span>
         </div>
@@ -307,12 +312,12 @@ const ProfileView: React.FC = () => {
             </div>
             <div>
               <h3 className="text-sm font-black text-white">{t('QR Code แนะนำเพื่อนของฉัน')}</h3>
-              <p className="text-[10px] text-slate-400">{t('สแกนเพื่อสมัครสมาชิก & รับสิทธิ์นั่งฟรี')}</p>
+              <p className="text-xs text-slate-400">{t('สแกนเพื่อสมัครสมาชิก & รับสิทธิ์นั่งฟรี')}</p>
             </div>
           </div>
           <button
             onClick={() => setShowQrZoom(true)}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-[11px] font-bold"
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-xs font-bold"
             title="ขยายเต็มจอ"
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -331,7 +336,7 @@ const ProfileView: React.FC = () => {
               alt="GoZipp Referral QR Code"
               className="w-40 h-40 sm:w-44 sm:h-44 object-contain"
             />
-            <div className="text-[10px] text-slate-700 font-bold mt-1 tracking-wider uppercase">
+            <div className="text-xs text-slate-700 font-bold mt-1 tracking-wider uppercase">
               {t('แตะเพื่อดูภาพขยาย')}
             </div>
           </div>
@@ -343,7 +348,7 @@ const ProfileView: React.FC = () => {
           {/* Referral Code Pill + Copy */}
           <div className="mt-3 w-full max-w-xs bg-slate-900/90 border border-slate-700 rounded-2xl p-2.5 flex items-center justify-between">
             <div className="text-left pl-1">
-              <span className="text-[10px] text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
+              <span className="text-xs text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-base font-black text-emerald-400 tracking-wider">
                 {referralCode}
               </span>
@@ -419,10 +424,10 @@ const ProfileView: React.FC = () => {
         </button>
 
         <div className="text-center pt-2">
-          <div className="text-xs text-slate-500 font-bold">
+          <div className="text-xs text-slate-400 font-bold">
             {t('GoZipp เวอร์ชัน 2.0.0 (เวอร์ชันล่าสุดสำหรับผู้โดยสาร)')}
           </div>
-          <div className="text-[11px] text-slate-600 mt-1">
+          <div className="text-xs text-slate-400 mt-1">
             {t('© 2026 GoZipp Technologies — แพลตฟอร์มเรียกรถจักรยานยนต์รับจ้างอัจฉริยะ')}
           </div>
         </div>
@@ -455,7 +460,7 @@ const ProfileView: React.FC = () => {
             </div>
 
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
-              <span className="text-[11px] text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
+              <span className="text-xs text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-xl font-black text-emerald-400 tracking-wider">
                 {referralCode}
               </span>
@@ -492,7 +497,7 @@ const ProfileView: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('สถานที่ที่บันทึกไว้')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('จุดหมายปลายทางยอดนิยมสำหรับเรียกรถด่วน')}</p>
+                  <p className="text-xs text-slate-400">{t('จุดหมายปลายทางยอดนิยมสำหรับเรียกรถด่วน')}</p>
                 </div>
               </div>
               <button
@@ -511,7 +516,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('บ้าน (Home)')}</span>
-                    <span className="text-[11px] text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
+                    <span className="text-xs text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
                   </div>
                 </div>
                 <button
@@ -529,7 +534,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('ที่ทำงาน (Work)')}</span>
-                    <span className="text-[11px] text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
+                    <span className="text-xs text-slate-400">{t('ยังไม่ได้ระบุที่อยู่')}</span>
                   </div>
                 </div>
                 <button
@@ -547,7 +552,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('สถานที่โปรดอื่นๆ')}</span>
-                    <span className="text-[11px] text-slate-400">{t('บันทึกจุดหมายปลายทางประจำ')}</span>
+                    <span className="text-xs text-slate-400">{t('บันทึกจุดหมายปลายทางประจำ')}</span>
                   </div>
                 </div>
                 <button
@@ -580,7 +585,7 @@ const ProfileView: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('ศูนย์ช่วยเหลือและบริการลูกค้า')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('ติดต่อเจ้าหน้าที่ GoZipp ตลอด 24 ชั่วโมง')}</p>
+                  <p className="text-xs text-slate-400">{t('ติดต่อเจ้าหน้าที่ GoZipp ตลอด 24 ชั่วโมง')}</p>
                 </div>
               </div>
               <button
@@ -602,7 +607,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('สายด่วนบริการลูกค้า')}</span>
-                    <span className="text-[11px] text-slate-400">{t('โทร: 02-123-4567 (โทรฟรี 24 ชม.)')}</span>
+                    <span className="text-xs text-slate-400">{t('โทร: 02-123-4567 (โทรฟรี 24 ชม.)')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
@@ -620,7 +625,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">LINE Official Account</span>
-                    <span className="text-[11px] text-slate-400">{t('แอดไลน์: @gozipp')}</span>
+                    <span className="text-xs text-slate-400">{t('แอดไลน์: @gozipp')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
@@ -636,7 +641,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('อีเมลสนับสนุน')}</span>
-                    <span className="text-[11px] text-slate-400">support@gozipp.app</span>
+                    <span className="text-xs text-slate-400">support@gozipp.app</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
@@ -664,7 +669,7 @@ const ProfileView: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('ความเป็นส่วนตัวและความปลอดภัย')}</h4>
-                  <p className="text-[10px] text-slate-400">{t('การคุ้มครองข้อมูลส่วนบุคคล (PDPA)')}</p>
+                  <p className="text-xs text-slate-400">{t('การคุ้มครองข้อมูลส่วนบุคคล (PDPA)')}</p>
                 </div>
               </div>
               <button

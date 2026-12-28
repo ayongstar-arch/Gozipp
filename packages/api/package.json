@@ -32,7 +32,7 @@
     "test:public": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/public-platform.test.cjs test/public-platform-controllers.test.cjs test/public-platform-dispatch.test.cjs test/public-platform-transit.test.cjs test/public-platform-r1-foundation.test.cjs test/public-platform-shuttle-dispatch.test.cjs test/public-platform-e2e-lifecycle.test.cjs test/public-platform-tenant-filters.test.cjs test/public-platform-rls-role.test.cjs test/public-platform-r1-complete.test.cjs",
     "test:disaster": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/disaster-constants.test.cjs test/disaster-admin.test.cjs test/disaster-inbox.test.cjs",
     "test:stages": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/dual-mobility-stage2.test.cjs test/taxi-dispatch-stage3.test.cjs test/stage4-booking-journey.test.cjs test/admin-worldclass-ops.test.cjs test/service-zone-rollout.test.cjs",
-    "test:otp": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/firebase-verify.test.cjs test/otp-guard.test.cjs test/consent-driver-gating.test.cjs test/otp-delivery.test.cjs test/account-recovery.test.cjs test/p0-fixes.test.cjs test/scheduled-ride.test.cjs test/ride-promo.test.cjs test/role-normalize.test.cjs test/push-offer.test.cjs"
+    "test:otp": "tsc -p tsconfig.json && node --test --test-concurrency=1 --test-force-exit test/firebase-verify.test.cjs test/otp-guard.test.cjs test/consent-driver-gating.test.cjs test/otp-delivery.test.cjs test/account-recovery.test.cjs test/device-login.test.cjs test/p0-fixes.test.cjs test/scheduled-ride.test.cjs test/ride-promo.test.cjs test/role-normalize.test.cjs test/push-offer.test.cjs test/topup-qr.test.cjs test/passenger-pass.test.cjs"
   },
   "dependencies": {
     "@aws-sdk/s3-request-presigner": "^3.1179.0",
@@ -58,6 +58,7 @@
     "geoip-lite": "^2.0.2",
     "ioredis": "^5.3.2",
     "pg": "^8.11.3",
+    "qrcode": "^1.5.4",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.8.1",
     "socket.io": "^4.7.4",
@@ -67,6 +68,7 @@
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/geoip-lite": "^1.4.4",
+    "@types/qrcode": "^1.5.6",
     "@types/ua-parser-js": "^0.7.39"
   }
 }

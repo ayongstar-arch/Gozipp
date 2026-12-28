@@ -78,6 +78,7 @@ export default function ServiceZonesManager() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [mapTheme, setMapTheme] = useState<'dark' | 'light'>('dark');
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,20 +146,13 @@ export default function ServiceZonesManager() {
     loadZones();
   }, [loadZones]);
 
-  // Initialize Leaflet Map (0 THB CartoDB Dark)
+  // Initialize Leaflet Map (0 THB OpenStreetMap, On-Demand Tile Loading)
   useEffect(() => {
     if (!mapRef.current || leafletMapRef.current) return;
     let cancelled = false;
 
     (async () => {
       const L = (await import('leaflet')).default;
-      if (!document.getElementById('leaflet-css-cdn')) {
-        const link = document.createElement('link');
-        link.id = 'leaflet-css-cdn';
-        link.rel = 'stylesheet';
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(link);
-      }
       if (cancelled || !mapRef.current) return;
 
       leafletLibRef.current = L;
@@ -168,10 +162,12 @@ export default function ServiceZonesManager() {
         zoom: 11,
       });
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
         maxZoom: 19,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 2,
       }).addTo(map);
 
       overlayLayerRef.current = L.layerGroup().addTo(map);
@@ -425,7 +421,7 @@ export default function ServiceZonesManager() {
   const existingIds = new Set(zones.map((z) => z.id));
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
       {/* MASTER ROLLOUT MODE BANNER */}
       <div className="admin-glass rounded-3xl p-6 border border-emerald-500/20 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5">
@@ -531,11 +527,21 @@ export default function ServiceZonesManager() {
               <Crosshair className="w-4 h-4 text-sky-400" />
               แผนที่ขอบเขตพื้นที่ให้บริการ — คลิกบนแผนที่เพื่อเลือกจุดศูนย์กลางโซนใหม่
             </span>
-            <span className="text-[11px] font-mono text-slate-400">
-              หมุดที่เลือก: {form.centerLat}, {form.centerLng}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMapTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-200 transition-colors"
+                title="สลับธีมแผนที่มืด/สว่าง"
+              >
+                {mapTheme === 'dark' ? '🌙 แผนที่มืด' : '☀️ แผนที่สว่าง'}
+              </button>
+              <span className="text-[11px] font-mono text-slate-400">
+                หมุดที่เลือก: {form.centerLat}, {form.centerLng}
+              </span>
+            </div>
           </div>
-          <div className="relative h-[460px] w-full bg-slate-950">
+          <div className={`relative h-[300px] sm:h-[460px] w-full ${mapTheme === 'dark' ? 'bg-slate-950 gozipp-osm-dark' : 'bg-slate-200'}`}>
             <div ref={mapRef} className="w-full h-full z-10" />
             <div className="absolute bottom-3 left-3 z-[400] bg-slate-950/90 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 flex flex-wrap items-center gap-3 pointer-events-none">
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> เปิดให้บริการ (Active)</span>

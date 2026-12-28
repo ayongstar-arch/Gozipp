@@ -34,6 +34,8 @@ const Icons = {
 };
 
 interface LiveMapViewProps {
+    /** Tailwind class for the ETA box, so the screen can keep it clear of its own badges. */
+    bannerTop?: string;
     myLocation: Location | null;
     counterpartLocation?: Location | null;
     pickupLocation?: Location | null;
@@ -83,6 +85,7 @@ const calculateETA = (distanceKm: number, serviceType: 'MOTO' | 'TAXI' = 'MOTO')
 };
 
 const LiveMapView: React.FC<LiveMapViewProps> = ({
+    bannerTop = 'top-4',
     myLocation,
     counterpartLocation,
     pickupLocation,
@@ -120,7 +123,8 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
         return points;
     }, [myLocation, counterpartLocation, pickupLocation, destinationLocation, userType]);
 
-    // 100% Free Street-Level Routing via Open Source Routing Machine (OSRM)
+    // Routing via GOZIPP internal API (Valhalla behind /api/v1/routing/route).
+    // Falls back to Haversine when the request fails (same as OSRM timeout behaviour).
     useEffect(() => {
         if (!showRoute || routePoints.length < 2) {
             setOsrmPolyline([]);
@@ -131,35 +135,40 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-        const coordsQuery = routePoints.map(([lat, lng]) => `${lng},${lat}`).join(';');
-        const url = `https://router.project-osrm.org/route/v1/driving/${coordsQuery}?overview=full&geometries=geojson`;
+        // Build waypoint payload: exactly 2 (origin->dest) or 3 (driver->pickup->dest)
+        const waypoints = routePoints.map(([lat, lng]) => ({ lat, lng }));
 
-        fetch(url, { signal: controller.signal })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => {
+        fetch('/api/v1/routing/route', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ waypoints, serviceType }),
+            signal: controller.signal,
+        })
+            .then(res => {
                 clearTimeout(timeoutId);
-                if (cancelled || !data || !data.routes || !data.routes[0]) return;
-                const route = data.routes[0];
-                if (route.geometry && Array.isArray(route.geometry.coordinates)) {
-                    const latLngs: [number, number][] = route.geometry.coordinates.map(
-                        (coord: [number, number]) => [coord[1], coord[0]]
-                    );
-                    setOsrmPolyline(latLngs);
+                if (cancelled) return;
+                if (!res.ok) throw new Error('routing API ' + res.status);
+                return res.json();
+            })
+            .then((data: any) => {
+                if (!data || !data.geometry || !Array.isArray(data.geometry.coordinates)) return;
+                // Valhalla returns [lng, lat]; convert to [lat, lng] for Polyline
+                const lngLats = data.geometry.coordinates.map(([lng, lat]: [number, number]): [number, number] => [lat, lng]);
+                setOsrmPolyline(lngLats);
+                // Use returned distance + ETA if prop overrides are not set
+                if (typeof data.distanceKm === 'number' && propDistance === undefined) {
+                    setCurrentDistance(data.distanceKm);
                 }
-                if (typeof route.distance === 'number' && propDistance === undefined) {
-                    const roadKm = route.distance / 1000;
-                    setCurrentDistance(roadKm);
-                    if (propEta === undefined) {
-                        const roadMins =
-                            typeof route.duration === 'number'
-                                ? Math.max(1, Math.ceil(route.duration / 60))
-                                : calculateETA(roadKm, serviceType);
-                        setCurrentEta(roadMins);
-                    }
+                if (propEta === undefined) {
+                    // trafficMins may differ from freeFlowMins when TRAFFIC_INTELLIGENCE_ENABLED is on
+                    const etaValue = typeof data.trafficMins === 'number' ? data.trafficMins : data.freeFlowMins;
+                    setCurrentEta(Math.max(1, etaValue));
                 }
             })
             .catch(() => {
-                // Silent fallback to Haversine polyline if offline
+                // Silent fallback to Haversine polyline if offline / routing unavailable
             });
 
         return () => {
@@ -211,10 +220,10 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
             )}
 
             {/* ETA Banner */}
-            <div className="absolute top-4 left-4 z-[1000] bg-slate-900/95 backdrop-blur-sm px-4 py-3 rounded-2xl shadow-xl border border-slate-700">
+            <div className={`absolute ${bannerTop} left-4 z-[1000] bg-slate-900/95 backdrop-blur-sm px-4 py-3 rounded-2xl shadow-xl border border-slate-700`}>
                 <div className="flex items-center gap-4">
                     <div>
-                        <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">ถึงจุดนัดพบ</div>
+                        <div className="text-xs text-slate-400 uppercase font-bold tracking-wider">ใช้เวลาอีก</div>
                         <div className="text-2xl font-bold text-white flex items-baseline gap-1">
                             {currentEta > 0 ? (
                                 <>
@@ -228,7 +237,7 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
                     </div>
                     <div className="w-px h-10 bg-slate-700"></div>
                     <div>
-                        <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">ระยะทางถนนจริง</div>
+                        <div className="text-xs text-slate-400 uppercase font-bold tracking-wider">ระยะทาง</div>
                         <div className="text-lg font-bold text-slate-300">
                             {currentDistance > 0 ? `${currentDistance.toFixed(1)} กม.` : '...'}
                         </div>
@@ -245,9 +254,11 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
                 attributionControl={false}
                 zoomControl={false}
             >
-                {/* Dark Map Tiles (100% Free CartoDB Dark Matter) */}
+                {/* Same Esri tiles as the passenger home map: CARTO now answers "API key required". */}
                 <TileLayer
-                    url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                    url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+                    maxNativeZoom={16}
+                    maxZoom={19}
                 />
 
                 {/* Auto-fit bounds */}
@@ -318,31 +329,6 @@ const LiveMapView: React.FC<LiveMapViewProps> = ({
                     </Marker>
                 )}
             </MapContainer>
-
-            {/* Bottom Status Bar */}
-            <div className="absolute bottom-4 left-4 right-4 z-[1000]">
-                <div className="bg-slate-900/95 backdrop-blur-sm rounded-2xl p-4 border border-slate-700 shadow-xl">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="w-12 h-12 rounded-full bg-emerald-500/20 flex items-center justify-center">
-                                <span className="text-2xl">{userType === 'DRIVER' ? (serviceType === 'TAXI' ? '🚕' : '🛵') : '📍'}</span>
-                            </div>
-                            <div>
-                                <div className="text-white font-bold">
-                                    {userType === 'DRIVER' ? 'กำลังเดินทางไปรับ' : 'คนขับกำลังมารับคุณ'}
-                                </div>
-                                <div className="text-slate-400 text-sm">
-                                    {currentEta > 0 ? `อีกประมาณ ${currentEta} นาที (นำทางตามถนนจริง)` : 'กำลังหาตำแหน่ง GPS สด...'}
-                                </div>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <div className="w-3 h-3 bg-emerald-500 rounded-full animate-pulse"></div>
-                            <span className="text-emerald-400 text-sm font-bold">LIVE GPS</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
 
             {/* CSS for pulse animation */}
             <style>{`

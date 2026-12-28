@@ -1,3 +1,4 @@
+import { PublicQrController } from './public-qr.controller';
 import { Module, Global } from '@nestjs/common';
 import { APP_INTERCEPTOR, APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -10,6 +11,7 @@ import Redis from 'ioredis';
 
 import { FairQueueService } from './fair-queue.service';
 import { SmsService } from './sms.service';
+import { OtpProviderService } from './common/otp-provider.service';
 import { MapService } from './map.service';
 
 import { DriverEntity } from './entities/driver.entity';
@@ -37,12 +39,18 @@ import { TrafficEtaService } from './traffic/traffic-eta.service';
 import { TrafficAggregationWorker } from './traffic/traffic-aggregation.worker';
 import { RoutingController } from './routing/routing.controller';
 import { RoutingService } from './routing/routing.service';
+import { OutboxWorker } from './outbox.worker';
+import { RideRequestController } from './ride-request/ride-request.controller';
+import { RideRequestService } from './ride-request/ride-request.service';
 import { DriverService } from './driver.service';
 
 import { PassengerController, PublicTrackController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
-import { PassengerPushService } from './passenger-push.service';
+import { TopupReconcileWorker } from './payments/topup-reconcile.worker';
+import { PassengerPushService, PassengerPushTokenController } from './passenger-push.service';
+import { PassengerPassService } from './passenger-pass.service';
+import { AdminPassController, PassengerPassController, PublicPassController } from './passenger-pass.controller';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -194,11 +202,17 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     AdminController,
     HealthController,
     CreditController,
+    PassengerPushTokenController,
+    PassengerPassController,
+    PublicPassController,
+    PublicQrController,
+    AdminPassController,
     UploadController, // NEW
     ServicePricingController,
     DriverLocationController,
     TrafficController,
     RoutingController,
+    RideRequestController,
   ],
   providers: [
     PushService,
@@ -207,13 +221,16 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     AppGateway,
     FairQueueService,
     SmsService,
+    OtpProviderService,
     MapService,
     DriverService,
     PassengerService,
     PassengerPushService,
+    PassengerPassService,
     AdminService,
     AiService,
     CreditService,
+    TopupReconcileWorker,
     PromotionService,
     ChatService,
     SosService,
@@ -233,6 +250,8 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     TrafficEtaService,
     TrafficAggregationWorker,
     RoutingService,
+    RideRequestService,
+    OutboxWorker,
     {
       provide: 'REDIS_CLIENT',
       useFactory: () => {
@@ -248,6 +267,6 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResilienceInterceptor },
   ],
-  exports: [JwtModule, SmsService, MapService, AiService, TaxiMatchingService]
+  exports: [JwtModule, SmsService, OtpProviderService, MapService, AiService, TaxiMatchingService]
 })
 export class AppModule { }

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DisasterResponseGateway } from './disaster-response.gateway';
 import { DisasterInboxService, InboxTarget } from './disaster-inbox.service';
+import { DisasterPushService } from './disaster-push.service';
 import { IncidentView } from './disaster-incident.service';
 
 /**
@@ -26,6 +27,7 @@ export class DisasterNotifyService {
   constructor(
     private readonly gateway: DisasterResponseGateway,
     private readonly inbox: DisasterInboxService,
+    @Optional() private readonly push?: DisasterPushService,
   ) {}
 
   /* ------------------------------------------------------------- helpers */
@@ -66,6 +68,24 @@ export class DisasterNotifyService {
         }
       }),
     );
+  }
+
+  /**
+   * Web Push is the only channel that reaches a closed tab. It is best-effort:
+   * a push failure must never fail the incident or offer that produced it, and
+   * the inbox already holds the same message.
+   */
+  private async pushTo(
+    audience: 'user' | 'provider' | 'admin',
+    id: string | undefined,
+    payload: { title: string; body: string; link?: string; tag?: string },
+  ): Promise<void> {
+    if (!this.push) return;
+    try {
+      await this.push.send(audience, id, payload);
+    } catch (err) {
+      this.logger.warn(`Disaster push failed (${audience}): ${String(err)}`);
+    }
   }
 
   /** Human labels keep the inbox readable without a client-side state table. */
@@ -140,6 +160,12 @@ export class DisasterNotifyService {
         message: 'request_received',
       });
     }
+
+    await this.pushTo('admin', undefined, {
+      title: `เหตุใหม่ ${incident.priority}: ${incident.category}`,
+      body: `ผู้ได้รับผลกระทบ ${incident.affectedCount} คน · เปิดศูนย์ภัยพิบัติเพื่อตรวจรับ`,
+      tag: `disaster-incident-${incident.id}`,
+    });
   }
 
   async incidentUpdated(incident: IncidentView): Promise<void> {
@@ -177,6 +203,17 @@ export class DisasterNotifyService {
       payload,
       inboxes,
     });
+
+    // Only states the requester must act on deserve a phone notification.
+    const pushStates = ['ASSIGNED', 'EN_ROUTE', 'IN_PROGRESS', 'COMPLETED', 'CLOSED', 'REFERRED'];
+    if (incident.requesterUserId && pushStates.includes(incident.incidentState)) {
+      await this.pushTo('user', incident.requesterUserId, {
+        title: 'ความคืบหน้าคำขอความช่วยเหลือ',
+        body,
+        link: '/disaster',
+        tag: `disaster-incident-${incident.id}`,
+      });
+    }
   }
 
   /* --------------------------------------------------------------- offers */
@@ -195,6 +232,13 @@ export class DisasterNotifyService {
         },
       ],
     });
+
+    await this.pushTo('provider', providerId, {
+      title: 'มีงานช่วยเหลือใหม่',
+      body: 'แตะเพื่อเปิดรายละเอียดและตอบรับ',
+      link: '/provider/disaster',
+      tag: `disaster-offer-${String(payload.assignmentId ?? '')}`,
+    });
   }
 
   async offerExpired(providerId: string, assignmentId: string): Promise<void> {
@@ -210,6 +254,12 @@ export class DisasterNotifyService {
           body: 'ทีมไม่ได้รับงานนี้แล้ว ระบบจะเสนอเหตุอื่นให้ตามลำดับ',
         },
       ],
+    });
+
+    await this.pushTo('provider', providerId, {
+      title: 'งานช่วยเหลือหมดเวลาตอบรับ',
+      body: 'ทีมไม่ได้งานนี้แล้ว ระบบจะเสนอเหตุอื่นตามลำดับ',
+      link: '/provider/disaster',
     });
   }
 
@@ -268,6 +318,12 @@ export class DisasterNotifyService {
         body: 'ระบบไม่ยืนยันเส้นทาง/พื้นที่ปลอดภัย ต้องมีเจ้าหน้าที่ตัดสินใจและบันทึกเหตุผล',
       })),
     });
+
+    await this.pushTo('admin', undefined, {
+      title: 'ยังไม่ยืนยันความปลอดภัย',
+      body: 'มีการมอบหมายงานที่ safety gate ไม่ผ่าน ต้องตัดสินใจและบันทึกเหตุผล',
+      tag: 'disaster-safety-unconfirmed',
+    });
   }
 
   /* --------------------------------------------------------------- alerts */
@@ -297,6 +353,12 @@ export class DisasterNotifyService {
           body: `${alert.category} · ระดับความน่าเชื่อถือ ${alert.confidence}`,
         },
       ],
+    });
+
+    await this.pushTo('admin', undefined, {
+      title: `เผยแพร่ประกาศภัย: ${alert.title}`,
+      body: `${alert.category} · ${alert.confidence}`,
+      tag: `disaster-alert-${alert.id}`,
     });
   }
 

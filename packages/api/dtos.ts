@@ -1,4 +1,6 @@
-import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, IsIn } from 'class-validator';
+import { TOPUP_PACKAGE_IDS } from './payments/topup-packages';
+import { PASS_PACKAGE_LIMITS } from './payments/pass-packages';
+import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, IsIn, IsInt, IsUUID, NotEquals } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 
@@ -414,13 +416,82 @@ export class TopupDto {
 }
 
 export class CreateTopupIntentDto {
-  @IsNumber()
-  @Min(20, { message: 'Minimum top-up is 20 THB' })
-  amount: number;
+  /** Price and points are looked up on the server; the client can never send an amount. */
+  @IsIn(TOPUP_PACKAGE_IDS, { message: 'Unknown top-up package' })
+  packageId: string;
 
-  @IsString()
+  @IsIn(['PROMPTPAY'])
   @IsOptional()
   paymentMethod?: string;
+}
+
+export class BuyPassDto {
+  @IsString()
+  @Length(1, 20)
+  packageId: string;
+
+  /** What the app displayed. Never used as the price: a difference only refuses the purchase. */
+  @IsInt()
+  @IsOptional()
+  shownAmountBaht?: number;
+
+  @IsInt()
+  @IsOptional()
+  shownDays?: number;
+}
+
+export class AdminPassPackageDto {
+  @IsString()
+  @Length(1, 20)
+  name: string;
+
+  @IsInt()
+  @Min(PASS_PACKAGE_LIMITS.minBaht, { message: `ราคาต้องไม่ต่ำกว่า ${PASS_PACKAGE_LIMITS.minBaht} บาท` })
+  @Max(PASS_PACKAGE_LIMITS.maxBaht)
+  amountBaht: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(PASS_PACKAGE_LIMITS.maxDays)
+  days: number;
+
+  @IsString()
+  @Length(0, 60)
+  tagline: string;
+
+  @IsBoolean()
+  recommended: boolean;
+
+  @IsBoolean()
+  active: boolean;
+
+  @IsInt()
+  @Min(0)
+  @Max(9999)
+  sortOrder: number;
+}
+
+export class AdminAdjustPassDto {
+  @IsUUID()
+  passengerId: string;
+
+  @IsInt()
+  @Min(-365)
+  @Max(365)
+  @NotEquals(0)
+  days: number;
+
+  @IsString()
+  @Length(3, 300)
+  reason: string;
+
+  /** Made by the client once per action, so a double click counts once. */
+  @IsUUID()
+  requestId: string;
+
+  @IsUUID()
+  @IsOptional()
+  tripId?: string;
 }
 
 export class AdminRefundDto {
@@ -718,6 +789,12 @@ export class ResolveSupportTicketDto {
   @Min(0)
   @Max(500)
   refundPoints?: number;
+
+  @IsInt()
+  @IsOptional()
+  @Min(0)
+  @Max(90)
+  compensationDays?: number;
 }
 
 export class CreateAdminStaffDto {
@@ -818,4 +895,9 @@ export class AdminChangePasswordDto {
   @IsNotEmpty()
   @Length(12, 128)
   newPassword: string;
+}
+
+export class SetOtpProviderDto {
+  @IsIn(['firebase', 'thaibulksms'], { message: 'provider must be firebase or thaibulksms' })
+  provider: 'firebase' | 'thaibulksms';
 }

@@ -467,33 +467,11 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
     };
 
     const handleConfirmTopup = () => {
-        if (!topupAmount) return;
-
-        const amount = Number(topupAmount);
-        const promo = MOCK_PROMOS.find(p => !p.isRide && amount >= p.minTopup);
-        const bonus = promo ? promo.bonus : 0;
-        const total = amount + bonus;
-
-        setTimeout(() => {
-            setBalance(prev => prev + total);
-
-            const now = new Date();
-            const newTxn = {
-                id: Date.now(),
-                type: 'TOPUP',
-                title: `เติมเงิน (${selectedPayment.name})`,
-                amount: +total,
-                date: 'วันนี้',
-                time: now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
-                month: now.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })
-            };
-            setHistory(prev => [newTxn, ...prev]);
-
-            setShowTopupModal(false);
-            setTopupAmount('');
-            setToastMessage(`เติมเงินสำเร็จ! +${total} แต้ม`);
-            setTimeout(() => setToastMessage(null), 3000);
-        }, 1500);
+        // Legacy mock screen: real top-ups go through features/wallet (QR and points come from the API).
+        setShowTopupModal(false);
+        setTopupAmount('');
+        setToastMessage('กรุณาเติมแต้มผ่านหน้ากระเป๋าเงิน');
+        setTimeout(() => setToastMessage(null), 3000);
     };
 
     const handlePrivacyCall = () => {
@@ -885,16 +863,8 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
         const [qrUrl, setQrUrl] = useState('');
 
         const handleNextStep = () => {
-            if (selectedPayment.name === 'PromptPay') {
-                // Generate QR Code URL
-                // Format: https://promptpay.io/{id}/{amount}
-                const cleanPhone = selectedPayment.accNumber.replace(/-/g, '');
-                setQrUrl(`https://promptpay.io/${cleanPhone}/${topupAmount}`);
-                setCurrentStep('QR');
-            } else {
-                // For other payments, just proceed (or add mock bank steps)
-                handleConfirmTopup();
-            }
+            // Legacy mock screen: it has no real payee, so it must not show a payable QR.
+            handleConfirmTopup();
         };
 
         return (
@@ -923,7 +893,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                     />
                                     {/* Active Promo Pill */}
                                     {topupAmount && Number(topupAmount) >= 50 && (
-                                        <div className="absolute -top-3 right-4 bg-red-500 text-white text-[10px] font-bold px-2 py-1 rounded-full shadow-lg animate-bounce">
+                                        <div className="absolute -top-3 right-4 bg-red-500 text-white text-xs font-bold px-2 py-1 rounded-full shadow-lg animate-bounce">
                                             🔥 ได้แถม +{(MOCK_PROMOS.find(p => !p.isRide && Number(topupAmount) >= p.minTopup)?.bonus)} แต้ม
                                         </div>
                                     )}
@@ -950,7 +920,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                             <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-xl mr-3">{pm.icon}</div>
                                             <div className="text-left flex-1">
                                                 <div className="font-bold text-sm text-slate-800">{pm.name}</div>
-                                                <div className="text-[10px] text-slate-500">{pm.accNumber} • {pm.accName}</div>
+                                                <div className="text-xs text-slate-500">{pm.accNumber} • {pm.accName}</div>
                                             </div>
                                             {selectedPayment.id === pm.id && <div className="text-mywin-blue font-bold">✓</div>}
                                         </button>
@@ -1084,11 +1054,11 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                             </div>
                             <div className="flex-1 space-y-4">
                                 <div>
-                                    <div className="text-[10px] text-slate-400 uppercase font-bold">จุดรับ</div>
+                                    <div className="text-xs text-slate-400 uppercase font-bold">จุดรับ</div>
                                     <div className="text-sm font-bold text-slate-800">{selectedActivity.details?.pickup || 'ตำแหน่งระบุ'}</div>
                                 </div>
                                 <div>
-                                    <div className="text-[10px] text-slate-400 uppercase font-bold">จุดส่ง</div>
+                                    <div className="text-xs text-slate-400 uppercase font-bold">จุดส่ง</div>
                                     <div className="text-sm font-bold text-slate-800">{selectedActivity.details?.destination || 'วินมอเตอร์ไซค์'}</div>
                                 </div>
                             </div>
@@ -1102,7 +1072,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                     </div>
                                     <div>
                                         <div className="text-xs font-bold text-slate-700">{selectedActivity.details?.driverName || 'พี่วิน'}</div>
-                                        <div className="text-[10px] text-slate-400">{selectedActivity.details?.plate || 'รถจักรยานยนต์'}</div>
+                                        <div className="text-xs text-slate-400">{selectedActivity.details?.plate || 'รถจักรยานยนต์'}</div>
                                     </div>
                                 </div>
                                 {/* Call Button for Passenger */}
@@ -1153,7 +1123,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                         <section>
                             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">กำลังดำเนินการ</h3>
                             <div className="bg-white p-4 rounded-xl border border-emerald-500 shadow-md shadow-emerald-500/10 relative overflow-hidden">
-                                <div className="absolute top-0 right-0 px-3 py-1 bg-emerald-500 text-white text-[10px] font-bold rounded-bl-lg">
+                                <div className="absolute top-0 right-0 px-3 py-1 bg-emerald-500 text-white text-xs font-bold rounded-bl-lg">
                                     กำลังค้นหา...
                                 </div>
                                 <div className="flex items-center gap-4 mt-2">
@@ -1249,15 +1219,15 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                             </div>
                                             <div>
                                                 <div className="font-bold text-sm text-slate-800">{ride.details?.destination || 'วินมอเตอร์ไซค์'}</div>
-                                                <div className="text-[10px] text-slate-400">{ride.date} • {ride.time}</div>
-                                                <div className="text-[10px] text-emerald-500 font-bold mt-0.5">เสร็จสิ้น</div>
+                                                <div className="text-xs text-slate-400">{ride.date} • {ride.time}</div>
+                                                <div className="text-xs text-emerald-500 font-bold mt-0.5">เสร็จสิ้น</div>
                                             </div>
                                         </div>
                                         <div className="text-right">
                                             <div className={`font-bold text-sm ${ride.amount === 0 ? 'text-purple-600' : 'text-slate-900'}`}>
                                                 {ride.amount === 0 ? 'Free' : `${Math.abs(ride.amount)}`}
                                             </div>
-                                            {ride.amount !== 0 && <div className="text-[10px] text-slate-400">แต้ม</div>}
+                                            {ride.amount !== 0 && <div className="text-xs text-slate-400">แต้ม</div>}
                                         </div>
                                     </div>
                                 ))}
@@ -1321,7 +1291,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                         <div className="flex items-center gap-3 mb-4 p-3 bg-slate-50 rounded-xl border border-slate-100">
                             <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">📍</div>
                             <div className="flex-1">
-                                <div className="text-[10px] text-slate-400 font-bold uppercase">จุดรับ (ตำแหน่งปัจจุบัน)</div>
+                                <div className="text-xs text-slate-400 font-bold uppercase">จุดรับ (ตำแหน่งปัจจุบัน)</div>
                                 <div className="text-sm font-bold text-slate-800 truncate">{myLocation ? `Lat: ${myLocation.lat.toFixed(4)}, Lng: ${myLocation.lng.toFixed(4)}` : 'กำลังระบุ...'}</div>
                             </div>
                         </div>
@@ -1347,7 +1317,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                                 ✕
                                             </span>
                                         ) : (
-                                            <span className="text-[10px] bg-slate-200 px-1.5 rounded text-slate-500 ml-1">+ ตั้งค่า</span>
+                                            <span className="text-xs bg-slate-200 px-1.5 rounded text-slate-500 ml-1">+ ตั้งค่า</span>
                                         )}
                                     </button>
                                 ))}
@@ -1378,7 +1348,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
 
                             {/* Zone Warning */}
                             {isOutOfZone && (
-                                <div className="mt-2 text-[10px] text-red-500 flex items-center gap-1 font-bold">
+                                <div className="mt-2 text-xs text-red-500 flex items-center gap-1 font-bold">
                                     <span>⚠️</span> คุณอยู่นอกเขตพื้นที่ให้บริการ (เกิน {SERVICE_RADIUS_KM} กม.)
                                 </div>
                             )}
@@ -1390,7 +1360,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                 <div className="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center text-red-500 font-bold">!</div>
                                 <div className="flex-1">
                                     <div className="text-xs font-bold text-red-500">แต้มไม่เพียงพอ</div>
-                                    <div className="text-[10px] text-red-400">กรุณาเติมเงินเพื่อเรียกวิน (ขั้นต่ำ {RIDE_POINT_COST} แต้ม)</div>
+                                    <div className="text-xs text-red-400">กรุณาเติมเงินเพื่อเรียกวิน (ขั้นต่ำ {RIDE_POINT_COST} แต้ม)</div>
                                 </div>
                                 <button onClick={() => setShowTopupModal(true)} className="bg-red-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-sm">
                                     เติมเงิน
@@ -1417,7 +1387,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                                 </>
                             ) : (isOutOfZone ? 'อยู่นอกพื้นที่' : 'แต้มไม่พอเรียกวิน')}
                         </button>
-                        <div className="text-center mt-2 text-[10px] text-slate-400">
+                        <div className="text-center mt-2 text-xs text-slate-400">
                             {isFreeRideEligible
                                 ? `โปรโมชัน: คุณเหลือสิทธิ์นั่งฟรีอีก ${freeRidesLeft} ครั้ง`
                                 : `ค่าบริการระบบ: ${RIDE_POINT_COST} แต้ม/ครั้ง (หักเมื่อคนขับรับงาน)`
@@ -1561,15 +1531,15 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                     <div className="flex gap-4 mt-6 w-full max-w-xs">
                         <div className="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                             <div className="text-lg font-bold text-slate-800">5.0</div>
-                            <div className="text-[10px] text-slate-400 uppercase font-bold">Rating</div>
+                            <div className="text-xs text-slate-400 uppercase font-bold">Rating</div>
                         </div>
                         <div className="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                             <div className="text-lg font-bold text-slate-800">{history.filter(h => h.type === 'RIDE').length}</div>
-                            <div className="text-[10px] text-slate-400 uppercase font-bold">Trips</div>
+                            <div className="text-xs text-slate-400 uppercase font-bold">Trips</div>
                         </div>
                         <div className="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                             <div className="text-lg font-bold text-slate-800">New</div>
-                            <div className="text-[10px] text-slate-400 uppercase font-bold">Member</div>
+                            <div className="text-xs text-slate-400 uppercase font-bold">Member</div>
                         </div>
                     </div>
                 </div>
@@ -1710,7 +1680,7 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
                     ออกจากระบบ
                 </button>
 
-                <div className="text-center text-[10px] text-slate-300 pb-4">
+                <div className="text-center text-xs text-slate-300 pb-4">
                     Version 1.0.2 (Build 20240120)
                 </div>
             </div>
@@ -1811,22 +1781,22 @@ const PassengerApp: React.FC<PassengerAppProps> = ({ riderData }) => {
             <div className="bg-white border-t border-slate-200 px-6 py-2 flex justify-between items-center shadow-[0_-5px_15px_rgba(0,0,0,0.02)] relative z-20 pb-6 sm:pb-2">
                 <button onClick={() => setActiveTab('HOME')} className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${activeTab === 'HOME' ? 'text-mywin-blue -translate-y-2' : 'text-slate-400'}`}>
                     <span className="text-2xl">🏠</span>
-                    <span className="text-[10px] font-bold">หน้าแรก</span>
+                    <span className="text-xs font-bold">หน้าแรก</span>
                 </button>
                 <button onClick={() => setActiveTab('WALLET')} className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${activeTab === 'WALLET' || activeTab === 'HISTORY' ? 'text-mywin-blue -translate-y-2' : 'text-slate-400'}`}>
                     <span className="text-2xl">💳</span>
-                    <span className="text-[10px] font-bold">กระเป๋า</span>
+                    <span className="text-xs font-bold">กระเป๋า</span>
                 </button>
                 <div className="w-14 h-14 bg-mywin-green rounded-full -mt-8 border-4 border-slate-50 flex items-center justify-center shadow-lg text-2xl text-white cursor-pointer active:scale-95 transition-transform" onClick={handleRequestRide}>
                     🛵
                 </div>
                 <button onClick={() => setActiveTab('ACTIVITY')} className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${activeTab === 'ACTIVITY' ? 'text-mywin-blue -translate-y-2' : 'text-slate-400'}`}>
                     <span className="text-2xl">🕒</span>
-                    <span className="text-[10px] font-bold">กิจกรรม</span>
+                    <span className="text-xs font-bold">กิจกรรม</span>
                 </button>
                 <button onClick={() => setActiveTab('PROFILE')} className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${activeTab === 'PROFILE' ? 'text-mywin-blue -translate-y-2' : 'text-slate-400'}`}>
                     <span className="text-2xl">👤</span>
-                    <span className="text-[10px] font-bold">ฉัน</span>
+                    <span className="text-xs font-bold">ฉัน</span>
                 </button>
             </div>
 

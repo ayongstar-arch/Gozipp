@@ -1,0 +1,161 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { Flag, MapPin, MessageCircle, Navigation, X } from 'lucide-react';
+
+export type TripPhase = 'TO_PICKUP' | 'AT_PICKUP' | 'TO_DEST';
+
+interface JobOfferProps {
+  pickupAddress?: string;
+  destinationAddress?: string;
+  passengerName?: string;
+  message?: string;
+  pickupDistance?: string;
+  tripDistance?: string;
+  fare?: number;
+  metered: boolean;
+  /** Time (ms) at which the server takes the offer back; missing when it did not say. */
+  expiresAt?: number;
+  onAccept: () => void;
+  onReject: () => void;
+  onExpire: () => void;
+}
+
+function useSecondsLeft(expiresAt: number | undefined, onExpire: () => void) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expiresAt) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [expiresAt]);
+  const left = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
+  useEffect(() => {
+    if (left === 0) onExpire();
+    // Only the moment it reaches zero matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left === 0]);
+  return left;
+}
+
+export function JobOffer(props: JobOfferProps) {
+  const left = useSecondsLeft(props.expiresAt, props.onExpire);
+  return (
+    <div className="flex h-full flex-col bg-slate-950 text-white">
+      <div className="flex shrink-0 items-center justify-between gap-3 bg-emerald-400 px-5 py-4 text-slate-950">
+        <div>
+          <h1 className="text-3xl font-black leading-tight">งานใหม่</h1>
+          {props.pickupDistance && <div className="text-lg font-bold">ห่างจากคุณ {props.pickupDistance}</div>}
+        </div>
+        {left !== null && (
+          <div role="timer" aria-label={`เหลือเวลา ${left} วินาที`} className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-slate-950 text-3xl font-black">{left}</div>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        {(!!props.fare || props.tripDistance) && (
+          <div className="flex items-end justify-between gap-3 rounded-2xl bg-slate-900 p-4">
+            {!!props.fare && (
+              <div>
+                <div className="text-base text-slate-300">{props.metered ? 'มิเตอร์โดยประมาณ' : 'ค่าโดยสารโดยประมาณ'}</div>
+                <div className="text-4xl font-black text-amber-300">฿{props.fare}</div>
+              </div>
+            )}
+            {props.tripDistance && <div className="text-right text-lg font-bold">{props.tripDistance}</div>}
+          </div>
+        )}
+        <div className="flex gap-3">
+          <MapPin aria-hidden="true" className="mt-1 h-7 w-7 shrink-0 text-emerald-400" />
+          <div>
+            <div className="text-base text-slate-300">รับที่</div>
+            <div className="text-2xl font-bold leading-snug">{props.pickupAddress || 'ดูหมุดบนแผนที่'}</div>
+          </div>
+        </div>
+        <div className="flex gap-3">
+          <Flag aria-hidden="true" className="mt-1 h-7 w-7 shrink-0 text-amber-300" />
+          <div>
+            <div className="text-base text-slate-300">ส่งที่</div>
+            <div className="text-xl font-bold leading-snug">{props.destinationAddress || 'ผู้โดยสารแจ้งเมื่อขึ้นรถ'}</div>
+          </div>
+        </div>
+        <div className="text-base text-slate-200">
+          {props.passengerName || 'ผู้โดยสาร'}
+          {props.message && <> · “{props.message}”</>}
+        </div>
+      </div>
+
+      <div className="shrink-0 space-y-3 border-t border-slate-800 bg-slate-900 p-4">
+        <button type="button" onClick={props.onAccept} className="min-h-20 w-full rounded-2xl bg-emerald-400 text-3xl font-black text-slate-950 active:scale-[0.98]">รับงาน</button>
+        <button type="button" onClick={props.onReject} className="min-h-12 w-full rounded-2xl text-lg font-bold text-slate-200">ไม่รับ</button>
+      </div>
+    </div>
+  );
+}
+
+const PHASES: Record<TripPhase, { title: string; action: string }> = {
+  TO_PICKUP: { title: 'ไปรับผู้โดยสาร', action: 'ถึงจุดรับแล้ว' },
+  AT_PICKUP: { title: 'รอผู้โดยสารขึ้นรถ', action: 'รับแล้ว เริ่มเดินทาง' },
+  TO_DEST: { title: 'ไปส่งผู้โดยสาร', action: 'ส่งถึงแล้ว จบงาน' },
+};
+
+interface ActiveTripProps {
+  phase: TripPhase;
+  distance?: string;
+  address?: string;
+  navigateUrl?: string;
+  passengerName?: string;
+  message?: string;
+  offRoute?: string | null;
+  onDismissOffRoute: () => void;
+  onChat: () => void;
+  onCancel: () => void;
+  onNext: () => void;
+  map: React.ReactNode;
+}
+
+export function ActiveTrip(props: ActiveTripProps) {
+  const phase = PHASES[props.phase];
+  return (
+    <div className="flex h-full flex-col bg-slate-950 text-white">
+      <div className="flex shrink-0 items-center gap-3 bg-emerald-800 px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-black leading-tight">{phase.title}</h1>
+          <div className="line-clamp-2 text-base text-emerald-50">
+            {props.distance && <b>{props.distance}</b>}
+            {props.distance && props.address && ' · '}
+            {props.address}
+          </div>
+        </div>
+        {props.navigateUrl && (
+          <a href={props.navigateUrl} target="_blank" rel="noreferrer" className="flex min-h-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-white px-4 text-base font-black text-emerald-900">
+            <Navigation aria-hidden="true" className="h-6 w-6" /> นำทาง
+          </a>
+        )}
+      </div>
+
+      <div className="relative isolate min-h-0 flex-1">
+        {props.map}
+        {props.offRoute && (
+          <div role="alert" className="absolute inset-x-3 top-3 z-[1002] flex items-center gap-2 rounded-2xl bg-red-700 pl-4 text-white shadow-xl">
+            <div className="min-w-0 flex-1 py-3 text-base font-bold">ออกนอกเส้นทาง {props.offRoute}</div>
+            <button type="button" onClick={props.onDismissOffRoute} aria-label="ปิดการแจ้งเตือน" className="flex h-12 w-12 items-center justify-center"><X className="h-6 w-6" /></button>
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 space-y-3 border-t border-slate-800 bg-slate-900 p-4">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-lg font-bold">{props.passengerName || 'ผู้โดยสาร'}</div>
+            <div className="truncate text-base text-slate-300">{props.message || 'เงินสด / โอน'}</div>
+          </div>
+          <button type="button" onClick={props.onChat} className="flex min-h-12 items-center gap-2 rounded-2xl bg-blue-700 px-4 text-base font-bold">
+            <MessageCircle aria-hidden="true" className="h-5 w-5" /> แชท
+          </button>
+          <button type="button" onClick={props.onCancel} className="min-h-12 rounded-2xl border border-slate-600 px-4 text-base font-bold text-red-300">ยกเลิก</button>
+        </div>
+        <button type="button" onClick={props.onNext} className="min-h-16 w-full rounded-2xl bg-emerald-400 text-2xl font-black text-slate-950 active:scale-[0.98]">{phase.action}</button>
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, UnauthorizedException, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { passengerPassEnabled } from '../payments/pass-packages';
+import { Injectable, BadRequestException, ForbiddenException, UnauthorizedException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -18,6 +19,7 @@ import { FirebaseService } from './firebase.service';
 import * as crypto from 'crypto';
 import { normalizeThaiMobileNumber } from '../common/phone.util';
 import { hashPin, verifyPin } from '../common/pin-crypto';
+import { assertNewPin } from '../common/pin-policy';
 
 export interface DeviceMetadata {
     ipAddress?: string;
@@ -103,7 +105,7 @@ export class AuthService {
                 const newPassenger = this.passengerRepo.create({
                     phone,
                     name: (defaultName || '').trim() || 'ผู้โดยสาร',
-                    points_balance: 60,
+                    points_balance: passengerPassEnabled() ? 0 : 60,
                     free_rides_remaining: 3,
                 });
                 return await this.passengerRepo.save(newPassenger);
@@ -332,6 +334,7 @@ export class AuthService {
     }
 
     private getWelcomePromotionPoints(): number {
+        if (passengerPassEnabled()) return 0; // new passengers get trial days instead
         try {
             const fs = require('fs');
             const path = require('path');
@@ -670,9 +673,7 @@ export class AuthService {
 
     // --- PIN MANAGEMENT ---
     async setPin(userId: string, pin: string, role: 'PASSENGER' | 'DRIVER') {
-        if (!/^\d{4,6}$/.test(pin)) {
-            throw new BadRequestException('PIN ต้องเป็นตัวเลข 4-6 หลัก');
-        }
+        assertNewPin(pin);
         const hash = await hashPin(pin);
 
         if (role === 'PASSENGER') {
@@ -768,18 +769,19 @@ export class AuthService {
     }
 
     async changePin(userId: string, currentPin: string, nextPin: string, role: 'PASSENGER' | 'DRIVER') {
-        if (!/^\d{4,6}$/.test(currentPin) || !/^\d{4,6}$/.test(nextPin)) {
-            throw new BadRequestException('PIN ต้องเป็นตัวเลข 4-6 หลัก');
+        if (!/^\d{6}$/.test(currentPin) || !/^\d{6}$/.test(nextPin)) {
+            throw new BadRequestException('PIN ต้องเป็นตัวเลข 6 หลัก');
         }
         if (currentPin === nextPin) {
-            throw new BadRequestException('New PIN must be different from current PIN');
+            throw new BadRequestException('PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม');
         }
+        assertNewPin(nextPin);
 
         const cooldownKey = `pin_change_cooldown:${role}:${userId}`;
         const failKey = `pin_change_fail:${role}:${userId}`;
         const failCount = parseInt((await this.redis.get(failKey)) || '0', 10);
         if (await this.redis.exists(cooldownKey)) {
-            throw new BadRequestException('Please wait before trying to change PIN again');
+            throw new BadRequestException('กรุณารอสักครู่ก่อนลองเปลี่ยน PIN อีกครั้ง');
         }
 
         let user;
@@ -801,7 +803,7 @@ export class AuthService {
               .set(failKey, String(nextFailCount), 'EX', 900)
               .set(cooldownKey, '1', 'EX', nextFailCount >= 3 ? 900 : 60)
               .exec();
-            throw new BadRequestException('Current PIN is incorrect');
+            throw new BadRequestException('PIN ปัจจุบันไม่ถูกต้อง');
         }
 
         const newHash = await hashPin(nextPin);
@@ -832,8 +834,8 @@ export class AuthService {
             user = await this.driverRepo.findOne({ where: { phone: phoneNumber } });
         }
 
-        if (!user) throw new UnauthorizedException('User not found');
-        if (!user.pin_hash) throw new UnauthorizedException('PIN not set. Please complete first-time registration.');
+        if (!user) throw new UnauthorizedException('ไม่พบบัญชีของเบอร์นี้');
+        if (!user.pin_hash) throw new UnauthorizedException('บัญชีนี้ยังไม่ได้ตั้ง PIN กรุณายืนยัน OTP ก่อน');
 
         // --- Per-account PIN brute-force lockout (6-digit PIN = 1M combos) ---
         const PIN_MAX_ATTEMPTS = 5;
@@ -888,8 +890,19 @@ export class AuthService {
                 metadata: { phone: phoneNumber },
                 ipAddress: deviceMeta.ipAddress,
             });
-            throw new UnauthorizedException('Invalid PIN');
+            throw new UnauthorizedException(`รหัส PIN ไม่ถูกต้อง ลองได้อีก ${PIN_MAX_ATTEMPTS - fails} ครั้ง`);
         }
+
+        // PIN correct — clear brute-force counters.
+        await this.redis.del(pinFailKey);
+        await this.redis.del(pinLockKey);
+
+        // A PIN only opens the account on a device that has already proven the phone number.
+        // Drivers opt in later (PIN_NEW_DEVICE_OTP_DRIVER): installed apps without the OTP step would be locked out.
+        // Until then every PIN sign-in still records the device, so known devices need no OTP afterwards.
+        const otpGate = role === 'PASSENGER'
+            ? process.env.PIN_NEW_DEVICE_OTP !== 'false'
+            : process.env.PIN_NEW_DEVICE_OTP_DRIVER === 'true';
 
         // RISK ENGINE EVALUATION
         if (deviceMeta.ipAddress) {
@@ -904,15 +917,23 @@ export class AuthService {
                 });
                 // Revoke all active sessions to force a full re-authentication flow
                 await this.refreshRepo.update({ userId: user.id }, { isRevoked: true });
-                throw new UnauthorizedException('REQUIRE_OTP');
+                if (!otpGate) throw new UnauthorizedException('พบการเข้าระบบผิดปกติ กรุณาใส่ PIN อีกครั้ง');
+                // Otherwise the next PIN attempt would pass: the revoked sessions no longer look risky.
+                if (deviceMeta.deviceId) await this.distrustDevices(user.id, { only: deviceMeta.deviceId });
+                await this.requireDeviceOtp(user, role, deviceMeta, 'RISK');
             }
         }
 
-        // PIN correct — clear brute-force counters before issuing session.
-        await this.redis.del(pinFailKey);
-        await this.redis.del(pinLockKey);
+        if (otpGate
+            && (await this.deviceTrust(user.id, role, deviceMeta.deviceId)) !== 'trusted'
+            && !(await this.takeDeviceGrant(user.id, role, deviceMeta.deviceId))) {
+            await this.requireDeviceOtp(user, role, deviceMeta, 'NEW_DEVICE');
+        }
 
-        // Generate Tokens
+        return this.openSession(user, role, deviceMeta);
+    }
+
+    private async openSession(user: any, role: 'PASSENGER' | 'DRIVER', deviceMeta: DeviceMetadata) {
         const tokens = await this.issueTokens(user.id, role, deviceMeta);
 
         return {
@@ -931,6 +952,96 @@ export class AuthService {
                 } : {})
             }
         };
+    }
+
+    // --- DEVICE TRUST ---
+    // Every session is opened by OTP, a passkey, social login or a PIN on a trusted device, so a
+    // stored session means the device is known. trust_revoked is set when the user signs a device
+    // out remotely, the PIN is reset, or a sign-in looks risky.
+
+    /** 'revoked' = seen before but no longer trusted; 'unknown' = never seen (or idle for 180 days). */
+    async deviceTrust(userId: string, role: string, deviceId?: string): Promise<'trusted' | 'revoked' | 'unknown'> {
+        if (!deviceId) return 'unknown';
+        try {
+            const rows = await this.dataSource.query(
+                `SELECT bool_or(NOT trust_revoked) AS trusted FROM refresh_tokens
+                 WHERE user_id = $1 AND user_type = $2 AND device_id = $3
+                   AND COALESCE(last_active_at, created_at) > NOW() - INTERVAL '180 days'`,
+                [userId, role, deviceId],
+            );
+            const trusted = rows?.[0]?.trusted;
+            return trusted === true ? 'trusted' : trusted === false ? 'revoked' : 'unknown';
+        } catch (err: any) {
+            this.logger.error(`Device trust lookup failed, asking for OTP: ${err?.message || err}`);
+            return 'unknown';
+        }
+    }
+
+    async distrustDevices(userId: string, target: { only?: string; except?: string } = {}) {
+        try {
+            await this.dataSource.query(
+                `UPDATE refresh_tokens SET trust_revoked = TRUE
+                 WHERE user_id = $1 AND ($2::text IS NULL OR device_id = $2) AND ($3::text IS NULL OR device_id IS DISTINCT FROM $3)`,
+                [userId, target.only || null, target.except || null],
+            );
+        } catch (err: any) {
+            this.logger.error(`Device distrust failed for ${userId}: ${err?.message || err}`);
+        }
+    }
+
+    /** Staff-verified recovery (lost SIM) cannot receive an OTP, so it lets that one device in once. */
+    private async takeDeviceGrant(userId: string, role: string, deviceId?: string): Promise<boolean> {
+        if (!deviceId) return false;
+        return Number(await this.redis.del(`device_grant:${role}:${userId}:${deviceId}`)) === 1;
+    }
+
+    /** The PIN was right but the phone number must be proven too. The ticket is what lets the OTP step finish the sign-in. */
+    private async requireDeviceOtp(user: any, role: 'PASSENGER' | 'DRIVER', deviceMeta: DeviceMetadata, reason: 'NEW_DEVICE' | 'RISK'): Promise<never> {
+        const deviceTicket = crypto.randomBytes(32).toString('hex');
+        await this.redis.set(
+            `device_ticket:${deviceTicket}`,
+            JSON.stringify({ userId: user.id, role, phone: user.phone, deviceId: deviceMeta.deviceId || null }),
+            'EX', 900,
+        );
+        await this.auditLog.log({
+            actorId: user.id,
+            actorRole: role,
+            action: 'LOGIN_DEVICE_OTP_REQUIRED',
+            metadata: { reason },
+            ipAddress: deviceMeta.ipAddress,
+        });
+        // 403, not 401: a 401 makes the web client refresh the session and repeat the call.
+        throw new ForbiddenException({ message: 'REQUIRE_OTP', code: 'REQUIRE_OTP', reason, deviceTicket });
+    }
+
+    async readDeviceTicket(ticket: string, phoneNumber: string, deviceId?: string): Promise<{ userId: string; role: 'PASSENGER' | 'DRIVER'; phone: string }> {
+        const raw = typeof ticket === 'string' && /^[a-f0-9]{64}$/.test(ticket) ? await this.redis.get(`device_ticket:${ticket}`) : null;
+        const rec = raw ? JSON.parse(raw) : null;
+        if (!rec || rec.phone !== this.requirePhoneNumber(phoneNumber) || rec.deviceId !== (deviceId || null)) {
+            throw new BadRequestException({ message: 'หมดเวลายืนยันอุปกรณ์ กรุณากรอก PIN อีกครั้ง', code: 'DEVICE_TICKET_EXPIRED' });
+        }
+        return rec;
+    }
+
+    /** Call only after the OTP for the ticket's phone number was verified. */
+    async completeDeviceLogin(ticket: string, phoneNumber: string, deviceMeta: DeviceMetadata = {}) {
+        const rec = await this.readDeviceTicket(ticket, phoneNumber, deviceMeta.deviceId);
+        const user = await this.findUserById(rec.userId, rec.role);
+        // Deleting first makes the ticket single-use even for parallel calls.
+        const used = Number(await this.redis.del(`device_ticket:${ticket}`)) === 1;
+        if (!used || !user || user.phone !== rec.phone) {
+            throw new BadRequestException({ message: 'หมดเวลายืนยันอุปกรณ์ กรุณากรอก PIN อีกครั้ง', code: 'DEVICE_TICKET_EXPIRED' });
+        }
+        return this.openSession(user, rec.role, deviceMeta);
+    }
+
+    /** Proof of phone ownership from Firebase, for the same step when Firebase sends the SMS. */
+    async assertFirebasePhone(idToken: string, phoneNumber: string) {
+        const decoded = await this.firebaseService.verifyIdToken(idToken);
+        const phone = this.requirePhoneNumber(phoneNumber);
+        if (decoded.phone_number !== `+66${phone.slice(1)}`) {
+            throw new BadRequestException('เบอร์โทรศัพท์ไม่ตรงกับที่ยืนยัน');
+        }
     }
 
     async checkUserStatus(phoneNumber: string, role: 'PASSENGER' | 'DRIVER') {
@@ -999,7 +1110,7 @@ export class AuthService {
     async redeemPinRecovery(phoneNumber: string, role: 'PASSENGER' | 'DRIVER', ticket: string, newPin: string, deviceMeta: DeviceMetadata = {}) {
         // Generic errors everywhere — the ticket is the only secret, no oracle.
         const fail = () => { throw new BadRequestException('รหัสกู้ไม่ถูกต้องหรือหมดอายุ'); };
-        if (!/^\d{4,6}$/.test(newPin)) throw new BadRequestException('PIN ต้องเป็นตัวเลข 4-6 หลัก');
+        assertNewPin(newPin);
         const phone = normalizeThaiMobileNumber(phoneNumber);
         if (!phone || !ticket || ticket.length > 16) return fail();
 
@@ -1025,6 +1136,11 @@ export class AuthService {
 
         await this.setPin(user.id, newPin, role);
         await this.redis.del(key); // single-use
+        // The old phone may be in someone else's hands; this device was cleared by staff.
+        await this.revokeOtherSessions(user.id);
+        if (deviceMeta.deviceId) {
+            await this.redis.set(`device_grant:${role}:${user.id}:${deviceMeta.deviceId}`, '1', 'EX', 1800);
+        }
 
         await this.auditLog.log({
             actorId: user.id,
@@ -1070,6 +1186,7 @@ export class AuthService {
 
         session.isRevoked = true;
         await this.refreshRepo.save(session);
+        if (session.deviceId) await this.distrustDevices(userId, { only: session.deviceId });
 
         await this.auditLog.log({
             actorId: userId,
@@ -1097,6 +1214,7 @@ export class AuthService {
             session.isRevoked = true;
             await this.refreshRepo.save(session);
         }
+        await this.distrustDevices(userId, { except: currentDeviceId });
 
         await this.auditLog.log({
             actorId: userId,

@@ -11,8 +11,10 @@ import {
   RotateCcw,
   RefreshCw,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminApi';
+import { usePassCatalog } from '@/lib/passMode';
 
 interface TicketItem {
   id: string;
@@ -45,6 +47,14 @@ export default function SupportDisputeCenter() {
 
   // DLT Auto-Compliance Sweep Summary
   const [compliance, setCompliance] = useState<any | null>(null);
+  const passOn = usePassCatalog().enabled;
+  const [resolveModal, setResolveModal] = useState<{
+    ticket: TicketItem;
+    status: 'INVESTIGATING' | 'RESOLVED' | 'REJECTED';
+    note: string;
+    compensation: number;
+    busy: boolean;
+  } | null>(null);
 
   // Create Ticket Form (Walk-in / Call-center CS)
   const [newTicket, setNewTicket] = useState({
@@ -93,28 +103,30 @@ export default function SupportDisputeCenter() {
     }
   };
 
-  const handleResolveTicket = async (t: TicketItem, status: 'INVESTIGATING' | 'RESOLVED' | 'REJECTED') => {
-    const resolutionNote = window.prompt(`บันทึกผลการดำเนินการเคส ${t.ticketNo}:`, 'ตรวจสอบหลักฐานทริปและติดต่อผู้ใช้เรียบร้อยแล้ว');
-    if (resolutionNote === null) return;
-    let refundPoints = 0;
-    if (status === 'RESOLVED' && t.reporterRole === 'PASSENGER') {
-      const ptsStr = window.prompt('ต้องการคืนแต้มชดเชยให้ผู้โดยสารกี่แต้ม? (ใส่ 0 หากไม่คืนแต้ม):', '0');
-      refundPoints = Math.max(0, parseInt(ptsStr || '0', 10) || 0);
-    }
+  const handleConfirmResolveTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolveModal) return;
+    setResolveModal((prev) => (prev ? { ...prev, busy: true } : null));
+    setError(null);
+    const { ticket, status, note, compensation } = resolveModal;
+    const refundPoints = !passOn && status === 'RESOLVED' && ticket.reporterRole === 'PASSENGER' ? compensation : 0;
+    const compensationDays = passOn && status === 'RESOLVED' && ticket.reporterRole === 'PASSENGER' ? compensation : 0;
     try {
-      const res = await adminFetch<{ message?: string }>(`/api/v1/admin/support/tickets/${encodeURIComponent(t.ticketNo)}/resolve`, {
+      const res = await adminFetch<{ message?: string }>(`/api/v1/admin/support/tickets/${encodeURIComponent(ticket.ticketNo)}/resolve`, {
         method: 'POST',
         body: JSON.stringify({
           status,
-          resolutionNote,
+          resolutionNote: note.trim() || 'ตรวจสอบหลักฐานทริปและติดต่อผู้ใช้เรียบร้อยแล้ว',
           refundPoints,
-          passengerId: t.reporterRole === 'PASSENGER' ? t.reporterId : undefined,
+          compensationDays,
         }),
       });
-      notify(res?.message || `อัปเดตเคส ${t.ticketNo} สำเร็จ`);
+      notify(res?.message || `อัปเดตเคส ${ticket.ticketNo} สำเร็จ`);
+      setResolveModal(null);
       loadTickets();
-    } catch (e: any) {
-      setError(e.message);
+    } catch (err: any) {
+      setError(err?.message || 'อัปเดตเคสไม่สำเร็จ');
+      setResolveModal((prev) => (prev ? { ...prev, busy: false } : null));
     }
   };
 
@@ -155,7 +167,7 @@ export default function SupportDisputeCenter() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
       {error && <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-bold">⚠️ {error}</div>}
       {toast && (
         <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-2">
@@ -223,7 +235,8 @@ export default function SupportDisputeCenter() {
               <div className="text-slate-300">รับ: {tripReplay.trip?.pickupAddress || '-'}</div>
               <div className="text-slate-300">ส่ง: {tripReplay.trip?.destAddress || '-'}</div>
               <div className="text-emerald-400 font-mono font-bold">
-                ค่าโดยสารคนขับ 100%: ฿{tripReplay.trip?.fare} • แต้มระบบ: {tripReplay.trip?.creditsUsed} แต้ม
+                ค่าโดยสารคนขับ 100%: ฿{tripReplay.trip?.fare}
+                {Number(tripReplay.trip?.creditsUsed) > 0 ? ` • แต้มระบบ: ${tripReplay.trip?.creditsUsed} แต้ม` : ' • สิทธิ์ GOZIPP Pass'}
               </div>
               <div className="text-slate-400">
                 ผู้โดยสาร: {tripReplay.passenger?.name || '-'} ({tripReplay.passenger?.phone || '-'})
@@ -413,16 +426,35 @@ export default function SupportDisputeCenter() {
                       {t.status !== 'RESOLVED' && (
                         <>
                           <button
-                            onClick={() => handleResolveTicket(t, 'INVESTIGATING')}
-                            className="px-2.5 py-1 rounded-lg bg-amber-400/15 text-amber-300 font-bold text-[11px]"
+                            type="button"
+                            onClick={() =>
+                              setResolveModal({
+                                ticket: t,
+                                status: 'INVESTIGATING',
+                                note: 'รับเรื่องแล้ว อยู่ระหว่างตรวจสอบหลักฐานทริป',
+                                compensation: 0,
+                                busy: false,
+                              })
+                            }
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 font-bold text-[11px]"
                           >
                             รับเรื่อง
                           </button>
                           <button
-                            onClick={() => handleResolveTicket(t, 'RESOLVED')}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px] flex items-center gap-1"
+                            type="button"
+                            onClick={() =>
+                              setResolveModal({
+                                ticket: t,
+                                status: 'RESOLVED',
+                                note: 'ตรวจสอบหลักฐานทริปและติดต่อผู้ใช้เรียบร้อยแล้ว',
+                                compensation: 0,
+                                busy: false,
+                              })
+                            }
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] flex items-center gap-1"
                           >
-                            <RotateCcw className="w-3 h-3" /> ปิดเคส / คืนแต้ม
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{passOn ? 'ปิดเคส / ชดเชยวัน' : 'ปิดเคส / คืนแต้ม'}</span>
                           </button>
                         </>
                       )}
@@ -434,6 +466,76 @@ export default function SupportDisputeCenter() {
           </div>
         </div>
       </div>
+
+      {resolveModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleConfirmResolveTicket} role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-5 sm:p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-bold text-white">
+                  {resolveModal.status === 'RESOLVED' ? 'ปิดเคสช่วยเหลือ' : 'รับเรื่องตรวจสอบเคส'}
+                </h4>
+                <p className="font-mono text-emerald-400 mt-0.5">{resolveModal.ticket.ticketNo}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResolveModal(null)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5"
+                aria-label="ปิด"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">บันทึกผลการดำเนินการ</label>
+              <textarea
+                rows={3}
+                required
+                value={resolveModal.note}
+                onChange={(e) => setResolveModal({ ...resolveModal, note: e.target.value })}
+                className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            {resolveModal.status === 'RESOLVED' && resolveModal.ticket.reporterRole === 'PASSENGER' && (
+              <div>
+                <label className="text-slate-300 font-semibold block mb-1">
+                  {passOn ? 'ชดเชยวันใช้งาน GOZIPP Pass (0–90 วัน, ใส่ 0 หากไม่ชดเชย)' : 'คืนแต้มชดเชย (0 หากไม่คืนแต้ม)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={passOn ? 90 : 500}
+                  value={resolveModal.compensation}
+                  onChange={(e) =>
+                    setResolveModal({ ...resolveModal, compensation: Math.max(0, parseInt(e.target.value, 10) || 0) })
+                  }
+                  className="h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-emerald-400 font-mono font-bold outline-none focus:border-emerald-500"
+                />
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={resolveModal.busy}
+                className="flex-1 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold disabled:opacity-50"
+              >
+                {resolveModal.busy ? 'กำลังบันทึก...' : 'ยืนยันดำเนินการ'}
+              </button>
+              <button
+                type="button"
+                disabled={resolveModal.busy}
+                onClick={() => setResolveModal(null)}
+                className="min-h-[42px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-semibold"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

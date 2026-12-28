@@ -90,7 +90,7 @@ const HistoryView: React.FC = () => {
 
   return (
     <div className="p-6 pb-24">
-      <h2 className="text-2xl font-black text-slate-800 mb-6">{t('ประวัติการเดินทาง')}</h2>
+      <h2 className="text-2xl font-black text-white mb-6">{t('ประวัติการเดินทาง')}</h2>
 
       {isLoading && trips.length === 0 ? (
         <div className="text-center py-16">
@@ -100,7 +100,7 @@ const HistoryView: React.FC = () => {
       ) : trips.length === 0 ? (
         <div className="text-center py-20 text-slate-400">
           <div className="text-5xl mb-6">🛵</div>
-          <div className="text-lg font-bold mb-2 text-slate-600">{t('ยังไม่เคยเดินทาง')}</div>
+          <div className="text-lg font-bold mb-2 text-slate-200">{t('ยังไม่เคยเดินทาง')}</div>
           <p className="text-sm">{t('ลองเรียกพี่วินคนแรกของคุณวันนี้!')}</p>
         </div>
       ) : (
@@ -114,11 +114,11 @@ const HistoryView: React.FC = () => {
                 <div className="flex justify-between items-start mb-4">
                   <div>
                     <div className="font-bold text-slate-800 text-sm">{trip.driver_name || t('คนขับ')}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="text-xs text-slate-400 mt-0.5">
                       {date.toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}
                     </div>
                   </div>
-                  <span className={`text-[10px] font-black px-2.5 py-1 rounded-lg ${status.color}`}>
+                  <span className={`text-xs font-black px-2.5 py-1 rounded-lg ${status.color}`}>
                     {status.label}
                   </span>
                 </div>
@@ -140,17 +140,17 @@ const HistoryView: React.FC = () => {
                 <div className="flex justify-between items-center pt-3 border-t border-slate-50">
                   <div className="flex items-center gap-3">
                     {trip.driver_plate && (
-                      <span className="text-[10px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-lg">
+                      <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-lg">
                         {trip.driver_plate}
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-xs text-slate-400">
                       {trip.distance_km?.toFixed(1)} กม.
                     </span>
                   </div>
                   <div className="font-black text-emerald-600 text-sm">
                     {trip.credits_used === 0 ? (
-                      <span className="text-amber-500">{t('ฟรี 🎁')}</span>
+                      <span className="text-amber-500">{t('ไม่มีค่าบริการ')}</span>
                     ) : (
                       `-${trip.credits_used} แต้ม`
                     )}
@@ -160,7 +160,7 @@ const HistoryView: React.FC = () => {
                 {/* Rating prompt — submits to the passenger ride rating endpoint */}
                 {trip.status === 'COMPLETED' && !trip.passenger_rating && (
                   <div className="mt-3" role="radiogroup" aria-label="ให้คะแนนคนขับ 1 ถึง 5 ดาว">
-                    <p className="text-[10px] text-slate-400 text-center mb-1 font-bold">{t('ให้คะแนนคนขับ')}</p>
+                    <p className="text-xs text-slate-400 text-center mb-1 font-bold">{t('ให้คะแนนคนขับ')}</p>
                     <div className="flex gap-1 justify-center">
                       {[1, 2, 3, 4, 5].map(star => (
                         <button

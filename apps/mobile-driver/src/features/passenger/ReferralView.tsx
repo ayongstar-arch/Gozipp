@@ -60,7 +60,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
         </button>
         <div>
           <h2 className="text-2xl font-black text-white tracking-tighter uppercase">ชวนเพื่อน (Referral)</h2>
-          <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Invite friends & earn rewards</p>
+          <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">Invite friends & earn rewards</p>
         </div>
       </div>
 
@@ -82,7 +82,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
 
       {/* QR Code Container */}
       <div className="bg-slate-900 p-8 rounded-3xl border border-white/5 flex flex-col items-center text-center mb-8 shadow-2xl relative">
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gozipp-green text-slate-950 text-[10px] font-black tracking-widest uppercase px-4 py-1.5 rounded-full shadow-lg shadow-gozipp-green/20">
+        <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gozipp-green text-slate-950 text-xs font-black tracking-widest uppercase px-4 py-1.5 rounded-full shadow-lg shadow-gozipp-green/20">
           QR Code แนะนำ
         </div>
 
@@ -104,7 +104,7 @@ const ReferralView: React.FC<ReferralViewProps> = ({ onClose }) => {
         <div className="w-full space-y-3">
           <div className="bg-slate-950/80 border border-white/5 rounded-2xl p-4 flex items-center justify-between">
             <div className="text-left">
-              <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">รหัสแนะนำของคุณ</div>
+              <div className="text-xs text-slate-500 font-bold uppercase tracking-widest">รหัสแนะนำของคุณ</div>
               <div className="text-lg font-black text-white tracking-wider mt-0.5">{referralCode}</div>
             </div>
             <button 

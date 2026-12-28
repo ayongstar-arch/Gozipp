@@ -299,7 +299,7 @@ test('SEC-P1-04: Legacy pricing bypass blocked, /driver/register closed (410), P
       getPricingConfig: async () => ({ motoFeePoints: 2, taxiFeePoints: 5, baseFarePoints: 2 }),
       setPricingConfig: async (dto) => { lastSaved = dto; return dto; },
     },
-    {}, {}, { async logAdminAction() {} }, {}, {},
+    {}, {}, {} /* passengerService */, { async logAdminAction() {} }, {}, {},
   );
   await assert.rejects(
     () => adminCtrl.setPricingConfig({ motoFeePoints: 99 }, { user: { id: 'fin-1', role: 'FINANCE' } }),

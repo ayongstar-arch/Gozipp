@@ -117,11 +117,11 @@ const HomeView: React.FC = () => {
             )}
           </div>
           <div className="flex flex-col items-end gap-1">
-            <div className="bg-gozipp-green text-slate-950 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest shadow-lg shadow-gozipp-green/20 flex items-center gap-2">
+            <div className="bg-gozipp-green text-slate-950 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-widest shadow-lg shadow-gozipp-green/20 flex items-center gap-2">
               <span>💎</span> {balance} Credits
             </div>
             {freeRides > 0 && (
-              <div className="bg-amber-100 text-amber-700 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest">
+              <div className="bg-amber-100 text-amber-700 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest">
                 🎁 ฟรี {freeRides} เที่ยว
               </div>
             )}
@@ -180,24 +180,24 @@ const HomeView: React.FC = () => {
           <>
             {/* Pickup */}
             <div className="mb-5">
-              <label className="text-[10px] font-black text-slate-400 mb-2 block uppercase tracking-widest">จุดรับ</label>
+              <label className="text-xs font-black text-slate-400 mb-2 block uppercase tracking-widest">จุดรับ</label>
               <div className="flex items-center gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
                 <div className="w-10 h-10 bg-green-50 text-green-600 rounded-xl flex items-center justify-center text-xl">📍</div>
                 <div className="flex-1">
                   <div className="font-bold text-slate-900 text-sm">{nearestStation?.name || 'กำลังระบุตำแหน่ง...'}</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-xs text-slate-400">
                     {nearestStation ? `${nearestStation.distKm.toFixed(2)} กม. จากคุณ` : '---'}
                   </div>
                 </div>
                 {isOutOfZone && (
-                  <span className="text-[9px] font-black bg-red-100 text-red-500 px-2 py-1 rounded-lg">นอกเขต</span>
+                  <span className="text-xs font-black bg-red-100 text-red-500 px-2 py-1 rounded-lg">นอกเขต</span>
                 )}
               </div>
             </div>
 
             {/* Destination */}
             <div className="mb-6">
-              <label className="text-[10px] font-black text-slate-400 mb-2 block uppercase tracking-widest">จุดหมาย</label>
+              <label className="text-xs font-black text-slate-400 mb-2 block uppercase tracking-widest">จุดหมาย</label>
               <div className="relative">
                 <select
                   value={destStationId}
@@ -226,7 +226,7 @@ const HomeView: React.FC = () => {
                 <div className="text-xl leading-tight tracking-tighter">
                   {isLoading ? 'กำลังส่งคำขอ...' : 'เรียก GOZIPP เลย'}
                 </div>
-                <div className="text-[10px] opacity-70 font-black uppercase tracking-widest">
+                <div className="text-xs opacity-70 font-black uppercase tracking-widest">
                   {freeRides > 0 ? `ฟรีไรด์ ${freeRides} เที่ยว` : `2 Credits · ประมาณ 5 นาที`}
                 </div>
               </div>

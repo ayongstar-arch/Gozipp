@@ -258,6 +258,7 @@ test('SEC-P2-03: AUDITOR blocked from autoHeal; REGIONAL_ADMIN trip intervention
     },
     {},
     {},
+    {}, // passengerService
     { async logAdminAction() {} },
     {},
     {},

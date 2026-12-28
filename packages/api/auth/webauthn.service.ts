@@ -205,6 +205,12 @@ export class WebauthnService {
             // Clear challenge
             await this.saveUserChallenge(user.id, role, null);
 
+            // A device the user signed out, or that looked risky, must pass PIN + OTP first.
+            if (role === 'PASSENGER' && process.env.PIN_NEW_DEVICE_OTP !== 'false'
+                && (await this.authService.deviceTrust(user.id, role, deviceMeta.deviceId)) === 'revoked') {
+                throw new BadRequestException('REQUIRE_OTP');
+            }
+
             // RISK ENGINE EVALUATION
             if (deviceMeta.ipAddress) {
                 const risk = await this.riskEngine.evaluateLoginRisk(user.id, deviceMeta.ipAddress);
@@ -218,6 +224,9 @@ export class WebauthnService {
                     });
                     // Revoke all active sessions to force a complete re-auth (OTP)
                     await this.refreshRepo.update({ userId: user.id }, { isRevoked: true });
+                    if (role === 'PASSENGER' && deviceMeta.deviceId) {
+                        await this.authService.distrustDevices(user.id, { only: deviceMeta.deviceId });
+                    }
                     throw new BadRequestException('REQUIRE_OTP');
                 }
             }

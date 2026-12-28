@@ -46,7 +46,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       token: null,
       refreshToken: null,
       user: null,
@@ -60,9 +60,15 @@ export const useAuthStore = create<AuthState>()(
           user: state.user ? { ...state.user, pointsBalance: balance } : null,
         })),
       logout: async () => {
-        try {
-            await fetch(`${API_BASE_URL}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
-        } catch (e) {}
+        // Native apps have no session cookie, so the token to cancel goes in the body.
+        const { refreshToken } = get();
+        void fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: refreshToken || undefined }),
+        }).catch(() => {});
+        localStorage.removeItem('gozipp_access_token');
         set({
           token: null,
           refreshToken: null,

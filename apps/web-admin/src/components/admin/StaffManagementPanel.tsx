@@ -20,7 +20,7 @@ interface StaffAccount {
 const ALL_ROLES = [
   { value: 'SUPER_ADMIN', label: 'SUPER_ADMIN (สิทธิ์สูงสุดทั้งระบบ)' },
   { value: 'OPERATIONS', label: 'OPERATIONS (ฝ่ายปฏิบัติการสด & จ่ายงาน)' },
-  { value: 'FINANCE', label: 'FINANCE (ฝ่ายบัญชี การเงิน & คืนแต้ม)' },
+  { value: 'FINANCE', label: 'FINANCE (ฝ่ายบัญชี การเงิน & วันใช้งาน)' },
   { value: 'SAFETY', label: 'SAFETY (ฝ่ายความปลอดภัย SOS & ตรวจรถ ขบ.)' },
   { value: 'SUPPORT', label: 'SUPPORT (ศูนย์ช่วยเหลือลูกค้า & ข้อพิพาท)' },
   { value: 'MARKETING', label: 'MARKETING (แคมเปญ คูปอง & ประกาศข่าวสาร)' },

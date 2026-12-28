@@ -65,7 +65,7 @@ async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const Badge = ({ status }: { status?: string }) => (
-  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${STATUS_STYLE[status || ''] || 'bg-slate-700 text-slate-300'}`}>
+  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLE[status || ''] || 'bg-slate-700 text-slate-300'}`}>
     {STATUS_LABEL[status || ''] || status || '-'}
   </span>
 );
@@ -255,7 +255,7 @@ export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; o
             );
           })}
         </div>
-        <p className="mt-5 text-xs text-slate-500">แท็กซี่เปิดรับงานได้เมื่อรถได้รับการอนุมัติ (อนุมัติแล้ว) และบัญชีผ่านคุณสมบัติผู้ขับแท็กซี่</p>
+        <p className="mt-5 text-xs text-slate-400">แท็กซี่เปิดรับงานได้เมื่อรถได้รับการอนุมัติ (อนุมัติแล้ว) และบัญชีผ่านคุณสมบัติผู้ขับแท็กซี่</p>
       </div>
     </div>
   );

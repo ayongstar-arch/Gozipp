@@ -1,3 +1,4 @@
+import { PassengerPassService } from './passenger-pass.service';
 import {
   Injectable,
   BadRequestException,
@@ -51,6 +52,7 @@ export class SupportGovernanceService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly dataSource?: DataSource,
     @Optional() private readonly creditService?: CreditService,
     @Optional() private readonly broadcastService?: BroadcastService,
+    @Optional() private readonly passService?: PassengerPassService,
   ) {}
 
   async onModuleInit() {
@@ -184,10 +186,14 @@ export class SupportGovernanceService implements OnModuleInit, OnModuleDestroy {
       status: 'INVESTIGATING' | 'RESOLVED' | 'REJECTED';
       resolutionNote: string;
       refundPoints?: number;
+      compensationDays?: number;
       passengerId?: string;
       adminActor: string;
     },
   ) {
+    if (dto.compensationDays && dto.compensationDays > 0) {
+      dto = { ...dto, resolutionNote: await this.compensateDays(ticketId, dto.compensationDays, dto.resolutionNote, dto.adminActor) };
+    }
     let refunded = 0;
     if (dto.refundPoints && dto.refundPoints > 0 && dto.passengerId && this.creditService) {
       const ticketRow = this.dataSource
@@ -208,18 +214,19 @@ export class SupportGovernanceService implements OnModuleInit, OnModuleDestroy {
 
     if (this.dataSource) {
       try {
-        const rows = await this.dataSource.query(
+        const result = await this.dataSource.query(
           `UPDATE support_tickets
-           SET status = $2,
+           SET status = $2::varchar,
                assigned_to = $3,
                resolution_note = $4,
                refunded_points = refunded_points + $5,
-               resolved_at = CASE WHEN $2 IN ('RESOLVED', 'REJECTED') THEN NOW() ELSE resolved_at END,
+               resolved_at = CASE WHEN $2::varchar IN ('RESOLVED', 'REJECTED') THEN NOW() ELSE resolved_at END,
                updated_at = NOW()
            WHERE id::text = $1 OR ticket_no = $1
            RETURNING *`,
           [ticketId, dto.status, dto.adminActor, dto.resolutionNote || '', refunded],
         );
+        const rows = Array.isArray(result?.[0]) ? result[0] : result; // TypeORM returns [rows, count] for UPDATE
         if (rows?.length) {
           return {
             success: true,
@@ -240,6 +247,29 @@ export class SupportGovernanceService implements OnModuleInit, OnModuleDestroy {
     mem.refundedPoints += refunded;
     mem.updatedAt = new Date().toISOString();
     return { success: true, ticketNo: mem.ticketNo, status: mem.status, refundedPoints: mem.refundedPoints };
+  }
+
+  /** Pass days for the passenger who reported the case; the reporter comes from the ticket, one grant per ticket. */
+  private async compensateDays(ticketId: string, days: number, note: string, actor: string): Promise<string> {
+    const [ticket] = (await this.dataSource?.query(
+      `SELECT ticket_no, reporter_id, reporter_role FROM support_tickets WHERE id::text = $1 OR ticket_no = $1 LIMIT 1`,
+      [ticketId],
+    )) ?? [];
+    if (!ticket || ticket.reporter_role !== 'PASSENGER' || !this.passService) {
+      throw new BadRequestException('ชดเชยวันใช้งานได้เฉพาะเคสที่ผู้โดยสารเป็นผู้แจ้ง');
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(String(ticket.reporter_id))) {
+      throw new BadRequestException('เคสนี้ไม่ได้ผูกกับบัญชีผู้โดยสาร กรุณาเพิ่มวันจากหน้าทำเนียบผู้ใช้');
+    }
+    const { applied } = await this.passService.adminAdjustDays({
+      passengerId: ticket.reporter_id,
+      days,
+      reason: `เคส ${ticket.ticket_no}: ${note || 'ชดเชย'}`,
+      actor,
+      referenceId: `ADM-TICKET-${ticket.ticket_no}`,
+    });
+    if (!applied) throw new BadRequestException('เคสนี้ชดเชยวันใช้งานไปแล้ว');
+    return `${note || ''} (ชดเชย ${days} วัน)`.trim();
   }
 
   // --- 2. TRIP TIMELINE REPLAY & CHAT INSPECTOR (PDPA AUDITED) ---

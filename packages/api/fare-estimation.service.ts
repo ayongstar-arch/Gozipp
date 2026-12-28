@@ -16,6 +16,10 @@ export interface PricingPolicyConfig {
   motoKm2To5RateThb: number; // Km 2-5 per km (default 5 THB)
   motoOver5KmRateThb: number; // Over 5 km per km (default 10 THB)
   surgeMultiplier: number; // 1.0 default (1.0 - 1.5 cap)
+  // Points-payment exchange rates (promotions-config.json)
+  pointsPerFareUnit?: number; // points charged per fare unit
+  fareUnitThb?: number; // THB per fare unit
+  enablePointsPayment?: boolean; // points-payment feature switch
   updatedAt?: string;
 }
 
@@ -231,6 +235,33 @@ export class FareEstimationService implements OnModuleInit {
       midTierFare: Math.round(midTierFare),
       longTierFare: Math.round(longTierFare),
     };
+  }
+
+  /**
+   * คำนวณแต้มที่ต้องหักสำหรับการจองรถ
+   * - ใช้อัตราแลกเปลี่ยนจาก promotions-config.json
+   * - 20 แต้ม = 1 หน่วยค่าโดยสาร (100 THB)
+   * - คำนวณจากค่าโดยสาร (estimatedFare / fareUnitThb) * pointsPerFareUnit
+   */
+  calculatePointsForRide(distanceKm: number, serviceType?: string): number {
+    const policy = this.getPolicy();
+    const fareUnitThb = policy.fareUnitThb || 100;
+    const pointsPerFareUnit = policy.pointsPerFareUnit || 20;
+
+    // คำนวณค่าโดยสารเงิน (ขึ้นกับระยะทางและบริการ)
+    let moneyFareThb = 0;
+    if (serviceType === 'TAXI' || !serviceType) {
+      moneyFareThb = this.calculateOfficialMotoFare(distanceKm).riderFareThb;
+    } else if (serviceType === 'MOTO') {
+      moneyFareThb = this.calculateOfficialMotoFare(distanceKm).riderFareThb;
+    }
+
+    // คำนวณแต้มที่ต้องหัก
+    // สำหรับ MOTO: ค่าโดยสาร = RiderFareThb
+    // แต้ม = (ค่าโดยสาร / fareUnitThb) * pointsPerFareUnit
+    const pointsNeeded = Math.round((moneyFareThb / fareUnitThb) * pointsPerFareUnit);
+
+    return Math.max(1, pointsNeeded); // อย่างน้อย 1 แต้ม
   }
 
   /**

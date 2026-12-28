@@ -41,18 +41,18 @@ export default function AdminAuthGate({ children }: AdminAuthGateProps) {
 
   if (!sessionChecked && !adminUser) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-4 text-slate-400">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center animate-pulse">
-          <img src="/logo-gozipp-symbol-transparent.png" alt="GOZIPP" className="w-7 h-7 object-contain" />
+      <div className="min-h-[100dvh] w-full bg-slate-950 flex flex-col items-center justify-center gap-4 px-4 text-slate-400 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center animate-pulse p-2">
+          <img src="/logo-gozipp-symbol-transparent.png" alt="GOZIPP" className="w-full h-full object-contain" />
         </div>
-        <div className="text-xs font-bold tracking-wider uppercase">กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ...</div>
+        <div className="text-xs font-semibold tracking-wider text-center">กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ...</div>
       </div>
     );
   }
 
   if (!adminUser) {
     return (
-      <div className="min-h-screen bg-slate-950">
+      <div className="min-h-[100dvh] w-full bg-slate-950">
         <LoginView />
       </div>
     );

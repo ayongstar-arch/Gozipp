@@ -48,7 +48,7 @@ const ProfileView: React.FC = () => {
           {user?.avatarSeed || '👤'}
         </div>
         <h2 className="text-3xl font-black text-white tracking-tighter uppercase mb-1">{user?.name || 'GOZIPP User'}</h2>
-        <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">{user?.phone || 'No phone verified'}</p>
+        <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">{user?.phone || 'No phone verified'}</p>
       </div>
 
       <div className="mt-8 mb-8">
@@ -109,8 +109,8 @@ const ProfileView: React.FC = () => {
           Sign Out
         </button>
         <div className="text-center">
-            <div className="text-[10px] text-slate-700 font-black uppercase tracking-widest">GOZIPP App Version 2.0.0 (Production)</div>
-            <div className="text-[10px] text-slate-800 font-bold mt-1">© 2024 GOZIPP Technologies</div>
+            <div className="text-xs text-slate-700 font-black uppercase tracking-widest">GOZIPP App Version 2.0.0 (Production)</div>
+            <div className="text-xs text-slate-800 font-bold mt-1">© 2024 GOZIPP Technologies</div>
         </div>
       </div>
     </div>

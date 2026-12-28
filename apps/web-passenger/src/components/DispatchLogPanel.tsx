@@ -34,16 +34,16 @@ const DispatchLogPanel: React.FC<DispatchLogPanelProps> = ({ logs }) => {
                  <div className="flex justify-between items-center mb-1">
                     <span className="text-slate-400">คะแนนคิว: {log.fairnessScore}</span>
                     {isSole ? (
-                        <span className="bg-blue-900/30 text-blue-300 text-[10px] px-1.5 py-0.5 rounded border border-blue-500/20">
+                        <span className="bg-blue-900/30 text-blue-300 text-xs px-1.5 py-0.5 rounded border border-blue-500/20">
                             ⚡ ไร้คู่แข่ง
                         </span>
                     ) : (
-                        <span className="bg-amber-900/30 text-amber-300 text-[10px] px-1.5 py-0.5 rounded border border-amber-500/20">
+                        <span className="bg-amber-900/30 text-amber-300 text-xs px-1.5 py-0.5 rounded border border-amber-500/20">
                             🏆 ชนะโหวต
                         </span>
                     )}
                  </div>
-                 <div className="italic text-slate-500 text-[10px] truncate" title={log.reason}>
+                 <div className="italic text-slate-500 text-xs truncate" title={log.reason}>
                      {log.reason}
                  </div>
               </div>

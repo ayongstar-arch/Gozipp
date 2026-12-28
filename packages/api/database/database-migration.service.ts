@@ -1,3 +1,4 @@
+import { DEFAULT_PASS_PACKAGES } from '../payments/pass-packages';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -102,8 +103,45 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS tax_id VARCHAR(20);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS documents JSONB;`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS preferences JSONB;`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS training_statuses JSONB;`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();`);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_documents (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        type VARCHAR(50) NOT NULL,
+        url TEXT NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+        rejection_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_documents_driver ON driver_documents(driver_id);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_preferences (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        key VARCHAR(100) NOT NULL,
+        value TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_preferences_driver ON driver_preferences(driver_id);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_training_statuses (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        driver_id VARCHAR(100) NOT NULL,
+        module_id VARCHAR(100) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'NOT_STARTED',
+        completed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_training_driver ON driver_training_statuses(driver_id);`);
 
     // 4. Refresh Tokens
     await this.safeQuery(`
@@ -125,6 +163,8 @@ export class DatabaseMigrationService implements OnModuleInit {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+    // Set when a device must prove the phone number by OTP again (see AuthService.deviceTrust).
+    await this.safeQuery(`ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS trust_revoked BOOLEAN NOT NULL DEFAULT FALSE;`);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id, user_type);`);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash);`);
 
@@ -168,6 +208,30 @@ export class DatabaseMigrationService implements OnModuleInit {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS payment_transactions (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        passenger_id UUID NOT NULL,
+        payment_ref VARCHAR(100) NOT NULL UNIQUE,
+        idempotency_key VARCHAR(150) UNIQUE,
+        provider_name VARCHAR(50) NOT NULL DEFAULT 'PROMPTPAY',
+        payment_method VARCHAR(30) NOT NULL DEFAULT 'PROMPTPAY',
+        amount_baht NUMERIC(10, 2) NOT NULL,
+        bonus_points NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        provider_payload JSONB,
+        signature TEXT,
+        pass_package_id VARCHAR(20),
+        pass_days INTEGER,
+        confirmed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_passenger ON payment_transactions(passenger_id);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_status ON payment_transactions(status);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_txn_created ON payment_transactions(created_at DESC);`);
 
     // 7. Stations & Invite Codes
     await this.safeQuery(`
@@ -266,6 +330,22 @@ export class DatabaseMigrationService implements OnModuleInit {
       );
     `);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trip_route_events_trip ON trip_route_events (trip_id, created_at DESC);`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS dest_location GEOMETRY(POINT, 4326);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trips_pickup_location ON trips USING GIST (pickup_location);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trips_dest_location ON trips USING GIST (dest_location);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        "tripId" VARCHAR(100) NOT NULL,
+        "senderId" VARCHAR(100) NOT NULL,
+        "senderType" VARCHAR(20) NOT NULL,
+        content TEXT NOT NULL,
+        "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        "isRead" BOOLEAN NOT NULL DEFAULT FALSE
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_chat_messages_trip ON chat_messages("tripId", "createdAt" ASC);`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN pickup_location DROP NOT NULL;`);
     await this.safeQuery(`ALTER TABLE trips ALTER COLUMN dest_location DROP NOT NULL;`);
     await this.safeQuery(`
@@ -855,6 +935,77 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(
       `CREATE INDEX IF NOT EXISTS idx_driver_wallet_txn_driver ON driver_wallet_transactions(driver_id, created_at DESC);`,
     );
+
+    // GOZIPP Pass: passengers buy days of use instead of paying points per ride.
+    await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_package_id VARCHAR(20);`);
+    await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_days INTEGER;`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_pass_state (
+        passenger_id UUID PRIMARY KEY,
+        expires_at TIMESTAMPTZ,
+        reminded_for TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_pass_grants (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        passenger_id UUID NOT NULL,
+        source VARCHAR(20) NOT NULL CHECK (source IN ('PURCHASE', 'POINTS', 'ADMIN', 'REFERRAL', 'SHARE')),
+        package_id VARCHAR(20),
+        days INTEGER NOT NULL CHECK (days <> 0),
+        reference_id VARCHAR(100) NOT NULL UNIQUE,
+        starts_at TIMESTAMPTZ NOT NULL,
+        ends_at TIMESTAMPTZ NOT NULL,
+        note TEXT,
+        created_by VARCHAR(100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // Tables made before staff adjustments and reward days existed.
+    await this.safeQuery(`
+      ALTER TABLE passenger_pass_grants
+        ADD COLUMN IF NOT EXISTS note TEXT,
+        ADD COLUMN IF NOT EXISTS created_by VARCHAR(100),
+        DROP CONSTRAINT IF EXISTS passenger_pass_grants_source_check,
+        DROP CONSTRAINT IF EXISTS passenger_pass_grants_days_check,
+        ADD CONSTRAINT passenger_pass_grants_source_check CHECK (source IN ('PURCHASE', 'POINTS', 'ADMIN', 'REFERRAL', 'SHARE')),
+        ADD CONSTRAINT passenger_pass_grants_days_check CHECK (days <> 0);
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_pass_grants_passenger ON passenger_pass_grants(passenger_id, created_at DESC);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_pass_state_expires ON passenger_pass_state(expires_at);`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS pass_packages (
+        id VARCHAR(20) PRIMARY KEY,
+        name VARCHAR(20) NOT NULL,
+        amount_baht INTEGER NOT NULL CHECK (amount_baht > 0),
+        days INTEGER NOT NULL CHECK (days > 0),
+        tagline VARCHAR(60) NOT NULL DEFAULT '',
+        recommended BOOLEAN NOT NULL DEFAULT FALSE,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        updated_by VARCHAR(100),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // First start only: never touches packages an admin has edited.
+    for (const [i, p] of DEFAULT_PASS_PACKAGES.entries()) {
+      await this.safeQuery(
+        `INSERT INTO pass_packages (id, name, amount_baht, days, tagline, recommended, sort_order)
+         VALUES ('${p.id}', '${p.name}', ${p.amountBaht}, ${p.days}, '${p.tagline}', ${p.recommended}, ${(i + 1) * 10})
+         ON CONFLICT (id) DO NOTHING;`,
+      );
+    }
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS passenger_ride_access (
+        trip_id UUID PRIMARY KEY,
+        passenger_id UUID NOT NULL,
+        access_type VARCHAR(10) NOT NULL CHECK (access_type IN ('PASS', 'FREE')),
+        is_scheduled BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_ride_access_passenger ON passenger_ride_access(passenger_id, created_at DESC);`);
   }
 
   private async safeQuery(sql: string) {

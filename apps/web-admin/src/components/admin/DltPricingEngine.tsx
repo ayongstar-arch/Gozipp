@@ -12,6 +12,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminApi';
+import { usePassCatalog } from '@/lib/passMode';
+import PassOverviewPanel from './PassOverviewPanel';
 import ServicePricingManager from './ServicePricingManager';
 
 interface DltAuditResponse {
@@ -49,7 +51,9 @@ export default function DltPricingEngine() {
   const [motoFeePoints, setMotoFeePoints] = useState(2);
   const [taxiFeePoints, setTaxiFeePoints] = useState(5);
   const [overdraftLimit, setOverdraftLimit] = useState(5);
+  const passOn = usePassCatalog().enabled;
   const [referralPoints, setReferralPoints] = useState(50);
+  const [referralDays, setReferralDays] = useState<number | null>(null);
   const [motoBase2KmThb, setMotoBase2KmThb] = useState(25);
   const [motoKm2To5RateThb, setMotoKm2To5RateThb] = useState(5);
   const [motoOver5KmRateThb, setMotoOver5KmRateThb] = useState(10);
@@ -76,7 +80,7 @@ export default function DltPricingEngine() {
     try {
       const [pricing, referral] = await Promise.all([
         adminFetch<any>('/api/v1/admin/config/pricing'),
-        adminFetch<{ referralPoints: number }>('/api/v1/admin/config/referral'),
+        adminFetch<{ referralPoints: number; referralDays?: number }>('/api/v1/admin/config/referral'),
       ]);
       if (pricing?.motoFeePoints !== undefined) setMotoFeePoints(pricing.motoFeePoints);
       else if (pricing?.baseFarePoints !== undefined) setMotoFeePoints(pricing.baseFarePoints);
@@ -87,6 +91,7 @@ export default function DltPricingEngine() {
       if (pricing?.motoOver5KmRateThb !== undefined) setMotoOver5KmRateThb(pricing.motoOver5KmRateThb);
       if (pricing?.surgeMultiplier !== undefined) setSurgeMultiplier(pricing.surgeMultiplier);
       if (referral?.referralPoints !== undefined) setReferralPoints(referral.referralPoints);
+      if (referral?.referralDays !== undefined) setReferralDays(referral.referralDays);
     } catch {}
   }, []);
 
@@ -103,17 +108,21 @@ export default function DltPricingEngine() {
         adminFetch('/api/v1/admin/config/pricing', {
           method: 'POST',
           body: JSON.stringify({
-            emergencyOverdraftLimit: overdraftLimit,
+            ...(passOn ? {} : { emergencyOverdraftLimit: overdraftLimit }),
             motoBase2KmThb,
             motoKm2To5RateThb,
             motoOver5KmRateThb,
             surgeMultiplier,
           }),
         }),
-        adminFetch('/api/v1/admin/config/referral', {
-          method: 'POST',
-          body: JSON.stringify({ points: referralPoints }),
-        }),
+        ...(passOn && referralDays === null
+          ? []
+          : [
+              adminFetch('/api/v1/admin/config/referral', {
+                method: 'POST',
+                body: JSON.stringify(passOn ? { days: referralDays } : { points: referralPoints }),
+              }),
+            ]),
       ]);
       setToast('บันทึกนโยบาย GP 0% (วิน + แท็กซี่รับเต็ม 100%) และเรทราคาลงฐานข้อมูลสำเร็จ');
       setTimeout(() => setToast(null), 4000);
@@ -125,8 +134,8 @@ export default function DltPricingEngine() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <ServicePricingManager />
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+      {passOn ? <PassOverviewPanel /> : <ServicePricingManager />}
 
       {error && (
         <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-2">
@@ -345,17 +354,24 @@ export default function DltPricingEngine() {
 
           <div className="p-4 rounded-2xl bg-slate-950/70 border border-white/5 space-y-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-sky-400" /> แต้มชวนเพื่อน (Referral Reward)
+              <Users className="w-3.5 h-3.5 text-sky-400" />
+              {passOn ? 'รางวัลชวนเพื่อน (วันใช้งาน)' : 'แต้มชวนเพื่อน (Referral Reward)'}
             </label>
             <input
               type="number"
               min={0}
-              max={500}
-              value={referralPoints}
-              onChange={(e) => setReferralPoints(Math.max(0, parseInt(e.target.value, 10) || 0))}
+              max={passOn ? 90 : 500}
+              value={passOn ? (referralDays ?? '') : referralPoints}
+              onChange={(e) => {
+                const value = Math.max(0, parseInt(e.target.value, 10) || 0);
+                if (passOn) setReferralDays(Math.min(90, value));
+                else setReferralPoints(value);
+              }}
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-sky-400"
             />
-            <p className="text-[11px] text-slate-500">โอนแต้มทันทีเมื่อเพื่อนสำเร็จเที่ยวแรก</p>
+            <p className="text-[11px] text-slate-400">
+              {passOn ? 'ผู้แนะนำได้วันเพิ่มทันทีเมื่อเพื่อนสมัครสำเร็จ' : 'โอนแต้มทันทีเมื่อเพื่อนสำเร็จเที่ยวแรก'}
+            </p>
           </div>
         </div>
 

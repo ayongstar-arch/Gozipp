@@ -522,7 +522,7 @@ export default function CitizenNetworkView() {
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-sm text-white">{o.name}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
                         0 THB
                       </span>
                     </div>
@@ -539,7 +539,7 @@ export default function CitizenNetworkView() {
                 <div className="flex items-center justify-between">
                   <h2 className="font-bold text-sm text-amber-200">ลงทะเบียนสมาชิกโครงการ ({selectedOrg.name})</h2>
                   {selectedOrgMembership && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold">
                       {selectedOrgMembership.verification_status}
                     </span>
                   )}
@@ -558,7 +558,7 @@ export default function CitizenNetworkView() {
                   onChange={(e) => setMemberCode(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
                 />
-                <label className="flex items-start gap-2 text-[11px] text-slate-300">
+                <label className="flex items-start gap-2 text-xs text-slate-300">
                   <input
                     type="checkbox"
                     checked={membershipConsent}
@@ -691,7 +691,7 @@ export default function CitizenNetworkView() {
                     </select>
                   )}
 
-                  <label className="flex items-start gap-2 text-[11px] text-slate-300">
+                  <label className="flex items-start gap-2 text-xs text-slate-300">
                     <input
                       type="checkbox"
                       checked={acceptShuttleTerms}
@@ -732,7 +732,7 @@ export default function CitizenNetworkView() {
                   <p className="text-xs text-red-300">ปิดคำขอเนื่องจากไม่พบผู้โดยสารที่จุดรับเกินเวลาที่กำหนด</p>
                 )}
                 {providerLivePos && (
-                  <p className="text-[11px] font-mono text-slate-300">
+                  <p className="text-xs font-mono text-slate-300">
                     พิกัดรถปัจจุบัน: {providerLivePos.lat.toFixed(5)}, {providerLivePos.lng.toFixed(5)}
                   </p>
                 )}

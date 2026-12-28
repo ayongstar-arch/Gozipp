@@ -171,17 +171,21 @@ export default function DisasterProviderView() {
     }
   };
 
+  const [declining, setDeclining] = useState<string | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
+
   const respond = async (offer: Offer, decision: 'ACCEPT' | 'DECLINE') => {
     setError(null);
     try {
       const body =
         decision === 'DECLINE'
-          ? JSON.stringify({ reason: window.prompt('เหตุผลที่ไม่รับงานนี้ (อย่างน้อย 5 ตัวอักษร)') || '' })
+          ? JSON.stringify({ reason: declineReason.trim() })
           : undefined;
       await apiFetch(`/api/v1/disaster/provider/offers/${offer.assignmentId}/${decision.toLowerCase()}`, {
         method: 'POST',
         body,
       });
+      setDeclining(null);
       setNotice(decision === 'ACCEPT' ? 'รับงานแล้ว กรุณากด "ออกเดินทาง" เมื่อเริ่มเคลื่อนที่' : 'ปฏิเสธงานแล้ว');
       await loadAll();
     } catch (err) {
@@ -250,7 +254,7 @@ export default function DisasterProviderView() {
           {unread > 0 && (
             <button className="relative rounded-full border border-slate-300 p-2" onClick={() => void markAllRead()}>
               <Bell className="h-5 w-5" />
-              <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">
+              <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1.5 text-xs font-semibold text-white">
                 {unread}
               </span>
             </button>
@@ -294,7 +298,7 @@ export default function DisasterProviderView() {
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           ระบบจะส่งพิกัดปัจจุบันไปพร้อมสถานะ เพื่อให้ศูนย์สั่งงานเลือกทีมที่ใกล้ที่สุดและตรวจความปลอดภัยเส้นทาง
         </p>
       </section>
@@ -323,10 +327,31 @@ export default function DisasterProviderView() {
               <button className={button} onClick={() => void respond(offer, 'ACCEPT')}>
                 <Check className="h-4 w-4" /> รับงาน
               </button>
-              <button className={ghost} onClick={() => void respond(offer, 'DECLINE')}>
+              <button className={ghost} onClick={() => { setDeclineReason(''); setDeclining(offer.assignmentId); }}>
                 <X className="h-4 w-4" /> ปฏิเสธ
               </button>
             </div>
+            {declining === offer.assignmentId && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium" htmlFor={`decline-${offer.assignmentId}`}>
+                  เหตุผลที่ไม่รับงานนี้ (อย่างน้อย 5 ตัวอักษร)
+                </label>
+                <textarea
+                  id={`decline-${offer.assignmentId}`}
+                  autoFocus
+                  rows={2}
+                  value={declineReason}
+                  onChange={(e) => setDeclineReason(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 p-3 text-base"
+                />
+                <div className="flex gap-2">
+                  <button className={button} disabled={declineReason.trim().length < 5} onClick={() => void respond(offer, 'DECLINE')}>
+                    ยืนยันไม่รับงาน
+                  </button>
+                  <button className={ghost} onClick={() => setDeclining(null)}>กลับ</button>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-2">
               {PROGRESS_STEPS.map((step) => (
                 <button key={step.value} className={ghost} onClick={() => void progress(offer, step.value)}>
@@ -373,7 +398,7 @@ export default function DisasterProviderView() {
                 {item.title}
               </p>
               <p className="text-xs text-slate-500">{item.body}</p>
-              <p className="text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString('th-TH')}</p>
+              <p className="text-xs text-slate-400">{new Date(item.createdAt).toLocaleString('th-TH')}</p>
             </li>
           ))}
         </ul>

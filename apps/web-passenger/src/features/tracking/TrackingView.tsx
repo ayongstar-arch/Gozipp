@@ -125,7 +125,7 @@ const TrackingView: React.FC = () => {
       setToastMessage('⭐ ขอบคุณสำหรับคะแนนรีวิวของคุณครับ!');
     } catch (err: any) {
       console.warn('Rating submit error:', err);
-      setToastMessage('ขอบคุณสำหรับการใช้บริการ GOZIPP');
+      setToastMessage('ส่งคะแนนไม่สำเร็จ ขอบคุณที่ใช้บริการ GOZIPP');
     } finally {
       setIsSubmittingRating(false);
       resetRide();
@@ -175,16 +175,24 @@ const TrackingView: React.FC = () => {
   return (
     <div className="flex flex-col h-full relative">
       {/* Map */}
-      <div className="flex-1 relative min-h-[350px]">
+      <div className="flex-1 relative isolate min-h-[220px]">
         <LiveMapView
           myLocation={myLocation}
           counterpartLocation={driverLocation ? { lat: driverLocation.lat, lng: driverLocation.lng } : null}
           userType="PASSENGER"
           serviceType={isTaxiRide ? 'TAXI' : 'MOTO'}
+          bannerTop="top-20"
+        />
+        <SOSButton
+          userId={user?.id || 'unknown'}
+          userType="PASSENGER"
+          tripId={currentTripId || undefined}
+          currentLocation={myLocation}
+          disabled={!currentTripId}
         />
 
         {/* Phase badge + off-route alert */}
-        <div className="absolute top-4 left-4 right-4 z-[400] space-y-2">
+        <div className="absolute top-4 left-4 right-4 z-[1001] space-y-2">
           {offRouteAlert?.active && (
             <div
               role="alert"
@@ -194,7 +202,7 @@ const TrackingView: React.FC = () => {
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="flex-1 min-w-0">
                 <div className="font-black text-sm">{t('รถออกนอกเส้นทางที่แนะนำ')}</div>
-                <div className="text-[11px] opacity-90 mt-0.5">
+                <div className="text-xs opacity-90 mt-0.5">
                   ห่างจากเส้นทางประมาณ{' '}
                   {offRouteAlert.distanceM && offRouteAlert.distanceM >= 1000
                     ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
@@ -222,7 +230,7 @@ const TrackingView: React.FC = () => {
 
       {/* Driver & Vehicle Identification Card (License Plate, Color, Brand, Model) */}
       {activeDriver && (
-        <div className="bg-white p-6 rounded-t-3xl shadow-[0_-6px_20px_rgba(0,0,0,0.1)] border-t border-slate-100">
+        <div className="shrink-0 max-h-[65%] overflow-y-auto bg-white px-4 pt-3 pb-4 rounded-t-3xl shadow-[0_-6px_20px_rgba(0,0,0,0.1)] border-t border-slate-100">
           <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4" />
 
           {/* Prominent License Plate & Vehicle Identification Banner */}
@@ -244,18 +252,18 @@ const TrackingView: React.FC = () => {
                 )}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="text-xs text-slate-600 font-bold whitespace-nowrap">
                     {isTaxiRide ? t('พาร์ทเนอร์แท็กซี่') : t('พี่วินของคุณ')}
                   </span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded flex items-center gap-0.5 whitespace-nowrap">
                     <ShieldCheck className="w-3 h-3 text-emerald-600" />
                     {t('DLT ยืนยันแล้ว')}
                   </span>
                 </div>
                 <div className="text-lg font-black text-slate-900 truncate">{activeDriver.name}</div>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-xs text-amber-500 font-bold flex items-center gap-0.5">
+                  <span className="text-xs text-amber-700 font-bold flex items-center gap-0.5">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                     {activeDriver.rating?.toFixed(1) || '5.0'}
                   </span>
@@ -278,14 +286,14 @@ const TrackingView: React.FC = () => {
               }`}
               title="หมายเลขทะเบียนรถที่จะมารับคุณ"
             >
-              <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80 leading-none mb-0.5">
+              <div className="text-xs font-extrabold uppercase tracking-wider opacity-80 leading-none mb-0.5">
                 {t('ทะเบียนรถ')}
               </div>
               <div className="text-base sm:text-lg font-black font-mono tracking-tight leading-tight">
-                {activeDriver.plate || (isTaxiRide ? 'ทห-9999' : '1กข-9999')}
+                {activeDriver.plate || t('ไม่ระบุ')}
               </div>
-              <div className="text-[9px] font-bold leading-none mt-0.5 truncate max-w-[90px]">
-                {activeDriver.province || 'กรุงเทพมหานคร'}
+              <div className="text-xs font-bold leading-none mt-0.5 truncate max-w-[90px]">
+                {activeDriver.province}
               </div>
             </div>
           </div>
@@ -318,7 +326,7 @@ const TrackingView: React.FC = () => {
           {/* Share Live Trip Button (Safety & Family Assurance) */}
           <button
             onClick={handleShareLiveTrip}
-            className="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold rounded-2xl flex items-center justify-center gap-2 text-xs mb-3 transition-all active:scale-98 border border-slate-200"
+            className="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold rounded-2xl flex items-center justify-center gap-2 text-sm transition-all active:scale-98 border border-slate-200"
           >
             {shareCopied ? (
               <>
@@ -328,21 +336,11 @@ const TrackingView: React.FC = () => {
             ) : (
               <>
                 <Share2 className="w-4 h-4 text-blue-600" />
-                <span>{t('แชร์การเดินทางให้เพื่อน / ครอบครัว (Live Tracking Link)')}</span>
+                <span>{t('แชร์การเดินทางให้คนใกล้ตัว')}</span>
               </>
             )}
           </button>
 
-          {/* SOS Emergency Button */}
-          <div>
-            <SOSButton
-              userId={user?.id || 'unknown'}
-              userType="PASSENGER"
-              tripId={currentTripId || undefined}
-              currentLocation={myLocation}
-              disabled={!currentTripId}
-            />
-          </div>
         </div>
       )}
 
@@ -375,10 +373,10 @@ const TrackingView: React.FC = () => {
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 flex items-center justify-between text-left">
                 <div>
                   <div className="text-sm font-black text-slate-900">{activeDriver.name}</div>
-                  <div className="text-[11px] text-slate-500 font-mono">{activeDriver.plate}</div>
+                  <div className="text-xs text-slate-500 font-mono">{activeDriver.plate}</div>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-md">
                     {t('สำเร็จแล้ว')}
                   </span>
                 </div>
@@ -393,6 +391,8 @@ const TrackingView: React.FC = () => {
                     key={star}
                     type="button"
                     onClick={() => setRatingScore(star)}
+                    aria-label={`${star} ดาว`}
+                    aria-pressed={ratingScore === star}
                     className="p-1 hover:scale-125 transition-transform active:scale-95"
                   >
                     <Star
@@ -405,7 +405,7 @@ const TrackingView: React.FC = () => {
                   </button>
                 ))}
               </div>
-              <div className="text-xs font-bold text-amber-600 mt-2">
+              <div className="text-xs font-bold text-amber-800 mt-2">
                 {ratingScore === 5 ? t('ยอดเยี่ยมมาก ⭐⭐⭐⭐⭐') : ratingScore === 4 ? t('ดีมาก ⭐⭐⭐⭐') : ratingScore === 3 ? t('พอใช้ ⭐⭐⭐') : t('ต้องปรับปรุง')}
               </div>
             </div>
@@ -451,7 +451,7 @@ const TrackingView: React.FC = () => {
               </button>
               <button
                 onClick={handleSkipRating}
-                className="w-full py-2.5 text-slate-400 hover:text-slate-600 font-bold text-xs transition-colors"
+                className="w-full py-2.5 text-slate-600 font-bold text-sm transition-colors"
               >
                 {t('ข้ามขั้นตอนนี้')}
               </button>

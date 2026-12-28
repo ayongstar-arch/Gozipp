@@ -11,11 +11,14 @@ const getDeviceId = () => {
 };
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) {
+  constructor(message: string, public readonly status: number, public readonly data: any = {}) {
     super(message);
     this.name = 'ApiError';
   }
 }
+
+// Here a 401 means "wrong PIN/OTP", not "session expired": repeating the call would count the mistake twice.
+const SIGN_IN_PATHS = ['/auth/refresh', '/auth/login-pin', '/auth/verify-otp', '/auth/request-otp', '/auth/check-status', '/auth/pin-', '/auth/webauthn/verify-authentication'];
 
 const request = (path: string, options: RequestInit, headers: Record<string, string>) => {
   // In browser, use relative path to route through Next.js same-origin API proxy (eliminates CORS and Failed to fetch)
@@ -36,7 +39,7 @@ export const apiFetch = async <T = any>(path: string, options: RequestInit = {})
   };
 
   let response = await request(path, options, headers);
-  if (response.status === 401 && !path.includes('/auth/refresh')) {
+  if (response.status === 401 && !SIGN_IN_PATHS.some((p) => path.includes(p))) {
     const refreshResponse = await request(
       '/api/v1/auth/refresh',
       { method: 'POST', body: JSON.stringify({}) },
@@ -48,6 +51,6 @@ export const apiFetch = async <T = any>(path: string, options: RequestInit = {})
   }
 
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(data.message || `HTTP ${response.status}`, response.status);
+  if (!response.ok) throw new ApiError(data.message || `HTTP ${response.status}`, response.status, data);
   return data as T;
 };

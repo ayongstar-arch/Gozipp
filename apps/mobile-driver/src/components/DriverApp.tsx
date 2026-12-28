@@ -13,11 +13,18 @@ import ChatModal from './ChatModal';
 import SOSButton from './SOSButton';
 import { driverSoundManager } from '../services/sound.service';
 import { SoundSettingsModal } from './SoundSettingsModal';
-import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp } from '@/lib/otpClient';
+import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSmsOtp, resolveOtpProvider } from '@/lib/otpClient';
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import VehicleManager from './VehicleManager';
 import TripSummaryModal, { CompletedTrip } from './TripSummaryModal';
 import { useDriverWellbeing } from '../hooks/useDriverWellbeing';
+import FeedbackHost, { askConfirm, notify } from './driver/feedback';
+import PinInput, { PIN_LENGTH } from './driver/PinInput';
+import AccountSheet from './driver/AccountSheet';
+import { SESSION_EXPIRED } from '@/lib/session';
+import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
+import { OfflineHome, OnlineHome } from './driver/DriverHome';
+import { ActiveTrip, JobOffer, type TripPhase } from './driver/JobScreens';
 
 const LiveMapView = dynamic(() => import('./LiveMapView'), { ssr: false });
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
@@ -27,6 +34,7 @@ interface DriverAppProps {
     matchedRider: Rider | undefined;
 }
 
+type OtpPurpose = 'REGISTER' | 'RESET_PIN' | 'VERIFY_DEVICE';
 type AuthStep = 'ONBOARDING' | 'LOGIN' | 'LOGIN_PIN' | 'OTP' | 'REGISTER' | 'PENDING' | 'SETUP_PIN' | 'DASHBOARD';
 
 // Real dispatch payload from backend RIDE_OFFER { trip, expiresInSeconds }.
@@ -44,8 +52,6 @@ interface DriverJob {
     message?: string;
 }
 
-type TripPhase = 'TO_PICKUP' | 'TO_DEST';
-
 // Free Google Maps navigation (Maps URLs scheme — no API key, no billing).
 const buildGoogleMapsUrl = (lat: number, lng: number): string =>
     `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
@@ -61,12 +67,12 @@ const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): nu
 const formatDist = (km: number): string =>
     km < 1 ? `${Math.round(km * 1000)} เมตร` : `${km.toFixed(1)} กม.`;
 
-const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, matchedRider: initialMatchedRider }) => {
+const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData, matchedRider: initialMatchedRider }) => {
     const [driverData, setDriverData] = useState<Driver | undefined>(initialDriverData);
     const [acceptTerms, setAcceptTerms] = useState(false);
     const [matchedRider, setMatchedRider] = useState<Rider | undefined>(initialMatchedRider);
     const [authStep, setAuthStep] = useState<AuthStep>('ONBOARDING');
-    const [pinCode, setPinCode] = useState(['', '', '', '']); 
+    const [pinCode, setPinCode] = useState('');
     const [showPerformance, setShowPerformance] = useState(false); // New: Performance View
 
     const [phoneNumber, setPhoneNumber] = useState('');
@@ -95,6 +101,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [authError, setAuthError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [otpCountdown, setOtpCountdown] = useState(0);
+    const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>('REGISTER');
+    const [otpByFirebase, setOtpByFirebase] = useState(false);
+    // Proof that the PIN was right on a new device; sent back with the OTP.
+    const deviceTicket = useRef<string | null>(null);
+    // New PIN typed once and waiting for the second entry (set-up and reset).
+    const [firstPin, setFirstPin] = useState('');
+    const [resumeSession, setResumeSession] = useState(false);
+    const [isAccountOpen, setIsAccountOpen] = useState(false);
     const [registrationToken, setRegistrationToken] = useState('');
 
     // Active job (real dispatch data) + trip phase for navigation
@@ -107,15 +121,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const [showRecovery, setShowRecovery] = useState(false);
 
     const [hasNewJob, setHasNewJob] = useState(false);
+    const [offerExpiresAt, setOfferExpiresAt] = useState<number>();
     const [gpsId, setGpsId] = useState<number | null>(null);
 
     // Sound & Notification Settings Modal
     const [isSoundModalOpen, setIsSoundModalOpen] = useState(false);
     const [isVehicleManagerOpen, setIsVehicleManagerOpen] = useState(false);
     const [completedTrip, setCompletedTrip] = useState<CompletedTrip | null>(null);
-
-    // Notification State
-    const [isLineConnected, setIsLineConnected] = useState(false);
 
     // Score Info Modal
     const [showScoreInfo, setShowScoreInfo] = useState(false);
@@ -174,6 +186,21 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         }
     }, []);
 
+    // The session ran out and could not be renewed: ask for the PIN, then carry on where the driver was.
+    useEffect(() => {
+        const onExpired = () => {
+            if (authStep !== 'DASHBOARD') return;
+            setPhoneNumber(prev => prev || localStorage.getItem('gozipp_saved_phone') || '');
+            setPinCode('');
+            setIsAccountOpen(false);
+            setResumeSession(true);
+            setAuthError('หมดเวลาการเข้าระบบ ใส่ PIN เพื่อทำงานต่อ');
+            setAuthStep('LOGIN_PIN');
+        };
+        window.addEventListener(SESSION_EXPIRED, onExpired);
+        return () => window.removeEventListener(SESSION_EXPIRED, onExpired);
+    }, [authStep]);
+
     // QR Share Modal
     const [showQrModal, setShowQrModal] = useState(false);
 
@@ -214,7 +241,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         status: data.status || 'ROAMING',
                         winId: data.winId || null,
                         winName: data.winName || regForm.winName || 'วินประจำ',
-                        position: data.position !== null ? data.position : 1,
+                        position: data.position ?? null,
                         totalDrivers: data.totalDrivers || 1,
                         score: Number(data.score) || 0,
                     });
@@ -276,21 +303,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         const newName = stationSearch; // User typed name
         setRegForm(prev => ({ ...prev, winId: newId, winName: newName }));
         // In a real app, we would emit an event to create this station in the DB immediately
-        alert(`สร้างวินใหม่: "${newName}"\nรหัสประจำวิน: ${newId}`);
+        notify(`สร้างวินใหม่ “${newName}” รหัส ${newId}`);
         setShowStationList(false);
-    };
-
-    // --- PRIVACY CALL FEATURE ---
-    // Masked (privacy) calling needs a telephony provider, which is not connected yet and
-    // /api/v1/calls/initiate does not exist (P0-4). Until then, contact goes through in-app chat.
-    const handlePrivacyCall = async () => {
-        if (!matchedRider?.id) {
-            alert('ไม่มีผู้โดยสาร active');
-            return;
-        }
-        alert('ระบบโทรแบบซ่อนเบอร์ยังไม่เปิดให้บริการ กรุณาติดต่อผู้โดยสารผ่านแชทในแอป');
-        setCurrentTripId(`trip-${driverData?.id}-${matchedRider.id}`);
-        setShowChatModal(true);
     };
 
     const handleChat = () => {
@@ -298,7 +312,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setCurrentTripId(`trip-${driverData?.id}-${matchedRider.id}`);
             setShowChatModal(true);
         } else {
-            alert("ไม่มีงานที่ active");
+            notify('ไม่มีงานที่กำลังทำอยู่');
         }
     };
 
@@ -322,7 +336,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     }, [initFirebaseRecaptcha]);
 
     // --- API FUNCTIONS (Firebase OTP + Backend SMS Fallback) ---
-    const requestOtp = async (targetPhone?: string) => {
+    const requestOtp = async (targetPhone?: string, purpose: OtpPurpose = 'REGISTER') => {
         const phone = (targetPhone || phoneNumber).replace(/\D/g, '');
         if (!/^0[689]\d{8}$/.test(phone)) {
             setAuthError('กรุณากรอกเบอร์โทรศัพท์มือถือไทย 10 หลัก');
@@ -334,11 +348,12 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let sent = false;
-            const otpProvider = process.env.NEXT_PUBLIC_OTP_PROVIDER || 'firebase';
+            let byFirebase = false;
+            const otpProvider = await resolveOtpProvider();
 
             if (otpProvider !== 'thaibulksms') {
                 try {
-                    sent = await sendFirebaseOtp(phone);
+                    sent = byFirebase = await sendFirebaseOtp(phone);
                 } catch (fbErr: any) {
                     console.warn('Firebase sendOtp error, attempting backend fallback:', fbErr);
                 }
@@ -349,7 +364,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     const res = await fetch(`${API_BASE_URL}/api/v1/auth/request-otp`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ phoneNumber: phone, purpose: 'REGISTER', ...(await otpExtras()) })
+                        body: JSON.stringify({ phoneNumber: phone, purpose, role: 'DRIVER', deviceTicket: deviceTicket.current || undefined, ...(await otpExtras()) })
                     });
                     const data = await res.json().catch(() => ({}));
                     rememberOtpRequest(phone, data);
@@ -364,6 +379,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             }
 
             setPhoneNumber(phone);
+            setOtpPurpose(purpose);
+            setOtpByFirebase(byFirebase);
+            setPinCode('');
+            setFirstPin('');
             setOtpCode(['', '', '', '', '', '']);
             setOtpCountdown(60);
             // Auto-fill the code from the SMS (WebOTP) when supported.
@@ -456,14 +475,23 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         }
     };
 
-    const handleSwitchAccount = () => {
+    const handleSwitchAccount = async () => {
+        if (!(await askConfirm({
+            title: 'ใช้เบอร์อื่นในเครื่องนี้?',
+            body: `เครื่องนี้จะไม่จำเบอร์ ${phoneNumber} อีก`,
+            confirmLabel: 'เปลี่ยนเบอร์',
+        }))) return;
+        setResumeSession(false);
+        setDriverData(undefined);
+        setActiveJob(null);
+        setMatchedRider(undefined);
         if (typeof window !== 'undefined') {
             sessionStorage.setItem('gozipp_explicit_switch', 'true');
             localStorage.removeItem('gozipp_saved_phone');
             localStorage.removeItem('gozipp_has_pin');
         }
         setPhoneNumber('');
-        setPinCode(['', '', '', '']);
+        setPinCode('');
         setOtpCode(['', '', '', '', '', '']);
         setAuthError('');
         setAuthStep('LOGIN');
@@ -474,10 +502,95 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setAuthStep('LOGIN');
             return;
         }
-        await requestOtp(phoneNumber);
+        await requestOtp(phoneNumber, 'RESET_PIN');
+    };
+
+    const handleLogout = async () => {
+        if (!(await askConfirm({ title: 'ออกจากระบบ?', body: 'ครั้งต่อไปเข้าได้ด้วย PIN เดิม', confirmLabel: 'ออกจากระบบ' }))) return;
+        setPhoneNumber(prev => prev || localStorage.getItem('gozipp_saved_phone') || '');
+        useAuthStore.getState().logout();
+        setIsAccountOpen(false);
+        setDriverData(undefined);
+        setPinCode('');
+        setAuthError('');
+        setAuthStep('LOGIN_PIN');
+    };
+
+    /** Shared ending of every sign-in to an existing account: PIN, PIN + OTP, and PIN reset. */
+    const openDashboard = (data: any) => {
+        const { user, accessToken, refreshToken } = data;
+        if (accessToken) {
+            localStorage.setItem('gozipp_access_token', accessToken);
+            useAuthStore.getState().setToken(accessToken, refreshToken || null);
+        }
+        if (user?.id) {
+            localStorage.setItem('gozipp_driver_id', user.id);
+            localStorage.setItem('gozipp_saved_phone', phoneNumber);
+            localStorage.setItem('gozipp_has_pin', 'true');
+            sessionStorage.removeItem('gozipp_explicit_switch');
+            useAuthStore.getState().setUser(user);
+            // After an expired session the job and queue state on screen are still the right ones.
+            if (!resumeSession) {
+                setDriverData(prev => ({
+                    ...(prev || {}),
+                    id: user.id,
+                    name: user.name,
+                    phone: user.phone,
+                    plate: user.licensePlate || 'TBD',
+                    rating: 5.0,
+                    totalTrips: 0,
+                    status: 'IDLE'
+                } as any));
+            }
+        }
+        deviceTicket.current = null;
+        setPinCode('');
+        setFirstPin('');
+        setAuthError('');
+        setAuthStep('DASHBOARD');
+    };
+
+    const verifyExistingAccount = async () => {
+        const otp = otpCode.join('');
+        if (otp.length < 6) return;
+        if (otpPurpose === 'RESET_PIN') {
+            if (isWeakPin(pinCode)) return setAuthError(WEAK_PIN_MESSAGE);
+            if (pinCode !== firstPin) return setAuthError('PIN ใหม่สองครั้งไม่ตรงกัน');
+        }
+        setIsLoading(true);
+        setAuthError('');
+        try {
+            const idToken = otpByFirebase ? await confirmFirebaseOtp(otp) : null;
+            if (otpByFirebase && !idToken) throw new Error('รหัส OTP ไม่ถูกต้องหรือหมดอายุ');
+            const res = await fetch(`${API_BASE_URL}/api/v1/auth/verify-otp`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({
+                    phoneNumber,
+                    purpose: otpPurpose,
+                    role: 'DRIVER',
+                    ...(idToken ? { idToken } : { otp, otpRequestId: otpRequestIdFor(phoneNumber) }),
+                    ...(otpPurpose === 'RESET_PIN' ? { newPin: pinCode } : { deviceTicket: deviceTicket.current }),
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                // The 15-minute ticket ran out: only the PIN step can issue a new one.
+                if (data.code === 'DEVICE_TICKET_EXPIRED') setAuthStep('LOGIN_PIN');
+                throw new Error(data.message || 'ยืนยัน OTP ไม่สำเร็จ');
+            }
+            openDashboard(data);
+            notify(otpPurpose === 'RESET_PIN' ? 'ตั้ง PIN ใหม่แล้ว' : 'ยืนยันเครื่องนี้แล้ว ครั้งต่อไปใช้แค่ PIN');
+        } catch (err: any) {
+            setAuthError(err.message || 'ยืนยัน OTP ไม่สำเร็จ');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const verifyAndLogin = async () => {
+        if (otpPurpose !== 'REGISTER') return verifyExistingAccount();
         const otp = otpCode.join('');
         if (otp.length < 6) {
             setAuthError('กรุณากรอกรหัส OTP ให้ครบ 6 หลัก');
@@ -489,7 +602,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
         try {
             let idToken: string | null = null;
-            const otpProvider = process.env.NEXT_PUBLIC_OTP_PROVIDER || 'firebase';
+            const otpProvider = await resolveOtpProvider();
 
             if (otpProvider !== 'thaibulksms') {
                 try {
@@ -501,7 +614,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
             let data: any = null;
             if (idToken) {
-                const res = await fetch('/api/v1/auth/firebase-verify', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/auth/firebase-verify`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     credentials: 'include',
@@ -576,14 +689,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setRegistrationToken(driverId);
 
             // Flow: If driver already has PIN -> DASHBOARD
-            // If driver doesn't have PIN -> SETUP_PIN ("ตั้งรหัส PIN 4 หลัก")!
+            // If driver doesn't have PIN -> SETUP_PIN !
             if (data.hasPin) {
                 if (typeof window !== 'undefined') {
                     localStorage.setItem('gozipp_has_pin', 'true');
                 }
                 setAuthStep('DASHBOARD');
             } else {
-                setPinCode(['', '', '', '']);
+                setPinCode('');
                 setAuthStep('SETUP_PIN');
             }
         } catch (err: any) {
@@ -723,21 +836,6 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     };
 
     // --- LINE NOTIFY & BACKGROUND ALERT LOGIC ---
-    const handleConnectLine = () => {
-        // Request Browser Notification Permission first
-        if ('Notification' in window) {
-            Notification.requestPermission().then(permission => {
-                if (permission === 'granted') {
-                    console.log("Browser Notification granted");
-                }
-            });
-        }
-        // Redirect to real LINE OAuth flow
-        const driverId = useAuthStore.getState().user?.id;
-        if (!driverId) return;
-        window.location.href = `${API_BASE_URL}/auth/line-notify?driverId=${driverId}&role=DRIVER`;
-    };
-
     const triggerBackgroundAlert = (title: string, body: string) => {
         // 1. Play Sound
         const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
@@ -797,6 +895,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     useEffect(() => {
         const currentUser = useAuthStore.getState().user;
         const driverId = currentUser?.id || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_driver_id') : null);
+        if (authStep === 'DASHBOARD' && resumeSession) {
+            setResumeSession(false);
+            return;
+        }
         if (authStep === 'DASHBOARD' && driverId) {
             const loadDriverProfile = async () => {
                 let profile: any = null;
@@ -894,6 +996,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 setActiveJob(null);
             }
             setTripPhase('TO_PICKUP');
+            setOfferExpiresAt(data?.expiresInSeconds ? Date.now() + Number(data.expiresInSeconds) * 1000 : undefined);
             setHasNewJob(true);
 
             // Enterprise-grade audio dispatch alert (Radar Chime / Siren / Voice Loop)
@@ -943,6 +1046,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 } as Rider);
                 setCurrentTripId(job.tripId);
                 setTripPhase('TO_PICKUP');
+                setOfferExpiresAt(data?.expiresInSeconds ? Date.now() + Number(data.expiresInSeconds) * 1000 : undefined);
                 setHasNewJob(true);
                 // Enterprise-grade audio dispatch alert for TAXI
                 driverSoundManager.startDispatchAlert({
@@ -959,7 +1063,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
             setActiveJob(null);
             setHasNewJob(false);
             setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
-            alert('❌ ทริปถูกยกเลิกโดยผู้โดยสาร');
+            notify('ผู้โดยสารยกเลิกงานนี้แล้ว', 'error');
         };
 
         const handleTripComplete = () => {
@@ -971,7 +1075,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         };
 
         const handleTripError = (data: { message?: string }) => {
-            setAuthError(data?.message || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
+            notify(data?.message || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์', 'error');
         };
 
         const handleStateRestored = (data: any) => {
@@ -1008,11 +1112,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 } as Rider);
                 setCurrentTripId(job.tripId);
                 setHasNewJob(false);
-                if (trip.status === 'DRIVER_ARRIVED' || trip.status === 'IN_PROGRESS') {
-                    setTripPhase('TO_DEST');
-                } else {
-                    setTripPhase('TO_PICKUP');
-                }
+                setTripPhase(trip.status === 'IN_PROGRESS' ? 'TO_DEST' : trip.status === 'DRIVER_ARRIVED' ? 'AT_PICKUP' : 'TO_PICKUP');
                 setDriverData(prev => ({
                     ...(prev || {
                         location: MAP_CENTER,
@@ -1029,7 +1129,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         };
 
         const handleTripStatusUpdate = (data: any) => {
-            if (data?.status === 'DRIVER_ARRIVED' || data?.status === 'IN_PROGRESS') {
+            if (data?.status === 'DRIVER_ARRIVED') {
+                setTripPhase('AT_PICKUP');
+            } else if (data?.status === 'IN_PROGRESS') {
                 setTripPhase('TO_DEST');
             } else if (data?.status === 'COMPLETED' || data?.status === 'CANCELLED') {
                 setOffRouteAlert(null);
@@ -1063,7 +1165,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         const handleTripCancelled = (data: any) => {
             handleTripStatusUpdate({ ...data, status: 'CANCELLED' });
             driverSoundManager.stopDispatchAlert();
-            alert(`งานถูกยกเลิก: ${data?.reason || 'ผู้โดยสารยกเลิกการเดินทาง'}`);
+            notify(`งานถูกยกเลิก: ${data?.reason || 'ผู้โดยสารยกเลิกการเดินทาง'}`, 'error');
         };
         socket.on('TRIP_CANCELLED', handleTripCancelled);
         socket.on('TRIP_OFF_ROUTE', handleOffRoute);
@@ -1105,20 +1207,17 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     }, [isOnline, isBusy, driverData?.id]);
 
     useEffect(() => {
-        if (isBusy && matchedRider) {
-            setHasNewJob(true);
-            if (window.navigator.vibrate) window.navigator.vibrate([200, 100, 200, 100, 500]);
-
-            // TRIGGER NOTIFICATION IF BACKGROUNDED
-            triggerBackgroundAlert("งานใหม่เข้า! 🛵", "มีผู้โดยสารเรียกรถ คลิกเพื่อรับงานทันที");
-
-        } else {
-            setHasNewJob(false);
-        }
-    }, [isBusy, matchedRider]);
+        // Alert only. The socket handlers own hasNewJob: deriving it from isBusy hid new offers
+        // (the driver is still IDLE then) and re-opened the offer for a restored trip.
+        if (!hasNewJob) return;
+        if (window.navigator.vibrate) window.navigator.vibrate([200, 100, 200, 100, 500]);
+        triggerBackgroundAlert('งานใหม่เข้า! 🛵', 'มีผู้โดยสารเรียกรถ แตะเพื่อดูงาน');
+    }, [hasNewJob]);
 
     const handleStartWork = () => {
         driverSoundManager.unlockAudio();
+        // Job alerts in the background need this; browsers only allow asking after a tap.
+        if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
         socket.emit('DRIVER_UPDATE_STATUS', {
             id: driverData?.id,
             status: 'IDLE',
@@ -1142,7 +1241,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const handleStopWork = () => {
         driverSoundManager.stopDispatchAlert();
         socket.emit('DRIVER_UPDATE_STATUS', { id: driverData?.id, status: 'OFFLINE' });
-        setDriverData(undefined);
+        // Keep the profile, so the name and plate stay on the offline screen.
+        setDriverData(prev => prev ? { ...prev, status: undefined } as unknown as Driver : undefined);
     };
 
     // --- TRIP ACTIONS (match backend socket protocol: TRIP_* with { tripId }) ---
@@ -1152,7 +1252,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     const handleAcceptJob = () => {
         driverSoundManager.stopDispatchAlert();
         if (!activeTripId) {
-            setAuthError('ไม่พบข้อมูลทริป กรุณารอรับงานใหม่');
+            notify('ไม่พบข้อมูลทริป กรุณารอรับงานใหม่', 'error');
             return;
         }
         if (activeJob?.serviceType === 'TAXI' && activeJob?.offerId) {
@@ -1163,6 +1263,26 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         setHasNewJob(false);
         setTripPhase('TO_PICKUP');
         setDriverData(prev => prev ? { ...prev, status: 'MATCHED' } : undefined);
+    };
+
+    const handleExpiredOffer = () => {
+        driverSoundManager.stopDispatchAlert();
+        setHasNewJob(false);
+        setMatchedRider(undefined);
+        setActiveJob(null);
+        notify('หมดเวลารับงานนี้แล้ว');
+    };
+
+    const confirmStopWork = async () => {
+        if (await askConfirm({ title: 'พักงานตอนนี้?', body: 'คุณจะออกจากคิวและไม่ได้รับงานใหม่', confirmLabel: 'พักงาน', cancelLabel: 'รับงานต่อ' })) handleStopWork();
+    };
+
+    const confirmCancelTrip = async () => {
+        if (await askConfirm({ title: 'ยกเลิกงานนี้?', body: 'ผู้โดยสารกำลังรอคุณอยู่', confirmLabel: 'ยกเลิกงาน', cancelLabel: 'ทำงานต่อ' })) handleRejectJob();
+    };
+
+    const confirmCompleteJob = async () => {
+        if (await askConfirm({ title: 'จบงานนี้?', body: 'กดเมื่อผู้โดยสารลงรถแล้ว', confirmLabel: 'จบงาน', cancelLabel: 'ยังไม่ถึง' })) handleCompleteJob();
     };
 
     const handleRejectJob = () => {
@@ -1189,7 +1309,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 clientTimestamp: Date.now(),
             });
         }
-        setTripPhase('TO_DEST');
+        setTripPhase('AT_PICKUP');
     };
 
     const handleStartTrip = () => {
@@ -1228,7 +1348,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         } else {
             // Fallback: Copy to clipboard
             navigator.clipboard.writeText(url);
-            alert('คัดลอกลิงก์แล้ว: ' + url);
+            notify('คัดลอกลิงก์แล้ว');
         }
     };
 
@@ -1236,7 +1356,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     if (authStep === 'ONBOARDING') {
         return (
-            <div className="flex flex-col justify-between h-[100dvh] bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
+            <div className="flex flex-col justify-between gz-screen bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
                 {/* Header Action: Install PWA Button */}
                 <div className="absolute top-5 right-5 z-30">
                     <InstallPwaPrompt mode="button" />
@@ -1295,7 +1415,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     {/* Divider */}
                     <div className="flex items-center w-full px-2 mt-2">
                         <div className="flex-1 h-px bg-white/5"></div>
-                        <span className="px-4 text-sm font-medium text-gray-500 tracking-wide">หรือ</span>
+                        <span className="px-4 text-sm font-medium text-gray-400 tracking-wide">หรือ</span>
                         <div className="flex-1 h-px bg-white/5"></div>
                     </div>
 
@@ -1316,7 +1436,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     if (authStep === 'LOGIN') {
         return (
-            <div className="flex flex-col justify-between h-[100dvh] bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
+            <div className="flex flex-col justify-between gz-screen bg-black font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
                 <div className="absolute top-6 right-6 z-30">
                     <InstallPwaPrompt mode="button" />
                 </div>
@@ -1373,10 +1493,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         <div className="space-y-4">
                             <div className="relative group">
                                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                                    <span className="text-gray-500 text-lg group-focus-within:text-[#A3FF3F] transition-colors">📞</span>
+                                    <span className="text-gray-400 text-lg group-focus-within:text-[#A3FF3F] transition-colors">📞</span>
                                 </div>
                                 <input
-                                    className="w-full bg-white/5 border border-white/10 focus:border-[#A3FF3F] focus:ring-1 focus:ring-[#A3FF3F] text-white py-4 pl-12 pr-4 rounded-2xl text-lg font-bold outline-none transition-all placeholder:text-gray-600 backdrop-blur-xl"
+                                    className="w-full bg-white/5 border border-white/10 focus:border-[#A3FF3F] focus:ring-1 focus:ring-[#A3FF3F] text-white py-4 pl-12 pr-4 rounded-2xl text-lg font-bold outline-none transition-all placeholder:text-gray-400 backdrop-blur-xl"
                                     value={phoneNumber}
                                     onChange={e => { setPhoneNumber(e.target.value); setAuthError(''); }}
                                     placeholder="0812345678 (10 หลัก)"
@@ -1416,7 +1536,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     </div>
                 </div>
 
-                <div className="p-4 text-center relative z-10 text-[10px] text-gray-500 font-bold tracking-widest uppercase">
+                <div className="p-4 text-center relative z-10 text-xs text-gray-400 font-bold tracking-widest uppercase">
                     GOZIPP DRIVER PARTNER PLATFORM
                 </div>
             </div>
@@ -1439,12 +1559,12 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         return (
             <div className="flex flex-col h-full bg-slate-50 text-slate-900 font-sans overflow-hidden">
                 {/* Header with Progress */}
-                <div className="p-6 border-b border-slate-200 bg-white sticky top-0 z-20 shadow-sm">
+                <div className="px-5 py-4 border-b border-slate-200 bg-white sticky top-0 z-20 shadow-sm">
                     <div className="flex items-center gap-4 mb-4">
-                        <button onClick={() => regStep > 1 ? setRegStep(regStep - 1) : setAuthStep('LOGIN')} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 transition-colors">←</button>
+                        <button onClick={() => regStep > 1 ? setRegStep(regStep - 1) : setAuthStep('LOGIN')} aria-label="ย้อนกลับ" className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 transition-colors">←</button>
                         <div>
                             <h2 className="text-xl font-bold text-slate-800">สมัครเป็นพาร์ทเนอร์</h2>
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Step {regStep} of {totalSteps}: {
+                            <p className="text-xs text-slate-600 font-bold ">ขั้นที่ {regStep} จาก {totalSteps}: {
                                 regStep === 1 ? 'ข้อมูลส่วนตัว' : 
                                 regStep === 2 ? 'รูปโปรไฟล์' : 
                                 regStep === 3 ? 'เอกสารยืนยัน' : 
@@ -1469,7 +1589,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             )}
                             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
                                 <div>
-                                    <label className="text-[10px] font-bold text-emerald-600 uppercase mb-2 block">เบอร์โทรศัพท์มือถือ * (รับรหัส OTP)</label>
+                                    <label className="text-xs font-bold text-emerald-700 uppercase mb-2 block">เบอร์โทรศัพท์มือถือ * (รับรหัส OTP)</label>
                                     <input
                                         className="w-full bg-slate-50 border-2 border-slate-200 focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
                                         value={phoneNumber}
@@ -1481,7 +1601,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">ชื่อ-นามสกุล *</label>
+                                    <label className="text-xs font-bold text-slate-600 uppercase mb-2 block">ชื่อ-นามสกุล *</label>
                                     <input
                                         className="w-full bg-slate-50 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
                                         value={regForm.name}
@@ -1491,7 +1611,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">ชื่อเล่น (Nickname)</label>
+                                    <label className="text-xs font-bold text-slate-600 uppercase mb-2 block">ชื่อเล่น</label>
                                     <input
                                         className="w-full bg-slate-50 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
                                         value={regForm.nickname}
@@ -1500,7 +1620,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-emerald-600 uppercase mb-2 block">ป้ายทะเบียนรถมอเตอร์ไซค์ *</label>
+                                    <label className="text-xs font-bold text-emerald-700 uppercase mb-2 block">ป้ายทะเบียนรถมอเตอร์ไซค์ *</label>
                                     <input
                                         className="w-full bg-slate-50 border-2 border-slate-200 focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
                                         value={regForm.plate}
@@ -1510,7 +1630,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">LINE ID (ไม่บังคับ)</label>
+                                    <label className="text-xs font-bold text-slate-600 uppercase mb-2 block">LINE ID (ไม่บังคับ)</label>
                                     <input
                                         className="w-full bg-slate-50 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
                                         value={regForm.lineId}
@@ -1519,7 +1639,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">เลือกสังกัดวินมอเตอร์ไซค์ (Win Community)</label>
+                                    <label className="text-xs font-bold text-slate-600 uppercase mb-2 block">เลือกสังกัดวินมอเตอร์ไซค์ (Win Community)</label>
                                     <div className="relative">
                                         <input
                                             className="w-full bg-slate-50 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl p-4 text-lg font-bold outline-none transition-all"
@@ -1547,10 +1667,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                                     stationSearch && (
                                                         <div
                                                             onClick={handleCreateStation}
-                                                            className="p-4 hover:bg-slate-50 cursor-pointer font-bold text-emerald-600 flex justify-between items-center text-left"
+                                                            className="p-4 hover:bg-slate-50 cursor-pointer font-bold text-emerald-700 flex justify-between items-center text-left"
                                                         >
                                                             <span>➕ สร้างวินใหม่: "{stationSearch}"</span>
-                                                            <span className="text-xs bg-emerald-50 text-emerald-600 px-2 py-1 rounded">สร้างใหม่</span>
+                                                            <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-1 rounded">สร้างใหม่</span>
                                                         </div>
                                                     )
                                                 )}
@@ -1561,13 +1681,20 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                         <div className="mt-2 p-3 bg-emerald-50 text-emerald-800 rounded-2xl border border-emerald-100 flex items-center justify-between text-sm">
                                             <div className="text-left">
                                                 <div className="font-bold">{regForm.winName}</div>
-                                                <div className="text-xs font-mono text-emerald-600">รหัสวิน: {regForm.winId}</div>
+                                                <div className="text-xs font-mono text-emerald-700">รหัสวิน: {regForm.winId}</div>
                                             </div>
                                             <span className="text-xl">🛵</span>
                                         </div>
                                     )}
                                 </div>
                             </div>
+                            <ConsentCheckboxes theme="light" onChange={setAcceptTerms} />
+                            <button 
+                                onClick={() => { setAuthStep('LOGIN'); setAuthError(''); }}
+                                className="w-full text-slate-600 hover:text-slate-700 text-sm font-bold py-2 font-kanit transition-colors"
+                            >
+                                มีบัญชีพาร์ทเนอร์อยู่แล้ว? เข้าสู่ระบบ →
+                            </button>
                         </div>
                     )}
 
@@ -1597,7 +1724,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 </div>
                             </div>
                             <h3 className="mt-8 text-xl font-bold text-slate-800">รูปโปรไฟล์พาร์ทเนอร์</h3>
-                            <p className="text-slate-400 text-sm mt-2 text-center max-w-[200px]">กรุณาใช้รูปหน้าตรง ไม่สวมหมวกกันน็อก หรือแว่นดำ</p>
+                            <p className="text-slate-600 text-sm mt-2 text-center max-w-[200px]">กรุณาใช้รูปหน้าตรง ไม่สวมหมวกกันน็อก หรือแว่นดำ</p>
                         </div>
                     )}
 
@@ -1627,7 +1754,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                             <span className="text-3xl bg-slate-50 w-14 h-14 flex items-center justify-center rounded-2xl group-hover:bg-emerald-50 transition-colors">{doc.icon}</span>
                                             <div>
                                                 <div className="font-bold text-slate-800">{doc.title}</div>
-                                                <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Required</div>
+                                                <div className="text-xs text-slate-600 font-bold uppercase tracking-wider">Required</div>
                                             </div>
                                         </div>
                                         <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-300 group-hover:bg-emerald-100 group-hover:text-emerald-500">＋</div>
@@ -1640,7 +1767,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     {regStep === 4 && (
                         <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
                             <section>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4 block">พื้นที่ที่ต้องการรับงาน (เลือกได้หลายพื้นที่)</label>
+                                <label className="text-xs font-bold text-slate-600 uppercase tracking-widest mb-4 block">พื้นที่ที่ต้องการรับงาน (เลือกได้หลายพื้นที่)</label>
                                 <div className="grid grid-cols-2 gap-3">
                                     {zones.map(zone => (
                                         <button
@@ -1658,7 +1785,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             </section>
 
                             <section>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4 block">ช่วงเวลาที่สะดวก</label>
+                                <label className="text-xs font-bold text-slate-600 uppercase tracking-widest mb-4 block">ช่วงเวลาที่สะดวก</label>
                                 <div className="flex flex-wrap gap-2">
                                     {shifts.map(shift => (
                                         <button
@@ -1681,7 +1808,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
                             <div className="text-center mb-6">
                                 <h3 className="text-xl font-bold text-slate-800">พื้นฐานการเป็นพาร์ทเนอร์</h3>
-                                <p className="text-slate-400 text-sm mt-1">กรุณาอ่านและยอมรับเงื่อนไขการให้บริการ</p>
+                                <p className="text-slate-600 text-sm mt-1">กรุณาอ่านและยอมรับเงื่อนไขการให้บริการ</p>
                             </div>
                             <div className="space-y-3">
                                 {trainingModules.map(module => (
@@ -1696,7 +1823,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                         <span className="text-2xl">{module.icon}</span>
                                         <div className="flex-1">
                                             <div className="font-bold text-slate-800">{module.title}</div>
-                                            <div className="text-xs text-slate-400">{module.desc}</div>
+                                            <div className="text-xs text-slate-600">{module.desc}</div>
                                         </div>
                                         <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${regForm.trainingCompleted.includes(module.id) ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-200 text-transparent'}`}>✓</div>
                                     </div>
@@ -1704,7 +1831,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             </div>
                             <div className="bg-amber-50 border border-amber-200 p-5 rounded-3xl flex gap-4 mt-8">
                                 <span className="text-2xl">⚖️</span>
-                                <p className="text-[11px] text-amber-700 leading-relaxed font-medium">ข้าพเจ้ายอมรับเงื่อนไขการเป็นพาร์ทเนอร์ และตกลงจะปฏิบัติตามกฎระเบียบของ GOZIPP อย่างเคร่งครัด เพื่อความปลอดภัยของตนเองและผู้โดยสาร</p>
+                                <p className="text-xs text-amber-700 leading-relaxed font-medium">ข้าพเจ้ายอมรับเงื่อนไขการเป็นพาร์ทเนอร์ และตกลงจะปฏิบัติตามกฎระเบียบของ GOZIPP อย่างเคร่งครัด เพื่อความปลอดภัยของตนเองและผู้โดยสาร</p>
                             </div>
                         </div>
                     )}
@@ -1723,8 +1850,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             </div>
                             <div className="w-full max-w-xs bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-slate-400 uppercase">Status</span>
-                                    <span className="px-3 py-1 bg-amber-100 text-amber-600 rounded-full text-[10px] font-bold">UNDER REVIEW</span>
+                                    <span className="text-xs font-bold text-slate-600 uppercase">Status</span>
+                                    <span className="px-3 py-1 bg-amber-100 text-amber-600 rounded-full text-xs font-bold">UNDER REVIEW</span>
                                 </div>
                                 <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                     <div className="h-full bg-amber-400 w-2/3"></div>
@@ -1735,10 +1862,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 </div>
 
                 {/* Footer Action */}
-                <div className="p-6 bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.03)]">
+                <div className="px-5 py-4 bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.03)]">
                     {regStep === 1 ? (
                         <div className="space-y-3">
-                            <ConsentCheckboxes theme="light" onChange={setAcceptTerms} />
                             <button 
                                 id="driver-send-otp-btn"
                                 onClick={handleRegisterAndRequestOtp}
@@ -1746,12 +1872,6 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 className="w-full bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] py-5 rounded-2xl font-black text-xl shadow-xl shadow-emerald-900/20 active:scale-95 transition-all disabled:opacity-30 font-kanit"
                             >
                                 {isLoading ? 'กำลังส่งรหัส OTP...' : '📲 ขอรหัส OTP เพื่อยืนยันเบอร์'}
-                            </button>
-                            <button 
-                                onClick={() => { setAuthStep('LOGIN'); setAuthError(''); }}
-                                className="w-full text-slate-500 hover:text-slate-700 text-xs font-bold py-2 font-kanit transition-colors"
-                            >
-                                มีบัญชีพาร์ทเนอร์อยู่แล้ว? เข้าสู่ระบบ →
                             </button>
                         </div>
                     ) : regStep < 5 ? (
@@ -1769,7 +1889,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         <button 
                             onClick={submitOnboardingData}
                             disabled={regForm.trainingCompleted.length < 4 || isLoading}
-                            className="w-full bg-emerald-500 hover:bg-emerald-400 text-white py-5 rounded-2xl font-bold text-lg shadow-xl shadow-emerald-900/20 active:scale-95 transition-all disabled:opacity-30"
+                            className="w-full bg-emerald-700 hover:bg-emerald-600 text-white py-5 rounded-2xl font-bold text-lg shadow-xl shadow-emerald-900/20 active:scale-95 transition-all disabled:opacity-30"
                         >
                             {isLoading ? 'กำลังส่งข้อมูล...' : 'ส่งข้อมูลลงทะเบียน'}
                         </button>
@@ -1788,13 +1908,15 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // ... OTP Step
     if (authStep === 'OTP') {
+        const otpBackStep: AuthStep = otpPurpose !== 'REGISTER' ? 'LOGIN_PIN' : regForm.name ? 'REGISTER' : 'LOGIN';
+        const isReset = otpPurpose === 'RESET_PIN';
         return (
-            <div className="flex flex-col justify-between h-[100dvh] bg-slate-950 font-kanit selection:bg-[#39B54A]/30 relative overflow-hidden text-white">
+            <div className="flex flex-col justify-between gz-screen bg-slate-950 font-kanit selection:bg-[#39B54A]/30 relative overflow-y-auto text-white">
 
                 {/* Back Button */}
                 <div className="absolute top-6 left-6 z-30">
                     <button
-                        onClick={() => { setAuthStep(regForm.name ? 'REGISTER' : 'LOGIN'); setAuthError(''); }}
+                        onClick={() => { setAuthStep(otpBackStep); setAuthError(''); setPinCode(''); }}
                         className="w-12 h-12 bg-white/5 border border-white/5 text-white rounded-full flex items-center justify-center transition-colors backdrop-blur-2xl shadow-sm hover:bg-white/10"
                         aria-label="กลับ"
                     >
@@ -1806,14 +1928,15 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
                 {/* Main Content Area */}
                 <div className="flex-1 flex flex-col justify-center items-center relative z-10 w-full px-6 max-w-sm mx-auto">
-                    <div className="mb-6 p-5 bg-emerald-500/10 rounded-3xl text-4xl border border-emerald-500/20 shadow-2xl">
+                    {!isReset && <div className="mb-6 p-5 bg-emerald-500/10 rounded-3xl text-4xl border border-emerald-500/20 shadow-2xl">
                         📲
-                    </div>
-                    <div className="text-center mb-6">
+                    </div>}
+                    <div className={`text-center mb-6 ${isReset ? 'mt-20' : ''}`}>
                         <h2 className="text-3xl font-extrabold text-white tracking-tight mb-2">
-                            ยืนยันรหัส OTP
+                            {isReset ? 'ตั้ง PIN ใหม่' : otpPurpose === 'VERIFY_DEVICE' ? 'ยืนยันว่าเป็นคุณ' : 'ยืนยันรหัส OTP'}
                         </h2>
-                        <p className="text-slate-400 text-sm">
+                        <p className="text-slate-300 text-base">
+                            {otpPurpose === 'VERIFY_DEVICE' && <>เครื่องนี้ต้องยืนยันด้วย OTP ก่อนใช้ PIN<br /></>}
                             รหัส 6 หลักถูกส่งไปที่ <span className="text-[#A3FF3F] font-bold">{phoneNumber}</span>
                         </p>
                     </div>
@@ -1830,6 +1953,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             <input
                                 key={i}
                                 id={`driver-otp-${i}`}
+                                aria-label={`รหัส OTP หลักที่ ${i + 1}`}
+                                autoComplete={i === 0 ? 'one-time-code' : 'off'}
+                                autoFocus={i === 0}
                                 type="text"
                                 inputMode="numeric"
                                 maxLength={1}
@@ -1837,27 +1963,36 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                 onChange={e => handleOtpChange(i, e.target.value)}
                                 onKeyDown={e => handleOtpKeyDown(i, e)}
                                 onPaste={handleOtpPaste}
-                                className="w-12 h-14 bg-white/5 rounded-2xl border-2 border-white/10 text-2xl font-black text-center text-white outline-none focus:border-[#A3FF3F] focus:bg-white/10 transition-all shadow-inner"
+                                className="min-w-0 max-w-12 flex-1 h-14 bg-white/5 rounded-2xl border-2 border-white/10 text-2xl font-black text-center text-white outline-none focus:border-[#A3FF3F] focus:bg-white/10 transition-all shadow-inner"
                             />
                         ))}
                     </div>
 
+                    {isReset && (
+                        <>
+                            <div aria-hidden="true" className="mb-2 self-start text-base font-semibold">PIN ใหม่ 6 หลัก</div>
+                            <PinInput label="PIN ใหม่ 6 หลัก" value={firstPin} onChange={setFirstPin} disabled={isLoading} autoFocus={false} />
+                            <div aria-hidden="true" className="mb-2 self-start text-base font-semibold">ใส่ PIN ใหม่อีกครั้ง</div>
+                            <PinInput label="ใส่ PIN ใหม่อีกครั้ง" value={pinCode} onChange={setPinCode} disabled={isLoading} autoFocus={false} />
+                        </>
+                    )}
+
                     <button
                         onClick={verifyAndLogin}
-                        disabled={isLoading || otpCode.join('').length < 6}
+                        disabled={isLoading || otpCode.join('').length < 6 || (isReset && (firstPin.length < PIN_LENGTH || pinCode.length < PIN_LENGTH))}
                         className="w-full bg-gradient-to-b from-[#4ADE80] to-[#22C55E] text-black font-extrabold py-4 rounded-2xl text-lg shadow-[0_0_20px_rgba(57,181,74,0.2)] hover:shadow-[0_0_30px_rgba(57,181,74,0.4)] border border-white/20 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40"
                     >
-                        {isLoading ? 'กำลังตรวจสอบ...' : 'ยืนยันรหัส OTP'}
+                        {isLoading ? 'กำลังตรวจสอบ...' : isReset ? 'บันทึก PIN ใหม่' : 'ยืนยันรหัส OTP'}
                     </button>
 
                     <div className="text-center mt-6">
                         {otpCountdown > 0 ? (
-                            <span className="text-gray-500 text-sm">ส่งรหัสใหม่ได้ใน {otpCountdown} วินาที</span>
+                            <span className="text-gray-400 text-sm">ส่งรหัสใหม่ได้ใน {otpCountdown} วินาที</span>
                         ) : (
                             <button
-                                onClick={() => requestOtp(phoneNumber)}
+                                onClick={() => requestOtp(phoneNumber, otpPurpose)}
                                 disabled={isLoading}
-                                className="text-[#A3FF3F] text-sm font-bold hover:underline"
+                                className="min-h-11 text-[#A3FF3F] text-sm font-bold hover:underline"
                             >
                                 ส่งรหัส OTP อีกครั้ง
                             </button>
@@ -1865,14 +2000,14 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     </div>
 
                     <button
-                        onClick={() => { setAuthStep(regForm.name ? 'REGISTER' : 'LOGIN'); setAuthError(''); }}
-                        className="mt-4 text-gray-500 text-xs hover:text-gray-300 transition-colors"
+                        onClick={() => { setAuthStep(otpBackStep); setAuthError(''); setPinCode(''); }}
+                        className="mt-2 min-h-11 text-slate-300 text-sm"
                     >
-                        ← แก้ไขเบอร์โทรศัพท์
+                        {otpPurpose === 'REGISTER' ? '← แก้ไขเบอร์โทรศัพท์' : '← กลับไปใส่ PIN'}
                     </button>
                 </div>
 
-                <div className="p-4 text-center relative z-10 text-[10px] text-gray-500 font-bold tracking-widest uppercase">
+                <div className="p-4 text-center relative z-10 text-xs text-gray-400 font-bold tracking-widest uppercase">
                     GOZIPP DRIVER PARTNER PLATFORM
                 </div>
             </div>
@@ -1887,8 +2022,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // --- LOGIN WITH PIN VIEW ---
     if (authStep === 'LOGIN_PIN') {
-        const handlePinLogin = async () => {
-            const pin = pinCode.join('');
+        // PINs set before the 6-digit rule can be shorter; those drivers press the button.
+        const handlePinLogin = async (pin: string) => {
             if (pin.length < 4) return;
             setIsLoading(true);
             setAuthError('');
@@ -1900,91 +2035,63 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     body: JSON.stringify({ phoneNumber, pin, role: 'DRIVER' })
                 });
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403 && data.deviceTicket) {
+                    deviceTicket.current = data.deviceTicket;
+                    await requestOtp(phoneNumber, 'VERIFY_DEVICE');
+                    setPinCode('');
+                    return;
+                }
                 if (!res.ok) throw new Error(data.message || 'รหัส PIN ไม่ถูกต้อง');
-
-                if (data.accessToken && typeof window !== 'undefined') {
-                    localStorage.setItem('gozipp_access_token', data.accessToken);
-                    useAuthStore.getState().setToken(data.accessToken, data.refreshToken || null);
-                }
-                if (data.user?.id && typeof window !== 'undefined') {
-                    localStorage.setItem('gozipp_driver_id', data.user.id);
-                }
-                if (data.user) {
-                    useAuthStore.getState().setUser(data.user);
-                    setDriverData(prev => ({
-                        ...(prev || {}),
-                        id: data.user.id,
-                        name: data.user.name,
-                        phone: data.user.phone,
-                        plate: data.user.licensePlate || 'TBD',
-                        rating: 5.0,
-                        totalTrips: 0,
-                        status: 'IDLE'
-                    } as any));
-                }
-
-                setAuthStep('DASHBOARD');
+                openDashboard(data);
             } catch (err: any) {
                 setAuthError(err.message || 'รหัส PIN ไม่ถูกต้อง');
-                setPinCode(['', '', '', '']); // Reset
+                setPinCode(''); // Reset
             } finally {
                 setIsLoading(false);
             }
         };
 
-        // Auto-submit when length is 4
-        useEffect(() => {
-            if (pinCode.join('').length === 4) {
-                handlePinLogin();
-            }
-        }, [pinCode]);
-
         return (
             <div className="flex flex-col h-full bg-slate-900 text-white p-8 items-center justify-center font-sans">
-                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ใส่รหัส PIN 4 หลัก</h2>
-                <p className="text-slate-400 text-sm mb-8 font-kanit">เข้าสู่ระบบเพื่อเริ่มรับงาน</p>
+                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ใส่รหัส PIN</h2>
+                <p className="text-slate-400 text-sm mb-8 font-kanit">เบอร์ <span className="font-bold text-white">{phoneNumber}</span></p>
                 {authError && <div className="text-red-400 mb-4 text-sm font-kanit">⚠️ {authError}</div>}
 
-                <div className="flex gap-4 justify-center mb-8">
-                    {pinCode.map((digit, i) => (
-                        <input
-                            key={i}
-                            id={`pin-${i}`}
-                            type="password"
-                            inputMode="numeric"
-                            maxLength={1}
-                            value={digit}
-                            onChange={e => {
-                                const val = e.target.value;
-                                if (isNaN(Number(val))) return;
-                                const newPin = [...pinCode];
-                                newPin[i] = val.substring(val.length - 1);
-                                setPinCode(newPin);
-                                if (val && i < 3) document.getElementById(`pin-${i + 1}`)?.focus();
-                            }}
-                            className="w-14 h-16 bg-slate-800 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
-                        />
-                    ))}
-                </div>
+                <PinInput
+                    label="รหัส PIN"
+                    value={pinCode}
+                    onChange={setPinCode}
+                    onComplete={showRecovery ? undefined : handlePinLogin}
+                    disabled={isLoading}
+                />
+                {!showRecovery && (
+                    <button
+                        onClick={() => handlePinLogin(pinCode)}
+                        disabled={pinCode.length < 4 || isLoading}
+                        className="min-h-14 w-full max-w-xs rounded-2xl bg-emerald-400 text-lg font-black text-slate-950 disabled:opacity-40"
+                    >
+                        {isLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
+                    </button>
+                )}
 
                 <div className="flex flex-col items-center gap-3 mt-8">
                     <button
                         onClick={handleForgotPin}
                         disabled={isLoading}
-                        className="text-[#A3FF3F] text-sm font-bold hover:underline"
+                        className="min-h-11 text-[#A3FF3F] text-base font-bold"
                     >
-                        ลืมรหัส PIN? ขอรหัส OTP เพื่อตั้ง PIN ใหม่
+                        ลืม PIN? ตั้งใหม่ด้วย OTP
                     </button>
                     <button
                         onClick={handleSwitchAccount}
-                        className="text-slate-400 text-xs hover:text-slate-200"
+                        className="min-h-11 text-slate-300 text-sm"
                     >
                         เปลี่ยนเบอร์หรือเข้าสู่ระบบด้วยเบอร์อื่น →
                     </button>
                 </div>
 
                 {!showRecovery ? (
-                    <button onClick={() => { setShowRecovery(true); setAuthError(''); }} className="text-slate-500 text-xs mt-4 hover:text-emerald-400 transition-colors">
+                    <button onClick={() => { setShowRecovery(true); setAuthError(''); }} className="min-h-11 text-slate-300 text-sm mt-1">
                         มีรหัสกู้จากแอดมิน (กรณีเปลี่ยนเบอร์/ซิมหาย)
                     </button>
                 ) : (
@@ -2005,9 +2112,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                             </button>
                             <button
                                 onClick={async () => {
-                                    const newPin = pinCode.join('');
-                                    if (recoveryTicket.length < 8 || newPin.length < 6) {
+                                    const newPin = pinCode;
+                                    if (recoveryTicket.length < 8 || newPin.length < PIN_LENGTH) {
                                         setAuthError('กรอกรหัสกู้ 8 หลักและตั้ง PIN 6 หลัก');
+                                        return;
+                                    }
+                                    if (isWeakPin(newPin)) {
+                                        setAuthError(WEAK_PIN_MESSAGE);
                                         return;
                                     }
                                     setIsLoading(true);
@@ -2022,9 +2133,9 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                         if (!res.ok) throw new Error(data.message || 'ใช้รหัสกู้ไม่สำเร็จ');
                                         setShowRecovery(false);
                                         setRecoveryTicket('');
-                                        setPinCode(['', '', '', '', '', '']);
+                                        setPinCode('');
                                         setAuthError('');
-                                        alert('ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN');
+                                        notify('ตั้ง PIN ใหม่สำเร็จ กรุณาเข้าสู่ระบบด้วย PIN');
                                     } catch (err: any) {
                                         setAuthError(err.message);
                                     } finally {
@@ -2045,9 +2156,20 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // --- SETUP PIN VIEW ---
     if (authStep === 'SETUP_PIN') {
-        const handleSetPin = async () => {
-            const pin = pinCode.join('');
-            if (pin.length < 4) return;
+        const handleSetPin = async (pin: string) => {
+            if (pin.length < PIN_LENGTH) return;
+            if (!firstPin) {
+                setPinCode('');
+                if (isWeakPin(pin)) return setAuthError(WEAK_PIN_MESSAGE);
+                setAuthError('');
+                setFirstPin(pin);
+                return;
+            }
+            if (pin !== firstPin) {
+                setPinCode('');
+                setFirstPin('');
+                return setAuthError('PIN สองครั้งไม่ตรงกัน กรุณาตั้งใหม่');
+            }
             setIsLoading(true);
             setAuthError('');
             try {
@@ -2084,8 +2206,10 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     if (phone) localStorage.setItem('gozipp_saved_phone', phone);
                 }
 
+                setFirstPin('');
                 setAuthStep('DASHBOARD');
             } catch (err: any) {
+                setPinCode('');
                 setAuthError(err.message || 'ตั้งค่า PIN ไม่สำเร็จ');
             } finally {
                 setIsLoading(false);
@@ -2095,39 +2219,19 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         return (
             <div className="flex flex-col h-full bg-slate-950 text-white p-8 items-center justify-center font-sans">
                 <div className="mb-6 p-5 bg-emerald-500/10 rounded-3xl text-4xl border border-emerald-500/20 shadow-2xl">🔐</div>
-                <h2 className="text-3xl font-black mb-2 text-white font-kanit">ตั้งรหัส PIN 4 หลัก</h2>
-                <p className="text-slate-400 text-center mb-8 text-sm max-w-[280px] font-kanit">กำหนดรหัส 4 หลักเพื่อเข้าใช้งานครั้งต่อไป<br />โดยไม่ต้องใช้ OTP อีก</p>
+                <h2 className="text-3xl font-black mb-2 text-white font-kanit">{firstPin ? 'ใส่ PIN อีกครั้ง' : 'ตั้งรหัส PIN 6 หลัก'}</h2>
+                <p className="text-slate-400 text-center mb-8 text-sm max-w-[280px] font-kanit">{firstPin ? 'ใส่รหัสเดิมให้ตรงกัน' : 'ใช้เข้าแอปครั้งต่อไป เลี่ยงเลขเรียงหรือเลขซ้ำ'}</p>
 
                 {authError && <div className="text-red-400 mb-4 text-sm font-kanit">⚠️ {authError}</div>}
 
-                <div className="flex gap-4 justify-center mb-8">
-                    {pinCode.map((digit, i) => (
-                        <input
-                            key={i}
-                            id={`setpin-${i}`}
-                            type="password"
-                            inputMode="numeric"
-                            maxLength={1}
-                            value={digit}
-                            onChange={e => {
-                                const val = e.target.value;
-                                if (isNaN(Number(val))) return;
-                                const newPin = [...pinCode];
-                                newPin[i] = val.substring(val.length - 1);
-                                setPinCode(newPin);
-                                if (val && i < 3) document.getElementById(`setpin-${i + 1}`)?.focus();
-                            }}
-                            className="w-14 h-16 bg-slate-900 rounded-2xl border-2 border-slate-700 text-3xl font-bold text-center outline-none focus:border-emerald-500 transition-colors"
-                        />
-                    ))}
-                </div>
+                <PinInput key={firstPin ? 'confirm' : 'first'} label={firstPin ? 'ใส่ PIN อีกครั้ง' : 'ตั้งรหัส PIN 6 หลัก'} value={pinCode} onChange={setPinCode} onComplete={handleSetPin} disabled={isLoading} />
 
                 <button
-                    onClick={handleSetPin}
-                    disabled={pinCode.join('').length < 4 || isLoading}
+                    onClick={() => handleSetPin(pinCode)}
+                    disabled={pinCode.length < PIN_LENGTH || isLoading}
                     className="w-full max-w-xs bg-[#A3FF3F] hover:bg-[#B7FF57] text-[#04070B] py-5 rounded-2xl font-black text-xl shadow-2xl shadow-emerald-500/20 active:scale-95 transition-all disabled:opacity-30 font-kanit"
                 >
-                    {isLoading ? 'กำลังบันทึก...' : 'ยืนยันรหัส PIN 4 หลัก'}
+                    {isLoading ? 'กำลังบันทึก...' : firstPin ? 'ยืนยันรหัส PIN' : 'ถัดไป'}
                 </button>
             </div>
         );
@@ -2166,7 +2270,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                 </div>
 
                 <div className="space-y-3 w-full">
-                    <button onClick={() => { setAuthStep('SETUP_PIN'); setPinCode(['', '', '', '', '', '']); }} className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-xl font-bold text-sm transition-colors shadow-lg">
+                    <button onClick={() => { setAuthStep('SETUP_PIN'); setPinCode(''); }} className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-xl font-bold text-sm transition-colors shadow-lg">
                         ตั้ง PIN ใหม่
                     </button>
                     <button onClick={() => setAuthStep('LOGIN')} className="w-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 py-3 rounded-xl font-bold text-sm transition-colors">
@@ -2178,230 +2282,64 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
     }
 
     // --- JOB OFFER / BUSY SCREEN ---
-    if (isBusy) {
+    const showOffer = hasNewJob && Boolean(activeJob || matchedRider);
+    if (isBusy || showOffer) {
+        const pickup = activeJob?.pickup || matchedRider?.location;
+        const destination = activeJob?.destination || matchedRider?.destination;
+        const target = tripPhase === 'TO_DEST' ? destination : pickup;
+        const distanceTo = (point?: Location | null) =>
+            driverData?.location && point ? formatDist(haversineKm(driverData.location.lat, driverData.location.lng, point.lat, point.lng)) : undefined;
+
+        if (showOffer) {
+            return (
+                <JobOffer
+                    pickupAddress={activeJob?.pickup.address}
+                    destinationAddress={activeJob?.destination.address?.includes('แจ้งคนขับเมื่อขึ้นรถ') ? undefined : activeJob?.destination.address}
+                    passengerName={activeJob?.passengerName}
+                    message={activeJob?.message || matchedRider?.message}
+                    pickupDistance={distanceTo(pickup)}
+                    tripDistance={activeJob?.distanceKm ? `ระยะทาง ~${formatDist(activeJob.distanceKm)}` : undefined}
+                    fare={activeJob?.fare}
+                    metered={activeJob?.serviceType === 'TAXI'}
+                    expiresAt={offerExpiresAt}
+                    onAccept={handleAcceptJob}
+                    onReject={handleRejectJob}
+                    onExpire={handleExpiredOffer}
+                />
+            );
+        }
+
         return (
-            <div className="flex flex-col h-full bg-slate-950 text-white font-sans relative">
-                {hasNewJob ? (
-                    // NEW JOB MODAL
-                    <div className="absolute inset-0 z-50 flex flex-col bg-slate-900/95 backdrop-blur-md p-6 animate-in slide-in-from-bottom-10 duration-300">
-                        <div className="flex-1 flex flex-col justify-center items-center text-center">
-                            <div className="w-24 h-24 bg-emerald-500 rounded-full flex items-center justify-center text-5xl mb-6 shadow-[0_0_30px_rgba(16,185,129,0.4)] animate-bounce">
-                                🔔
-                            </div>
-                            <div className="text-emerald-400 font-bold text-3xl mb-2 tracking-wide">งานใหม่!</div>
-                            <div className="text-slate-400 text-sm mb-8">
-                                {(() => {
-                                    if (driverData?.location && activeJob) {
-                                        return `ผู้โดยสารอยู่ห่างออกไป ${formatDist(haversineKm(driverData.location.lat, driverData.location.lng, activeJob.pickup.lat, activeJob.pickup.lng))}`;
-                                    }
-                                    if (activeJob) return `ระยะทางทริป ~${formatDist(activeJob.distanceKm)}`;
-                                    return 'มีผู้โดยสารเรียกรถ';
-                                })()}
-                            </div>
-
-                            {/* Job Details Card (real dispatch data) */}
-                            <div className="w-full bg-slate-800 rounded-3xl p-6 border border-slate-700 shadow-2xl mb-8">
-                                {/* Fare & Distance Overview Pill */}
-                                {(activeJob?.fare || activeJob?.distanceKm) && (
-                                    <div className="bg-slate-900/90 border border-slate-700 rounded-2xl p-3 mb-5 flex items-center justify-between text-left">
-                                        <div>
-                                            <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                                                {activeJob?.serviceType === 'TAXI' ? 'ประมาณการมิเตอร์' : 'ค่าบริการ'}
-                                            </div>
-                                            <div className="text-xl font-black text-amber-400">
-                                                ฿{activeJob?.fare || 0}
-                                                {activeJob?.serviceType === 'TAXI' && <span className="text-xs font-normal text-slate-400 ml-1">(ตามมิเตอร์จริง)</span>}
-                                            </div>
-                                        </div>
-                                        {activeJob?.distanceKm ? (
-                                            <div className="text-right">
-                                                <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">ระยะทาง</div>
-                                                <div className="text-sm font-bold text-white">~{formatDist(activeJob.distanceKm)}</div>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                )}
-
-                                <div className="flex items-start gap-4 mb-6 text-left">
-                                    <div className="w-12 h-12 rounded-full bg-blue-900/30 flex items-center justify-center text-blue-400 text-2xl shrink-0">📍</div>
-                                    <div>
-                                        <div className="text-xs text-slate-500 uppercase font-bold tracking-wider mb-1">รับที่ (Pickup)</div>
-                                        <div className="font-bold text-xl text-white leading-tight">{activeJob?.pickup.address || 'ดูหมุดบนแผนที่'}</div>
-                                        <div className="text-xs text-slate-400 mt-1">ผู้โดยสาร: {activeJob?.passengerName || 'คุณลูกค้า'}</div>
-                                    </div>
-                                </div>
-                                <div className="flex items-start gap-4 mb-6 text-left">
-                                    <div className="w-12 h-12 rounded-full bg-violet-900/30 flex items-center justify-center text-violet-400 text-2xl shrink-0">🏁</div>
-                                    <div>
-                                        <div className="text-xs text-slate-500 uppercase font-bold tracking-wider mb-1">ส่งที่ (Destination)</div>
-                                        <div className="font-bold text-lg text-white leading-tight">
-                                            {activeJob?.destination.address?.includes('แจ้งคนขับเมื่อขึ้นรถ')
-                                                ? '⚡ ผู้โดยสารแจ้งปลายทางเมื่อขึ้นรถ (คิดตามมิเตอร์)'
-                                                : activeJob?.destination.address || 'ดูหมุดบนแผนที่'}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="flex items-start gap-4 text-left">
-                                    <div className="w-12 h-12 rounded-full bg-purple-900/30 flex items-center justify-center text-purple-400 text-2xl shrink-0">💬</div>
-                                    <div>
-                                        <div className="text-xs text-slate-500 uppercase font-bold tracking-wider mb-1">ข้อความ</div>
-                                        <div className="text-sm text-white italic">{activeJob?.message ? `"${activeJob.message}"` : '"เงินสด / โอน"'}</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {activeJob && (
-                                <a
-                                    href={buildGoogleMapsUrl(activeJob.pickup.lat, activeJob.pickup.lng)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="w-full mb-3 bg-blue-600 hover:bg-blue-500 py-4 rounded-2xl font-bold text-lg text-white transition-colors flex items-center justify-center gap-2"
-                                >
-                                    🧭 เปิดนำทางไปจุดรับ (ฟรี)
-                                </a>
-                            )}
-
-                            {/* Action Buttons */}
-                            <div className="w-full space-y-3">
-                                <button
-                                    onClick={handleAcceptJob}
-                                    className="w-full bg-emerald-500 hover:bg-emerald-400 py-5 rounded-2xl font-bold text-2xl shadow-lg shadow-emerald-900/50 animate-pulse text-white transition-colors"
-                                >
-                                    รับงาน (Accept)
-                                </button>
-                                <button
-                                    onClick={handleRejectJob}
-                                    className="w-full bg-slate-800 hover:bg-slate-700 py-4 rounded-xl font-bold text-slate-400 transition-colors"
-                                >
-                                    ปฏิเสธ (Ignore)
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    // IN RIDE / NAVIGATION
-                    <div className="flex flex-col h-full">
-                        {/* Top Status Bar (phase-aware) */}
-                        <div className="bg-emerald-600 p-6 rounded-b-[2rem] shadow-lg z-10 relative overflow-hidden">
-                            <div className="absolute top-0 right-0 p-4 opacity-20 text-8xl rotate-12 -mr-4 -mt-4">
-                                {activeJob?.serviceType === 'TAXI' ? '🚕' : '🛵'}
-                            </div>
-                            <div className="relative z-10">
-                                <h2 className="text-2xl font-bold mb-1">
-                                    {tripPhase === 'TO_PICKUP' ? 'กำลังไปรับผู้โดยสาร' : 'กำลังไปส่งผู้โดยสาร'}
-                                </h2>
-                                <div className="flex items-center gap-2 text-emerald-100 text-sm">
-                                    <span className="bg-white/20 px-2 py-0.5 rounded text-xs">Navigation</span>
-                                    <span>
-                                        {(() => {
-                                            const target = tripPhase === 'TO_PICKUP' ? activeJob?.pickup : activeJob?.destination;
-                                            if (driverData?.location && target) {
-                                                return `อีก ~${formatDist(haversineKm(driverData.location.lat, driverData.location.lng, target.lat, target.lng))}`;
-                                            }
-                                            return activeJob ? `ระยะทางทริป ~${formatDist(activeJob.distanceKm)}` : '';
-                                        })()}
-                                    </span>
-                                </div>
-                                {(() => {
-                                    const target = tripPhase === 'TO_PICKUP' ? activeJob?.pickup : activeJob?.destination;
-                                    if (!target) return null;
-                                    return (
-                                        <a
-                                            href={buildGoogleMapsUrl(target.lat, target.lng)}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="mt-3 inline-flex items-center gap-2 bg-white text-emerald-700 font-black px-5 py-3 rounded-2xl text-base shadow-lg active:scale-95 transition-transform"
-                                        >
-                                            🧭 นำทางด้วย Google Maps (ฟรี)
-                                        </a>
-                                    );
-                                })()}
-                            </div>
-                        </div>
-
-                        {/* Real Map View */}
-                        <div className="flex-1 relative">
-                            <LiveMapView
-                                myLocation={driverData?.location || null}
-                                pickupLocation={matchedRider?.location || null}
-                                destinationLocation={matchedRider?.destination || null}
-                                userType="DRIVER"
-                                showRoute={true}
-                            />
-
-                            {offRouteAlert?.active && (
-                                <div
-                                    role="alert"
-                                    aria-live="assertive"
-                                    className="absolute top-4 left-4 right-4 z-[1002] bg-red-600 text-white rounded-xl px-4 py-3 shadow-xl flex items-start gap-3"
-                                >
-                                    <span className="text-lg shrink-0" aria-hidden="true">⚠️</span>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="font-black text-sm">คุณออกนอกเส้นทางที่แนะนำ</div>
-                                        <div className="text-[11px] text-red-100 mt-0.5">
-                                            ห่างจากเส้นทางประมาณ{' '}
-                                            {offRouteAlert.distanceM >= 1000
-                                                ? `${(offRouteAlert.distanceM / 1000).toFixed(1)} กม.`
-                                                : `${Math.round(offRouteAlert.distanceM)} ม.`}
-                                            {' '}• โปรดกลับเข้าสู่เส้นทางหรือแจ้งผู้โดยสาร
-                                        </div>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setOffRouteAlert(null)}
-                                        aria-label="ปิดการแจ้งเตือน"
-                                        className="shrink-0 text-white/80 hover:text-white font-bold px-2"
-                                    >
-                                        ✕
-                                    </button>
-                                </div>
-                            )}
-
-                            {/* Controls Overlay */}
-                            <div className="absolute bottom-4 left-4 right-4 space-y-2 z-[1001]">
-                                <div className="bg-slate-900/95 backdrop-blur p-4 rounded-2xl border border-slate-700 flex items-center justify-between">
-                                    <div className="flex items-center gap-3">
-                                        <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center text-lg">👤</div>
-                                        <div>
-                                            <div className="font-bold text-sm">{activeJob?.passengerName || 'คุณลูกค้า'}</div>
-                                            <div className="text-xs text-emerald-400">{matchedRider?.message || 'เงินสด / โอน'}</div>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <button
-                                            onClick={handleChat}
-                                            className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center shadow-lg hover:bg-blue-500 active:scale-95 transition-transform"
-                                        >
-                                            💬
-                                        </button>
-                                        <button
-                                            onClick={handlePrivacyCall}
-                                            className="w-10 h-10 bg-emerald-600 rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-500 active:scale-95 transition-transform"
-                                        >
-                                            📞
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="flex gap-2">
-                                    <button onClick={handleRejectJob} className="flex-1 bg-slate-800 hover:bg-red-900/50 py-4 rounded-xl font-bold text-red-400 text-sm transition-colors border border-slate-700">ยกเลิก</button>
-                                    {tripPhase === 'TO_PICKUP' ? (
-                                        <button onClick={handleArrivedPickup} className="flex-[2] bg-amber-400 hover:bg-amber-300 text-slate-900 py-4 rounded-xl font-bold text-base shadow-lg transition-colors">ถึงจุดรับแล้ว</button>
-                                    ) : (
-                                        <button onClick={handleCompleteJob} className="flex-[2] bg-slate-100 hover:bg-white text-slate-900 py-4 rounded-xl font-bold text-lg shadow-lg transition-colors">ส่งถึงที่หมาย (จบงาน)</button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* SOS Button */}
+            <div className="relative h-full bg-slate-950 text-white font-sans">
+                <ActiveTrip
+                    phase={tripPhase}
+                    distance={tripPhase === 'AT_PICKUP' ? undefined : distanceTo(target)}
+                    address={tripPhase === 'TO_DEST' ? activeJob?.destination.address : activeJob?.pickup.address}
+                    navigateUrl={target && tripPhase !== 'AT_PICKUP' ? buildGoogleMapsUrl(target.lat, target.lng) : undefined}
+                    passengerName={activeJob?.passengerName}
+                    message={activeJob?.message || matchedRider?.message}
+                    offRoute={offRouteAlert?.active ? formatDist(offRouteAlert.distanceM / 1000) : null}
+                    onDismissOffRoute={() => setOffRouteAlert(null)}
+                    onChat={handleChat}
+                    onCancel={confirmCancelTrip}
+                    onNext={tripPhase === 'TO_PICKUP' ? handleArrivedPickup : tripPhase === 'AT_PICKUP' ? handleStartTrip : confirmCompleteJob}
+                    map={
+                        <>
+                        <LiveMapView
+                            myLocation={driverData?.location || null}
+                            pickupLocation={matchedRider?.location || null}
+                            destinationLocation={matchedRider?.destination || null}
+                            userType="DRIVER"
+                            showRoute={true}
+                        />
                 <SOSButton
                     userId={driverData?.id || 'driver'}
                     userType="DRIVER"
                     tripId={currentTripId}
                     currentLocation={driverData?.location || null}
+                />
+                        </>
+                    }
                 />
 
                 {/* Chat Modal */}
@@ -2418,6 +2356,80 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         );
     }
 
+    const homeHeader = {
+        name: driverData?.name || regForm.name || 'พาร์ทเนอร์คนขับ',
+        plate: driverData?.plate || regForm.plate || undefined,
+        photoUrl: driverData?.photoUrl || regForm.profilePic,
+        onSound: () => setIsSoundModalOpen(true),
+        onVehicle: () => setIsVehicleManagerOpen(true),
+    };
+    const performanceOverlay = showPerformance && (
+        <div className="absolute inset-0 z-[60] bg-slate-950 flex flex-col text-white animate-in slide-in-from-right duration-300">
+                    <div className="p-4 border-b border-slate-900 flex items-center justify-between">
+                        <button onClick={() => setShowPerformance(false)} aria-label="กลับ" className="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center text-slate-400">←</button>
+                        <h2 className="text-xl font-bold">ผลการทำงาน</h2>
+                        <div className="w-10"></div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                        {/* Real Earnings Card */}
+                        <div className="bg-slate-900 p-6 rounded-3xl border border-slate-800">
+                            <div className="text-xs text-slate-400 uppercase font-bold tracking-wider mb-2">เที่ยวงานสะสมทั้งหมด</div>
+                            <div className="text-4xl font-black text-emerald-400 mb-2">
+                                {Number(driverData?.totalTrips ?? 0).toLocaleString()} เที่ยว
+                            </div>
+                        </div>
+
+                        {/* Stats Grid */}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+                                <div className="text-xs text-slate-400 uppercase mb-1">งานที่สำเร็จ</div>
+                                <div className="text-2xl font-bold text-white">{driverData?.totalTrips ?? 0} เที่ยว</div>
+                            </div>
+                            <div className="bg-slate-900 p-4 rounded-2xl border border-slate-800">
+                                <div className="text-xs text-slate-400 uppercase mb-1">คะแนนรีวิว</div>
+                                <div className="text-2xl font-bold text-yellow-400">{driverData?.rating?.toFixed(1) || '5.0'} ⭐</div>
+                            </div>
+                        </div>
+
+                        {/* Recent History List */}
+                        <div className="space-y-4">
+                            <div className="flex justify-between items-center px-1">
+                                <h3 className="text-sm font-bold text-slate-400">ประวัติการวิ่งงานล่าสุด</h3>
+                                <span className="text-xs text-slate-400 font-mono">10 รายการล่าสุด</span>
+                            </div>
+
+                            {isLoadingTrips ? (
+                                <div className="p-8 text-center text-slate-400 text-xs">กำลังโหลดประวัติ...</div>
+                            ) : driverTrips.length === 0 ? (
+                                <div className="p-8 bg-slate-900/40 rounded-2xl border border-slate-900 text-center text-slate-400 text-xs">
+                                    🛵 ยังไม่มีประวัติการวิ่งงาน เริ่มรับงานเที่ยวแรกได้เลย
+                                </div>
+                            ) : (
+                                driverTrips.map((job, i) => (
+                                    <div key={job.id || i} className="bg-slate-900/50 p-4 rounded-2xl border border-slate-900 flex justify-between items-center">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-xs">🛵</div>
+                                            <div className="text-left">
+                                                <div className="text-sm font-bold text-white truncate max-w-[180px]">
+                                                    {job.dest_address || job.pickup_address || 'ทริปการเดินทาง'}
+                                                </div>
+                                                <div className="text-xs text-slate-400">
+                                                    {job.completed_at ? new Date(job.completed_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : 'เมื่อสักครู่'} • {job.passenger_name || 'ผู้โดยสาร'}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <div className="text-xs text-emerald-500/80 font-bold uppercase">{job.status}</div>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+    );
+
     // --- ONLINE / SCANNING ---
     if (isOnline) {
         return (
@@ -2428,7 +2440,8 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         <div className="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-6 shadow-2xl relative">
                             <button
                                 onClick={() => setShowScoreInfo(false)}
-                                className="absolute top-4 right-4 text-slate-500 hover:text-white"
+                                aria-label="ปิด"
+                                className="absolute top-2 right-2 text-slate-200"
                             >✕</button>
 
                             <h3 className="text-xl font-bold text-white mb-1">คะแนนคิวของคุณ</h3>
@@ -2476,7 +2489,7 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                                             <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
                                                 <div className="h-full bg-amber-500" style={{ width: `${Math.max(10, 100 - (driverData.totalTrips * 5))}%` }}></div>
                                             </div>
-                                            <div className="text-[10px] text-slate-500 text-right mt-0.5">*ยิ่งงานน้อย ยิ่งได้แต้มเยอะ</div>
+                                            <div className="text-xs text-slate-400 text-right mt-0.5">*ยิ่งงานน้อย ยิ่งได้แต้มเยอะ</div>
                                         </div>
 
                                         {/* 4. Rating */}
@@ -2501,125 +2514,19 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                     </div>
                 )}
 
-                <div className="bg-slate-900 border-b border-slate-800 p-6 shadow-xl z-20">
-                    <div className="flex justify-between items-center mb-6">
-                        <div className="flex items-center gap-3">
-                            <div className="w-12 h-12 bg-slate-800 rounded-full border-2 border-emerald-500 overflow-hidden relative flex items-center justify-center font-bold text-white text-lg">
-                                {driverData?.photoUrl || regForm.profilePic ? (
-                                    <img src={driverData?.photoUrl || regForm.profilePic || ''} className="w-full h-full object-cover" />
-                                ) : (
-                                    <span>{(driverData?.name || regForm.name || 'G')[0]}</span>
-                                )}
-                                <div className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 rounded-full border-2 border-slate-900"></div>
-                            </div>
-                            <div>
-                                <div className="font-bold text-white text-lg">{driverData?.name || regForm.name || 'พาร์ทเนอร์คนขับ'}</div>
-                                <div className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-900/30 px-2 py-0.5 rounded-full w-fit">
-                                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span> ออนไลน์
-                                </div>
-                                <div className="mt-1 text-[9px] font-bold text-emerald-500/80 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md w-fit">
-                                    {driverData?.plate ? `${driverData.plate} • ` : ''}{commissionHeadlineLabel}
-                                </div>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => setIsSoundModalOpen(true)}
-                                className="bg-slate-800 hover:bg-slate-750 text-amber-400 p-2 rounded-xl border border-slate-700/80 transition-colors flex items-center justify-center text-base active:scale-95"
-                                title="ตั้งค่าเสียงแจ้งเตือน"
-                            >
-                                🔔
-                            </button>
-                            <button
-                                onClick={() => setIsVehicleManagerOpen(true)}
-                                className="bg-slate-800 hover:bg-slate-750 text-[#A3FF3F] p-2 rounded-xl border border-slate-700/80 transition-colors flex items-center justify-center text-base active:scale-95"
-                                title="รถและบริการ (วิน / แท็กซี่)"
-                            >
-                                🚗
-                            </button>
-                            <button onClick={handleStopWork} className="bg-red-500/10 hover:bg-red-500/20 text-red-400 px-4 py-2 rounded-xl text-xs font-bold border border-red-500/20 transition-colors">
-                                พักงาน
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="bg-slate-800/50 p-3 rounded-2xl border border-slate-700/50 flex flex-col items-center">
-                            <div className="text-[10px] text-slate-400 uppercase tracking-wide mb-1">คะแนนดาว</div>
-                            <div className="text-2xl font-bold text-yellow-400 flex items-center gap-1">
-                                <span>{driverData?.rating?.toFixed(1) || '5.0'}</span>
-                                <span className="text-sm text-yellow-500/50">⭐</span>
-                            </div>
-                        </div>
-                        <div className="bg-slate-800/50 p-3 rounded-2xl border border-slate-700/50 flex flex-col items-center">
-                            <div className="text-[10px] text-slate-400 uppercase tracking-wide mb-1">งานสะสม</div>
-                            <div className="text-2xl font-bold text-white">{driverData?.totalTrips ?? 0} <span className="text-xs font-normal text-slate-500">เที่ยว</span></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
-                    {/* Radar Animation */}
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="w-[500px] h-[500px] border border-emerald-500/5 rounded-full absolute animate-ping" style={{ animationDuration: '4s' }}></div>
-                        <div className="w-[350px] h-[350px] border border-emerald-500/10 rounded-full absolute animate-ping" style={{ animationDuration: '4s', animationDelay: '1s' }}></div>
-                        <div className="w-[200px] h-[200px] border border-emerald-500/20 rounded-full absolute animate-ping" style={{ animationDuration: '4s', animationDelay: '2s' }}></div>
-                    </div>
-
-                    <div className="w-40 h-40 rounded-full bg-slate-900 shadow-2xl shadow-emerald-900/20 flex items-center justify-center text-6xl mb-8 relative z-10 border-4 border-slate-800">
-                        📡
-                        <div className="absolute -bottom-4 bg-emerald-600 text-white text-xs font-bold px-4 py-1.5 rounded-full shadow-lg border-4 border-slate-950">
-                            Scanning...
-                        </div>
-                    </div>
-
-                    <h3 className="text-2xl font-bold text-white mb-2">กำลังค้นหางาน</h3>
-                    <p className="text-sm text-slate-400 max-w-[200px] mx-auto leading-relaxed">
-                        ระบบกำลังจับคู่ผู้โดยสารในระยะใกล้เคียง<br />กรุณาเปิดหน้านี้ค้างไว้
-                    </p>
-
-                    {/* Live Demand Heatmap entry (roaming drivers) */}
-                    <button
-                        onClick={() => setShowDemandHeatmap(true)}
-                        className="mt-6 relative z-10 bg-gradient-to-r from-orange-500 to-red-500 hover:brightness-110 text-white font-black px-6 py-3 rounded-2xl shadow-lg shadow-red-900/40 flex items-center gap-2 active:scale-95 transition-transform"
-                    >
-                        🔥 ดูโซนผู้โดยสารหนาแน่น
-                    </button>
-
-                    <div className="mt-12 bg-slate-900 p-5 rounded-2xl border border-slate-800 w-full max-w-xs shadow-xl relative overflow-hidden group">
-                        <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500"></div>
-                        <div className="flex justify-between items-center mb-3 border-b border-slate-800 pb-3">
-                            <span className="text-xs font-bold text-slate-400 uppercase">ตำแหน่งคิว (Queue)</span>
-                            <span className="text-emerald-400 font-bold bg-emerald-900/20 px-2 py-1 rounded text-xs">{queueData.winName || regForm.winName || 'วินประจำ'}</span>
-                        </div>
-                        <div className="flex justify-between items-end relative">
-                            <div className="text-left">
-                                <div className="text-3xl font-bold text-white">{queueData.status === 'ROAMING' ? 'อิสระ' : `#${queueData.position ?? 1}`}</div>
-                                <div className="text-[10px] text-slate-500">{queueData.status === 'ROAMING' ? 'รับงานอิสระ' : `จากทั้งหมด ${queueData.totalDrivers || 1} คัน`}</div>
-                            </div>
-                            <div className="text-right">
-                                <div className="text-xs text-slate-400">เวลารอสะสม</div>
-                                <div className="font-mono text-emerald-400">
-                                    {(() => {
-                                        const now = Date.now();
-                                        const elapsedSec = Math.max(0, Math.floor((now - (driverData?.joinedQueueTime || now)) / 1000));
-                                        const mins = Math.floor(elapsedSec / 60);
-                                        const secs = elapsedSec % 60;
-                                        return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-                                    })()} <span className="text-[10px] text-slate-600">นาที</span>
-                                </div>
-                            </div>
-
-                            {/* INFO BUTTON */}
-                            <button
-                                onClick={() => setShowScoreInfo(true)}
-                                className="absolute -top-10 right-0 bg-slate-800 hover:bg-slate-700 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs border border-slate-600 shadow-lg"
-                            >
-                                i
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <OnlineHome
+                    {...homeHeader}
+                    queue={queueData}
+                    joinedAt={driverData?.joinedQueueTime}
+                    rating={driverData?.rating}
+                    trips={driverData?.totalTrips}
+                    feeNote={commissionHeadlineLabel}
+                    onScore={() => setShowScoreInfo(true)}
+                    onHeatmap={() => setShowDemandHeatmap(true)}
+                    onStats={() => setShowPerformance(true)}
+                    onStop={confirmStopWork}
+                />
+                {performanceOverlay}
 
                 {/* Live Demand Heatmap overlay */}
                 {showDemandHeatmap && (
@@ -2647,13 +2554,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
 
     // --- DASHBOARD / OFFLINE VIEW ---
     return (
-        <div className="flex flex-col h-full bg-slate-950 text-white items-center justify-center p-8 text-center font-sans relative">
+        <div className="relative h-full bg-slate-950 text-white font-sans">
 
             {/* QR Code Modal */}
             {showQrModal && (
                 <div className="absolute inset-0 z-50 bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
                     <div className="bg-white w-full max-w-sm rounded-3xl p-8 text-center relative shadow-2xl border border-slate-200">
-                        <button onClick={() => setShowQrModal(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl">✕</button>
+                        <button onClick={() => setShowQrModal(false)} aria-label="ปิด" className="absolute top-2 right-2 text-slate-600 hover:text-slate-600 text-2xl">✕</button>
                         <h3 className="text-xl font-bold text-slate-900 mb-2">ชวนลูกค้าใช้งาน</h3>
                         <p className="text-slate-500 text-xs mb-6">ให้ผู้โดยสารสแกนเพื่อเรียกวินผ่านแอป</p>
 
@@ -2671,191 +2578,37 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
                         </div>
 
                         <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mb-6">
-                            <div className="text-[10px] text-slate-400 uppercase font-bold">รหัสแนะนำของคุณ</div>
+                            <div className="text-xs text-slate-600 font-bold">รหัสแนะนำของคุณ</div>
                             <div className="text-2xl font-mono font-bold text-slate-800 tracking-widest">{driverData?.id || '—'}</div>
                         </div>
 
-                        <button onClick={handleShareQR} className="w-full bg-[#06C755] text-white font-bold py-3 rounded-xl shadow-lg hover:bg-[#05b54d] transition-colors flex items-center justify-center gap-2">
+                        <button onClick={handleShareQR} className="w-full bg-[#06C755] text-slate-950 font-bold py-3 rounded-xl shadow-lg hover:bg-[#05b54d] transition-colors flex items-center justify-center gap-2">
                             <span>📤</span> แชร์ลิงก์ (Share)
                         </button>
                     </div>
                 </div>
             )}
 
-            {/* Sound Settings Button */}
-            <div className="absolute top-6 left-6 flex items-center gap-2 z-20">
-                <button
-                    type="button"
-                    onClick={() => setIsSoundModalOpen(true)}
-                    className="p-3 bg-slate-900/90 hover:bg-slate-800 border border-slate-750 text-amber-400 rounded-2xl shadow-lg flex items-center gap-1.5 transition active:scale-95 text-xs font-semibold"
-                    title="ตั้งค่าเสียงแจ้งเตือน"
-                >
-                    <span className="text-base">🔔</span>
-                    <span className="hidden sm:inline">ตั้งค่าเสียง</span>
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setIsVehicleManagerOpen(true)}
-                    className="p-3 bg-slate-900/90 hover:bg-slate-800 border border-slate-750 text-[#A3FF3F] rounded-2xl shadow-lg flex items-center gap-1.5 transition active:scale-95 text-xs font-semibold"
-                    title="รถและบริการ (วิน / แท็กซี่)"
-                >
-                    <span className="text-base">🚗</span>
-                    <span className="hidden sm:inline">รถและบริการ</span>
-                </button>
-            </div>
-
-            <div className="absolute top-6 right-6">
-                <div className="w-12 h-12 rounded-full bg-slate-900 border border-slate-800 overflow-hidden shadow-lg flex items-center justify-center font-bold text-white text-base">
-                    {driverData?.photoUrl || regForm.profilePic ? (
-                        <img src={driverData?.photoUrl || regForm.profilePic || ''} className="w-full h-full object-cover" />
-                    ) : (
-                        <span>{(driverData?.name || regForm.name || 'G')[0]}</span>
-                    )}
-                </div>
-            </div>
-
-            <div className="w-48 h-48 bg-slate-900 rounded-full flex items-center justify-center mb-8 relative shadow-inner border border-slate-800">
-                <div className="text-7xl opacity-30 grayscale">😴</div>
-                <div className="absolute bottom-2 right-6 w-8 h-8 bg-red-500 border-4 border-slate-950 rounded-full shadow-lg"></div>
-            </div>
-
-            <div className="text-2xl font-bold text-white mb-1">
-                {driverData?.name || regForm.name || 'พาร์ทเนอร์คนขับ'}
-            </div>
-            <div className="text-xs text-slate-400 mb-4">
-                ทะเบียน: {driverData?.plate || regForm.plate || 'ยังไม่ระบุ'} • {queueData.winName || regForm.winName || 'วินประจำ'}
-            </div>
-
-            <div className="flex items-center gap-2 mb-8 bg-emerald-950/30 px-4 py-2 rounded-2xl border border-emerald-500/20">
-                <span className="text-emerald-500 text-lg">💰</span>
-                <span className="text-xs font-bold text-emerald-400 tracking-wide uppercase">{offlineCommissionBanner}</span>
-            </div>
-
-            <button
-                onClick={handleStartWork}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition-all py-6 rounded-3xl font-bold text-2xl shadow-lg shadow-emerald-900/40 text-white flex items-center justify-center gap-4 group"
-            >
-                <div className="w-4 h-4 bg-white rounded-full animate-pulse group-hover:scale-110 transition-transform"></div>
-                เริ่มงาน (Go Online)
-            </button>
-
-            {/* LINE NOTIFY CONNECTION */}
-            <div className="mt-6 w-full max-w-xs space-y-3">
-                <div className="text-xs text-slate-500 font-bold text-left uppercase tracking-wider">เครื่องมือ (Tools)</div>
-
-                {isLineConnected ? (
-                    <div className="bg-emerald-900/20 border border-emerald-900/50 p-3 rounded-xl flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <span className="text-green-500 text-xl">✅</span>
-                            <span className="text-emerald-400 text-sm font-bold">LINE Notify Connected</span>
-                        </div>
-                        <button onClick={() => setIsLineConnected(false)} className="text-[10px] text-slate-500 underline">ยกเลิก</button>
-                    </div>
-                ) : (
-                    <button
-                        onClick={handleConnectLine}
-                        className="w-full bg-[#06C755] hover:bg-[#05b54d] text-white p-3 rounded-xl flex items-center justify-center gap-2 shadow-lg transition-all border border-[#06C755]/50"
-                    >
-                        <span className="font-bold text-xl">LINE</span>
-                        <span className="text-sm font-bold">เชื่อมต่อ LINE Notify</span>
-                    </button>
-                )}
-
-                {/* NEW QR SHARE BUTTON */}
-                <button
-                    onClick={() => setShowQrModal(true)}
-                    className="w-full bg-slate-800 hover:bg-slate-700 text-white p-3 rounded-xl flex items-center justify-center gap-2 shadow-lg transition-all border border-slate-700"
-                >
-                    <span className="text-xl">📲</span>
-                    <span className="text-sm font-bold">QR Code รับผู้โดยสาร</span>
-                </button>
-            </div>
-
-            {/* PERFORMANCE SUMMARY CARD */}
-            <div 
-                onClick={() => setShowPerformance(true)}
-                className="mt-8 grid grid-cols-2 gap-4 w-full text-center cursor-pointer group"
-            >
-                <div className="bg-slate-900/50 hover:bg-slate-900 p-4 rounded-2xl border border-slate-800 transition-colors">
-                    {/* No earnings on the driver screen (product rule); show trips instead. */}
-                    <div className="font-bold text-2xl text-emerald-400">{Number(driverData?.totalTrips ?? 0).toLocaleString()}</div>
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-1">เที่ยวงานสะสม</div>
-                </div>
-                <div className="bg-slate-900/50 hover:bg-slate-900 p-4 rounded-2xl border border-slate-800 transition-colors">
-                    <div className="font-bold text-2xl text-slate-300 flex items-center justify-center gap-1">
-                        {driverData?.rating?.toFixed(1) || '5.0'} <span className="text-sm text-yellow-600">⭐</span>
-                    </div>
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-1">คะแนนเฉลี่ย</div>
-                </div>
-            </div>
-
-            {/* FULL PERFORMANCE OVERLAY */}
-            {showPerformance && (
-                <div className="absolute inset-0 z-[60] bg-slate-950 flex flex-col animate-in slide-in-from-right duration-300">
-                    <div className="p-6 border-b border-slate-900 flex items-center justify-between">
-                        <button onClick={() => setShowPerformance(false)} className="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center text-slate-400">←</button>
-                        <h2 className="text-xl font-bold">ผลการทำงาน & รายได้</h2>
-                        <div className="w-10"></div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                        {/* Real Earnings Card */}
-                        <div className="bg-slate-900 p-6 rounded-3xl border border-slate-800">
-                            <div className="text-xs text-slate-400 uppercase font-bold tracking-wider mb-2">เที่ยวงานสะสมทั้งหมด</div>
-                            <div className="text-4xl font-black text-emerald-400 mb-2">
-                                {Number(driverData?.totalTrips ?? 0).toLocaleString()} เที่ยว
-                            </div>
-                        </div>
-
-                        {/* Stats Grid */}
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="bg-slate-900 p-4 rounded-2xl border border-slate-800">
-                                <div className="text-[10px] text-slate-500 uppercase mb-1">งานที่สำเร็จ</div>
-                                <div className="text-2xl font-bold text-white">{driverData?.totalTrips ?? 0} เที่ยว</div>
-                            </div>
-                            <div className="bg-slate-900 p-4 rounded-2xl border border-slate-800">
-                                <div className="text-[10px] text-slate-500 uppercase mb-1">คะแนนรีวิว</div>
-                                <div className="text-2xl font-bold text-yellow-400">{driverData?.rating?.toFixed(1) || '5.0'} ⭐</div>
-                            </div>
-                        </div>
-
-                        {/* Recent History List */}
-                        <div className="space-y-4">
-                            <div className="flex justify-between items-center px-1">
-                                <h3 className="text-sm font-bold text-slate-400">ประวัติการวิ่งงานล่าสุด</h3>
-                                <span className="text-[10px] text-slate-500 font-mono">10 รายการล่าสุด</span>
-                            </div>
-
-                            {isLoadingTrips ? (
-                                <div className="p-8 text-center text-slate-500 text-xs">กำลังโหลดประวัติ...</div>
-                            ) : driverTrips.length === 0 ? (
-                                <div className="p-8 bg-slate-900/40 rounded-2xl border border-slate-900 text-center text-slate-500 text-xs">
-                                    🛵 ยังไม่มีประวัติการวิ่งงาน เริ่มรับงานเพื่อสร้างรายได้
-                                </div>
-                            ) : (
-                                driverTrips.map((job, i) => (
-                                    <div key={job.id || i} className="bg-slate-900/50 p-4 rounded-2xl border border-slate-900 flex justify-between items-center">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-xs">🛵</div>
-                                            <div className="text-left">
-                                                <div className="text-sm font-bold text-white truncate max-w-[180px]">
-                                                    {job.dest_address || job.pickup_address || 'ทริปการเดินทาง'}
-                                                </div>
-                                                <div className="text-[10px] text-slate-500">
-                                                    {job.completed_at ? new Date(job.completed_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : 'เมื่อสักครู่'} • {job.passenger_name || 'ผู้โดยสาร'}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <div className="text-[9px] text-emerald-500/80 font-bold uppercase">{job.status}</div>
-                                        </div>
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    </div>
-                </div>
+            <OfflineHome
+                {...homeHeader}
+                winName={queueData.winId ? queueData.winName : regForm.winName || 'ยังไม่ระบุ'}
+                rating={driverData?.rating}
+                trips={driverData?.totalTrips}
+                feeNote={offlineCommissionBanner}
+                onStats={() => setShowPerformance(true)}
+                onQr={() => setShowQrModal(true)}
+                onAccount={() => setIsAccountOpen(true)}
+                onStart={handleStartWork}
+            />
+            {isAccountOpen && (
+                <AccountSheet
+                    name={homeHeader.name}
+                    phone={phoneNumber || useAuthStore.getState().user?.phone || ''}
+                    onClose={() => setIsAccountOpen(false)}
+                    onLogout={handleLogout}
+                />
             )}
+            {performanceOverlay}
 
             {/* Sound & Notification Settings Modal */}
             <SoundSettingsModal isOpen={isSoundModalOpen} onClose={() => setIsSoundModalOpen(false)} />
@@ -2871,5 +2624,13 @@ const DriverApp: React.FC<DriverAppProps> = ({ driverData: initialDriverData, ma
         </div>
     );
 };
+
+// The message layer sits outside the screens, so it survives every early return above.
+const DriverApp: React.FC<DriverAppProps> = (props) => (
+    <>
+        <DriverScreens {...props} />
+        <FeedbackHost />
+    </>
+);
 
 export default DriverApp;

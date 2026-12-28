@@ -103,20 +103,20 @@ const TrackingView: React.FC = () => {
             <div className="text-xs text-slate-400 font-medium uppercase tracking-widest">คนขับของคุณ</div>
             <div className="text-xl font-black text-slate-900">{activeDriver.name}</div>
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-[10px] font-black bg-slate-100 text-slate-600 px-2 py-1 rounded-lg">{activeDriver.plate}</span>
-              <span className="text-[10px] text-amber-500 font-bold">⭐ {activeDriver.rating?.toFixed(1)}</span>
+              <span className="text-xs font-black bg-slate-100 text-slate-600 px-2 py-1 rounded-lg">{activeDriver.plate}</span>
+              <span className="text-xs text-amber-500 font-bold">⭐ {activeDriver.rating?.toFixed(1)}</span>
             </div>
           </div>
         </div>
 
         {/* Quick Messages */}
         <div className="mb-5">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">ส่งข้อความด่วน</p>
+          <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">ส่งข้อความด่วน</p>
           <div className="flex gap-2 flex-wrap">
             {['อยู่หน้าปากซอย 🛣️', 'รอใต้ตึก 🏢', 'รีบมาก 🔥'].map(msg => (
               <button
                 key={msg}
-                className="text-[11px] font-bold bg-slate-50 text-slate-700 px-3 py-2 rounded-xl border border-slate-100 hover:bg-green-50 hover:border-green-200 transition-all"
+                className="text-xs font-bold bg-slate-50 text-slate-700 px-3 py-2 rounded-xl border border-slate-100 hover:bg-green-50 hover:border-green-200 transition-all"
               >
                 {msg}
               </button>

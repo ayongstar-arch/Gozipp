@@ -171,9 +171,9 @@ export const SoundSettingsModal: React.FC<SoundSettingsModalProps> = ({ isOpen, 
                 step="0.05"
                 value={settings.volume}
                 onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                className="w-full accent-amber-500 h-2 bg-slate-700 rounded-lg cursor-pointer"
+                aria-label="ระดับเสียง" className="w-full accent-amber-500 h-2 bg-slate-700 rounded-lg cursor-pointer"
               />
-              <div className="flex justify-between text-[11px] text-slate-500">
+              <div className="flex justify-between text-xs text-slate-400">
                 <span>เบา</span>
                 <span>มาตรฐาน</span>
                 <span>ดังสุด (100%)</span>
@@ -195,7 +195,7 @@ export const SoundSettingsModal: React.FC<SoundSettingsModalProps> = ({ isOpen, 
               </div>
               <button
                 type="button"
-                onClick={handleToggleVibration}
+                onClick={handleToggleVibration} role="switch" aria-checked={settings.vibrationEnabled} aria-label="ระบบสั่น"
                 className={`w-12 h-6 rounded-full transition-colors relative flex items-center px-0.5 ${
                   settings.vibrationEnabled ? 'bg-amber-500' : 'bg-slate-700'
                 }`}
@@ -216,7 +216,7 @@ export const SoundSettingsModal: React.FC<SoundSettingsModalProps> = ({ isOpen, 
               </div>
               <button
                 type="button"
-                onClick={handleToggleWakeLock}
+                onClick={handleToggleWakeLock} role="switch" aria-checked={settings.wakeLockEnabled} aria-label="เปิดหน้าจอค้างไว้"
                 className={`w-12 h-6 rounded-full transition-colors relative flex items-center px-0.5 ${
                   settings.wakeLockEnabled ? 'bg-amber-500' : 'bg-slate-700'
                 }`}
@@ -238,7 +238,7 @@ export const SoundSettingsModal: React.FC<SoundSettingsModalProps> = ({ isOpen, 
                 </div>
                 <button
                   type="button"
-                  onClick={handleToggleVoice}
+                  onClick={handleToggleVoice} role="switch" aria-checked={settings.voiceAnnouncementEnabled} aria-label="เสียงพูดแจ้งงาน"
                   className={`w-12 h-6 rounded-full transition-colors relative flex items-center px-0.5 ${
                     settings.voiceAnnouncementEnabled ? 'bg-amber-500' : 'bg-slate-700'
                   }`}

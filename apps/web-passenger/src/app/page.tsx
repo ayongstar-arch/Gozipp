@@ -8,6 +8,7 @@ import QueueSystemSection from '@/components/landing/QueueSystemSection';
 import DriverBenefitsSection from '@/components/landing/DriverBenefitsSection';
 import PassengerBenefitsSection from '@/components/landing/PassengerBenefitsSection';
 import AppPreviewSection from '@/components/landing/AppPreviewSection';
+import PricingSection from '@/components/landing/PricingSection';
 import QrInviteSection from '@/components/landing/QrInviteSection';
 import FaqSection from '@/components/landing/FaqSection';
 import DownloadCtaSection from '@/components/landing/DownloadCtaSection';
@@ -63,6 +64,7 @@ export default function Home() {
       <DriverBenefitsSection />
       <PassengerBenefitsSection />
       <AppPreviewSection />
+      <PricingSection />
       <QrInviteSection />
       {/* TestimonialSection removed: its quotes were written in code, not from real users (audit F7). */}
       <FaqSection />

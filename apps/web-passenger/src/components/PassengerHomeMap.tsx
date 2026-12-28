@@ -12,6 +12,8 @@ interface PassengerHomeMapProps {
   triggerRecenter?: number;
   selectedService?: 'MOTO' | 'TAXI';
   isSearching?: boolean;
+  /** Number of drivers the server reports nearby; null while unknown (loading or offline). */
+  onNearbyCount?: (count: number | null) => void;
 }
 
 interface NearbyDriverMarker {
@@ -62,7 +64,7 @@ const MapController: React.FC<{ center: [number, number]; triggerRecenter?: numb
 
 // Custom DivIcon for User Location with pulsing radar rings & "คุณอยู่ที่นี่" tooltip
 const createUserIcon = (isSearching?: boolean) => {
-  const pulseColor = isSearching ? '#00e58b' : '#0088ff';
+  const pulseColor = isSearching ? '#00e58b' : '#0969da';
   const labelText = isSearching ? 'กำลังกวาดเรดาร์หารถใกล้สุด...' : 'คุณอยู่ที่นี่';
   return L.divIcon({
     className: 'gozipp-user-marker',
@@ -72,7 +74,7 @@ const createUserIcon = (isSearching?: boolean) => {
       <div style="position: relative; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;">
         <!-- Tooltip Badge -->
         <div style="position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 50;">
-          <div style="background: ${pulseColor}; color: ${isSearching ? '#041a12' : '#ffffff'}; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 6px; box-shadow: 0 4px 14px ${pulseColor}73; white-space: nowrap; font-family: inherit; letter-spacing: -0.2px;">
+          <div style="background: ${pulseColor}; color: ${isSearching ? '#041a12' : '#ffffff'}; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 6px; box-shadow: 0 4px 14px ${pulseColor}73; white-space: nowrap; font-family: inherit; letter-spacing: -0.2px;">
             ${labelText}
           </div>
           <div style="width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid ${pulseColor}; margin-top: -1px;"></div>
@@ -121,7 +123,7 @@ const createVehicleIcon = (distanceText: string, etaMins: number, serviceType: '
           ${vehicleSvg}
         </div>
         <!-- Distance & ETA Tag Pill -->
-        <div style="margin-left: -4px; background: ${pillBg}; color: ${pillText}; font-size: 10px; font-weight: 900; padding: 2.5px 8px; border-radius: 9999px; box-shadow: 0 2px 10px rgba(0,0,0,0.45); white-space: nowrap; border: 1.5px solid ${pillBorder}; font-family: inherit;">
+        <div style="margin-left: -4px; background: ${pillBg}; color: ${pillText}; font-size: 12px; font-weight: 900; padding: 2.5px 8px; border-radius: 9999px; box-shadow: 0 2px 10px rgba(0,0,0,0.45); white-space: nowrap; border: 1.5px solid ${pillBorder}; font-family: inherit;">
           ${escapeHtml(distanceText)} • ${Number(etaMins) || 0}น.
         </div>
       </div>
@@ -134,22 +136,16 @@ export default function PassengerHomeMap({
   triggerRecenter,
   selectedService = 'MOTO',
   isSearching = false,
+  onNearbyCount,
 }: PassengerHomeMapProps) {
   const userIcon = useMemo(() => createUserIcon(isSearching), [isSearching]);
   const [liveDrivers, setLiveDrivers] = useState<NearbyDriverMarker[]>([]);
-  const [roamingTick, setRoamingTick] = useState(0);
-
-  // Smooth roaming tick every 3.5 seconds so roaming taxis visually cruise along nearby roads
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setRoamingTick((t) => (t + 1) % 360);
-    }, 3500);
-    return () => clearInterval(timer);
-  }, []);
 
   // Poll real online nearby drivers from Backend Radar API (Zero-cost Socket/Redis Geo)
   useEffect(() => {
     let active = true;
+    setLiveDrivers([]);
+    onNearbyCount?.(null);
     const fetchNearby = async () => {
       try {
         const res = await fetch(
@@ -157,7 +153,8 @@ export default function PassengerHomeMap({
         );
         if (res.ok) {
           const data = await res.json();
-          if (active && Array.isArray(data) && data.length > 0) {
+          if (active && Array.isArray(data)) {
+            onNearbyCount?.(data.length);
             setLiveDrivers(
               data.map((d: any) => ({
                 id: d.id,
@@ -173,62 +170,24 @@ export default function PassengerHomeMap({
           }
         }
       } catch {
-        // Fallback to local radar simulation if offline
+        // Offline: show no drivers rather than guessing.
       }
-      if (active) setLiveDrivers([]);
+      if (active) {
+        setLiveDrivers([]);
+        onNearbyCount?.(null);
+      }
     };
 
     void fetchNearby();
-    const poll = setInterval(fetchNearby, 8000);
+    const pollMs = isSearching ? 10_000 : 30_000;
+    const poll = setInterval(() => {
+      if (!document.hidden) void fetchNearby();
+    }, pollMs);
     return () => {
       active = false;
       clearInterval(poll);
     };
-  }, [center.lat, center.lng, selectedService]);
-
-  // Combine real drivers from Redis or fallback to responsive roaming radar markers
-  const displayedDrivers = useMemo<NearbyDriverMarker[]>(() => {
-    if (liveDrivers.length > 0) return liveDrivers;
-
-    // In TAXI mode, simulate smooth cruising movement along urban streets around user
-    const drift = selectedService === 'TAXI' ? Math.sin(roamingTick * 0.45) * 0.00045 : 0;
-    const driftCos = selectedService === 'TAXI' ? Math.cos(roamingTick * 0.45) * 0.00045 : 0;
-
-    return [
-      {
-        id: `${selectedService}-1`,
-        lat: center.lat + 0.0032 + drift,
-        lng: center.lng - 0.0028 + driftCos,
-        distance: selectedService === 'TAXI' ? '550 ม.' : '1.2 กม.',
-        etaMins: 2,
-        serviceType: selectedService,
-      },
-      {
-        id: `${selectedService}-2`,
-        lat: center.lat + 0.0021 - driftCos,
-        lng: center.lng + 0.0026 + drift,
-        distance: '850 ม.',
-        etaMins: 2,
-        serviceType: selectedService,
-      },
-      {
-        id: `${selectedService}-3`,
-        lat: center.lat - 0.0016 + drift,
-        lng: center.lng + 0.0036 - driftCos,
-        distance: '600 ม.',
-        etaMins: 1,
-        serviceType: selectedService,
-      },
-      {
-        id: `${selectedService}-4`,
-        lat: center.lat - 0.0035 - drift,
-        lng: center.lng - 0.003 + driftCos,
-        distance: '1.4 กม.',
-        etaMins: 3,
-        serviceType: selectedService,
-      },
-    ];
-  }, [liveDrivers, center.lat, center.lng, selectedService, roamingTick]);
+  }, [center.lat, center.lng, selectedService, isSearching, onNearbyCount]);
 
   return (
     <div className="w-full h-full relative bg-[#1c1d1e] overflow-hidden">
@@ -237,16 +196,20 @@ export default function PassengerHomeMap({
         zoom={15}
         scrollWheelZoom={true}
         zoomControl={false}
-        attributionControl={false}
-        className="w-full h-full"
-        style={{ width: '100%', height: '100%', background: '#1c1d1e' }}
+        attributionControl={true}
+        className="w-full h-full gozipp-osm-dark"
+        style={{ width: '100%', height: '100%', background: '#0f172a' }}
       >
         <MapController center={[center.lat, center.lng]} triggerRecenter={triggerRecenter} />
 
-        {/* ESRI World Dark Gray Canvas: High-speed, 100% Free, ZERO Watermark */}
+        {/* OpenStreetMap Standard Tiles: 0 THB, Thai street labels up to zoom 19, On-Demand Loading */}
         <TileLayer
-          url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-          maxZoom={16}
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          maxZoom={19}
+          updateWhenIdle={true}
+          updateWhenZooming={false}
+          keepBuffer={2}
         />
 
         {/* Progressive Search Radius Ring & Uber H3 Hexagonal Spatial Grid */}
@@ -282,7 +245,7 @@ export default function PassengerHomeMap({
         <Marker position={[center.lat, center.lng]} icon={userIcon} />
 
         {/* Nearby Drivers (MOTO Win Queue or Roaming TAXI) with distance & ETA badges */}
-        {displayedDrivers.map((d) => (
+        {liveDrivers.map((d) => (
           <Marker
             key={d.id}
             position={[d.lat, d.lng]}
