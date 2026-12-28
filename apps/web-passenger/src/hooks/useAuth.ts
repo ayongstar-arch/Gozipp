@@ -163,6 +163,7 @@ export const useAuth = () => {
       avatarSeed: data.user.id.slice(0, 8),
       pointsBalance: data.user.pointsBalance ?? 0,
       freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
+      referralCode: data.user.referralCode,
     });
     if (typeof window !== 'undefined') {
       localStorage.setItem('gozipp_passenger_id', data.user.id);
@@ -384,6 +385,7 @@ export const useAuth = () => {
           avatarSeed: data.user.id.slice(0, 8),
           pointsBalance: data.user.pointsBalance ?? 0,
           freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
+          referralCode: data.user.referralCode,
         });
         const isPinPassed = typeof window !== 'undefined' && sessionStorage.getItem('gozipp_pin_passed') === 'true';
         if (needsPin) {

@@ -105,7 +105,7 @@ test('switched off: no status, no purchase, no conversion', async () => {
     assert.deepEqual(await new PassengerPassService({}).getStatus('x'), { enabled: false });
     const c = Object.create(CreditService.prototype);
     await assert.rejects(c.requestPassPurchase('p', 'S'), (e) => e.getStatus() === 400);
-    await assert.rejects(c.convertPointsToPass('p'), (e) => e.getStatus() === 400);
+    await assert.rejects(c.redeemPointsForDays('p', { points: 3, shownDays: 1, requestId: randomUUID() }), (e) => e.getStatus() === 400);
   } finally { process.env.PASSENGER_PASS_ENABLED = 'true'; }
 });
 
@@ -173,25 +173,84 @@ db('days bought during the trial start after it; finance approval grants days to
   assert.equal(await credits.getBalance(p), 0);
 });
 
-db('points convert once, rounded up, and stay balanced in the ledger', async () => {
-  const p = await newPassenger(40, 100);
-  const res = await Promise.allSettled([credits.convertPointsToPass(p), credits.convertPointsToPass(p)]);
-  assert.equal(res.filter((r) => r.status === 'fulfilled').length, 1);
-  assert.equal(await days(p), 34);
-  assert.equal(await credits.getBalance(p), 0);
+const redeem = (p, points, shownDays, requestId = randomUUID()) => credits.redeemPointsForDays(p, { points, shownDays, requestId });
+const refused = (re) => (e) => e.getStatus() === 400 && re.test(e.message);
+const offer = (o) => passes.savePointOffer({ name: 'โปร', points: 1, days: 2, active: true, endsOn: null, ...o }, 'admin');
+
+db('the passenger chooses the points; the normal rate is 3 points = 1 day', async () => {
+  const p = await newPassenger(40, 10);
+  const s = await passes.getStatus(p);
+  assert.deepEqual([s.points, s.pointRate.points, s.pointRate.days, s.pointRate.promoName], [10, 3, 1, null]);
+  assert.deepEqual(await redeem(p, 6, 2), { pointsUsed: 6, daysAdded: 2 });
+  assert.equal(await days(p), 2);
+  assert.equal(await credits.getBalance(p), 4);
+  await assert.rejects(redeem(p, 4, 1), refused(/อัตรา/)); // not a whole step
+  await assert.rejects(redeem(p, 6, 2), refused(/ไม่พอ/));
+  await assert.rejects(redeem(p, -3, -1), refused(/อัตรา/));
+  await assert.rejects(redeem(await newPassenger(40), 3, 1), refused(/ไม่พอ/)); // no wallet at all
   const [t] = await ds.query(`SELECT SUM(point_change)::float s FROM wallet_transactions WHERE passenger_id = $1`, [p]);
-  assert.equal(t.s, -100);
+  assert.equal(t.s, -6);
 });
 
-db('reward points earned later convert in whole days only, so single points cannot be farmed', async () => {
-  const p = await newPassenger(40, 1);
-  assert.equal((await credits.convertPointsToPass(p)).daysAdded, 1); // first time rounds up
-  await credits.addBonusPoints(p, 1);
-  assert.equal((await passes.getStatus(p)).convertibleDays, 0);
-  await assert.rejects(credits.convertPointsToPass(p), (e) => e.getStatus() === 400);
-  await credits.addBonusPoints(p, 6); // 7 points: 2 days, 1 point kept
-  assert.deepEqual(await credits.convertPointsToPass(p), { pointsUsed: 6, daysAdded: 2 });
-  assert.equal(await credits.getBalance(p), 1);
+db('an admin promotion sets the rate until it is closed or past its last day', async () => {
+  const p = await newPassenger(40, 20);
+  try {
+    await offer({});
+    assert.equal((await passes.getStatus(p)).pointRate.promoName, 'โปร');
+    await assert.rejects(redeem(p, 3, 1), refused(/อัตรา/)); // the app still showed the old rate
+    assert.deepEqual(await redeem(p, 5, 10), { pointsUsed: 5, daysAdded: 10 });
+    await assert.rejects(offer({ endsOn: '2020-01-01' }), refused(/ผ่านไปแล้ว/));
+    const [{ today }] = await ds.query(`SELECT to_char(NOW() AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS today`);
+    await offer({ endsOn: today }); // the last day still counts
+    assert.equal((await passes.getStatus(p)).pointRate.endsOn, today);
+    await ds.query(`UPDATE pass_point_offer SET ends_on = '2020-01-01'`);
+    assert.equal((await passes.getStatus(p)).pointRate.points, 3);
+    const { before, after } = await offer({ active: false });
+    assert.equal(before.endsOn, '2020-01-01');
+    assert.deepEqual([after.active, after.running, after.endsOn], [false, false, null]);
+    assert.deepEqual(await redeem(p, 3, 1), { pointsUsed: 3, daysAdded: 1 });
+  } finally { await ds.query(`DELETE FROM pass_point_offer`); }
+});
+
+db('double taps and parallel requests never spend points twice', async () => {
+  const p = await newPassenger(40, 6);
+  const id = randomUUID();
+  const same = await Promise.all([redeem(p, 3, 1, id), redeem(p, 3, 1, id), redeem(p, 3, 1, id)]);
+  assert.deepEqual(same, Array(3).fill({ pointsUsed: 3, daysAdded: 1 }));
+  assert.equal(await credits.getBalance(p), 3);
+  const other = await Promise.allSettled([redeem(p, 3, 1), redeem(p, 3, 1)]);
+  assert.equal(other.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(await credits.getBalance(p), 0);
+  assert.equal(await days(p), 2);
+});
+
+db('one exchange cannot exceed 365 days', async () => {
+  const p = await newPassenger(40, 3 * 366);
+  await assert.rejects(redeem(p, 3 * 366, 366), refused(/365/));
+  assert.equal((await redeem(p, 3 * 365, 365)).daysAdded, 365);
+});
+
+db('referral points are paid once per new passenger, next to the days', async () => {
+  const inviter = await newPassenger(40);
+  const friend = randomUUID();
+  const conf = { 'config:referral_days': '0', 'config:referral_bonus_points': '5' };
+  const svc = Object.assign(Object.create(PassengerService.prototype), { passService: passes, creditService: credits, redis: { get: async (k) => conf[k] ?? null } });
+  await Promise.all([svc.rewardReferral(inviter, friend), svc.rewardReferral(inviter, friend)]);
+  await svc.rewardReferral(inviter, friend);
+  assert.equal(await credits.getBalance(inviter), 5);
+  assert.equal(await days(inviter), 0);
+});
+
+test('point exchange input is validated', () => {
+  const { RedeemPointsDto, AdminPointOfferDto } = require('../dist/dtos.js');
+  const n = (C, o) => validateSync(plainToInstance(C, o)).length;
+  const r = { points: 1, shownDays: 2, requestId: randomUUID() };
+  assert.equal(n(RedeemPointsDto, r), 0);
+  for (const bad of [{ points: 0 }, { points: 1.5 }, { points: '1' }, { requestId: 'x' }]) assert.equal(n(RedeemPointsDto, { ...r, ...bad }), 1);
+  const o = { name: 'โปร', points: 1, days: 2, active: true, endsOn: null };
+  assert.equal(n(AdminPointOfferDto, o), 0);
+  assert.equal(n(AdminPointOfferDto, { ...o, endsOn: '2027-01-31' }), 0);
+  for (const bad of [{ points: 0 }, { days: 366 }, { name: '' }, { endsOn: '31/01/2027' }, { active: 'yes' }]) assert.equal(n(AdminPointOfferDto, { ...o, ...bad }), 1, JSON.stringify(bad));
 });
 
 test('staff day changes are validated, and points can no longer be handed out', async () => {

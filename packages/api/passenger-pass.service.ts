@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
-import { PASS_RULES, passengerPassEnabled, pointsToDays } from './payments/pass-packages';
+import { MAX_DAYS_PER_REDEEM, PASS_RULES, passengerPassEnabled } from './payments/pass-packages';
 
 export type RideAccess = 'PASS' | 'FREE';
 export type PassGrantSource = 'PURCHASE' | 'POINTS' | 'ADMIN' | 'REFERRAL' | 'SHARE';
@@ -76,6 +76,32 @@ export const readPassPackages = (runner: Runner, all = false): Promise<PassPacka
     [all],
   );
 
+export interface PointOffer {
+  name: string;
+  points: number;
+  days: number;
+  active: boolean;
+  /** Last day of the promotion (YYYY-MM-DD, Bangkok), or null for no end. */
+  endsOn: string | null;
+}
+
+const readPointOffer = async (runner: Runner): Promise<(PointOffer & { running: boolean }) | null> => {
+  const [row] = await runner.query(
+    `SELECT name, points, days, active, to_char(ends_on, 'YYYY-MM-DD') AS "endsOn",
+            active AND (ends_on IS NULL OR ends_on >= (NOW() AT TIME ZONE 'Asia/Bangkok')::date) AS running
+       FROM pass_point_offer WHERE id = 1`,
+  );
+  return row ?? null;
+};
+
+/** The rate passengers get right now: the admin's promotion while it runs, otherwise the normal rate. */
+export async function currentPointRate(runner: Runner) {
+  const offer = await readPointOffer(runner);
+  return offer?.running
+    ? { points: offer.points, days: offer.days, promoName: offer.name, endsOn: offer.endsOn }
+    : { points: PASS_RULES.pointsPerDay, days: 1, promoName: null, endsOn: null };
+}
+
 @Injectable()
 export class PassengerPassService {
   private readonly logger = new Logger(PassengerPassService.name);
@@ -89,15 +115,13 @@ export class PassengerPassService {
               CEIL(EXTRACT(EPOCH FROM (e.expires_at - NOW())) / 86400)::int AS days_left,
               COALESCE(s.expires_at <= NOW(), TRUE) AND COALESCE(${TRIAL_END} > NOW(), FALSE) AS on_trial,
               (${FREE_USED}) AS free_used,
-              COALESCE((SELECT point_balance FROM wallet WHERE passenger_id = $1), 0) AS points,
-              EXISTS (SELECT 1 FROM passenger_pass_grants WHERE passenger_id = $1 AND source = 'POINTS') AS converted
+              COALESCE((SELECT point_balance FROM wallet WHERE passenger_id = $1), 0) AS points
          FROM passengers p
          LEFT JOIN passenger_pass_state s ON s.passenger_id = p.id
          CROSS JOIN LATERAL (SELECT GREATEST(s.expires_at, ${TRIAL_END}) AS expires_at) e
         WHERE p.id = $1`,
       [passengerId],
     );
-    const convertible = pointsToDays(Number(r?.points) || 0, Boolean(r?.converted));
     return {
       enabled: true as const,
       active: Boolean(r?.active),
@@ -106,8 +130,8 @@ export class PassengerPassService {
       daysLeft: r?.active ? Number(r.days_left) : 0,
       freeRidesLeft: Math.max(0, PASS_RULES.freeRidesPerMonth - (Number(r?.free_used) || 0)),
       freeRidesPerMonth: PASS_RULES.freeRidesPerMonth,
-      convertiblePoints: convertible.pointsUsed,
-      convertibleDays: convertible.days,
+      points: Math.max(0, Math.floor(Number(r?.points) || 0)),
+      pointRate: { ...(await currentPointRate(this.dataSource)), maxDaysPerRedeem: MAX_DAYS_PER_REDEEM },
       trialDays: PASS_RULES.trialDays,
       packages: await readPassPackages(this.dataSource),
     };
@@ -258,6 +282,29 @@ export class PassengerPassService {
       },
       rules: PASS_RULES,
     };
+  }
+
+  /** The promotion as admins edit it, plus the rate that applies right now. */
+  async getPointOffer() {
+    return { offer: await readPointOffer(this.dataSource), current: await currentPointRate(this.dataSource) };
+  }
+
+  async savePointOffer(input: PointOffer, actor: string) {
+    const name = input.name.trim();
+    if (!name) throw new BadRequestException('กรุณาระบุชื่อโปรโมชั่น');
+    return this.inTransaction(async (runner) => {
+      const before = await readPointOffer(runner);
+      await runner.query(
+        `INSERT INTO pass_point_offer (id, name, points, days, active, ends_on, updated_by, updated_at)
+         VALUES (1, $1, $2, $3, $4, $5::date, $6, NOW())
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, points = EXCLUDED.points, days = EXCLUDED.days,
+           active = EXCLUDED.active, ends_on = EXCLUDED.ends_on, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [name, input.points, input.days, input.active, input.endsOn || null, actor],
+      );
+      const after = (await readPointOffer(runner))!;
+      if (after.active && !after.running) throw new BadRequestException('วันสิ้นสุดโปรโมชั่นผ่านไปแล้ว');
+      return { before, after };
+    });
   }
 
   /** What is on sale. Public: it holds prices only, nothing about any passenger. */

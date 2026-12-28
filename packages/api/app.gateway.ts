@@ -13,9 +13,20 @@ import { TripActionDto } from './dtos';
 import { FairQueueService } from './fair-queue.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import { RouteDeviationService } from './route-deviation.service';
+import { assertDriverMayWork } from './common/driver-eligibility';
 import { normalizeRole } from './common/role-normalize';
 import { corsOriginValidator } from './common/cors.util';
 import Redis from 'ioredis';
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** ride:requested has several publishers: the plain id, the id as JSON, or an object with tripId. */
+export function tripIdFromMessage(raw: string): string | null {
+  let value: any = raw;
+  try { value = JSON.parse(raw); } catch {}
+  const id = typeof value === 'object' && value ? value.tripId ?? value.id : value;
+  return typeof id === 'string' && UUID.test(id) ? id : null;
+}
 
 @WebSocketGateway({
   cors: {
@@ -49,7 +60,9 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'ride:accepted', 'ride:driver-arriving', 'ride:trip-completed', 'ride:trip-cancelled', 'admin:trip:intervention', 'admin:broadcast');
     this.subscriber.on('message', (channel, data) => {
       if (channel === 'ride:requested') {
-        void this.offerTripToNextDriver(data);
+        const tripId = tripIdFromMessage(data);
+        if (tripId) void this.offerTripToNextDriver(tripId);
+        else this.logger.error('ride:requested without a usable trip id');
       } else if (channel === 'ride:scheduled') {
         try {
           const payload = JSON.parse(data);
@@ -193,7 +206,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
                 pickupAddress: (trip as any)?.pickup?.address, expiresInSeconds: offer.timeoutSeconds,
               })).catch(() => undefined);
               setTimeout(
-                () => void this.expireTaxiOffer(tripId, offer.offerId, telemetry.assignedDriverId!),
+                () => void this.expireTaxiOffer(tripId, offer.offerId, telemetry.assignedDriverId!)
+                  .catch((e) => this.logger.error(`Taxi offer expiry failed for ${tripId}: ${e?.message || e}`)),
                 offer.timeoutSeconds * 1000,
               );
             }
@@ -203,6 +217,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         }
         return;
       }
+
+      // One offer at a time. Dispatch is triggered from several places (request, outbox, every driver
+      // coming online), and a second offer would take the job away from the driver reading the first.
+      const [pendingDriver, pendingUntil] = await this.redis.hmget(`trip:${tripId}`, 'offeredDriverId', 'offerExpiresAt');
+      if (pendingDriver && Number(pendingUntil) > Date.now()) return;
 
       // Existing MOTO Engine: FairQueueService with 100m Win Station Geofence (Preserved 100%)
       let driverId: string | null = null;
@@ -226,7 +245,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         return;
       }
 
-      await this.redis.hset(`trip:${tripId}`, 'offeredDriverId', driverId, 'stationId', stationId || '');
+      await this.redis.hset(`trip:${tripId}`, 'offeredDriverId', driverId, 'stationId', stationId || '',
+        'offerExpiresAt', String(Date.now() + 15_000));
       this.server.to(`user:${driverId}`).emit('RIDE_OFFER', {
         trip,
         expiresInSeconds: 15,
@@ -236,7 +256,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         driverId, tripId, serviceType: 'MOTO', pickupAddress: (trip as any)?.pickup?.address, expiresInSeconds: 15,
       })).catch(() => undefined);
 
-      setTimeout(() => void this.expireDriverOffer(tripId, driverId!, stationId), 15000);
+      setTimeout(() => void this.expireDriverOffer(tripId, driverId!, stationId)
+        .catch((e) => this.logger.error(`Offer expiry failed for ${tripId}: ${e?.message || e}`)), 15000);
+    } catch (e) {
+      // Every caller is fire-and-forget: an error here must not take the whole API down.
+      this.logger.error(`Dispatch failed for ${tripId}: ${e?.message || e}`);
     } finally {
       await this.redis.del(lockKey);
     }
@@ -291,9 +315,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       }
       this.logger.log(`[WS] Connected: ${client.id} (${payload.role} ${payload.sub})`);
 
+      let activeTripId: string | null = null;
       // Restore active state upon reconnection
       if (payload.role === 'DRIVER') {
         const activeTrip = await this.driverService.getActiveTripForDriver(payload.sub);
+        activeTripId = activeTrip?.id ?? null;
         if (activeTrip) {
           client.join(`trip:${activeTrip.id}`);
           client.emit('STATE_RESTORED', {
@@ -304,6 +330,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         }
       } else if (payload.role === 'PASSENGER') {
         const activeTrip = await this.passengerService.getActiveTripForPassenger(payload.sub);
+        activeTripId = activeTrip?.id ?? null;
         if (activeTrip) {
           const driver = await this.driverService.getPublicDriver(
             activeTrip.driver_id,
@@ -318,6 +345,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
           this.logger.log(`[WS] Restored active trip ${activeTrip.id} for Passenger ${payload.sub}`);
         }
       }
+      // Messages sent before this point are dropped, so clients hold theirs until they see it.
+      client.emit('SESSION_READY', { activeTripId });
     } catch (err) {
       this.logger.warn(`[WS] Rejected unauthenticated connection: ${client.id}`);
       client.emit('AUTH_ERROR', { message: 'Authentication required' });
@@ -353,7 +382,21 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const user = this.getUser(client);
     if (!user || user.role !== 'DRIVER') return;
 
-    if (data.status === 'IDLE' && data.location) {
+    if (data?.status === 'OFFLINE') {
+      await this.driverService.goOffline(user.userId);
+      return;
+    }
+    if (!data?.location || !['IDLE', 'BUSY'].includes(data.status)) return;
+
+    // The trip in the database decides, not the phone: a late IDLE must not free a driver on a job.
+    const trip = await this.driverService.getActiveTripForDriver(user.userId);
+    if (data.status === 'IDLE' && !trip) {
+      try {
+        await assertDriverMayWork(this.driverService, user.userId);
+      } catch (e) {
+        client.emit('DRIVER_ONLINE_DENIED', { message: e.message });
+        return;
+      }
       const res = await this.driverService.goOnline({
         driverId: user.userId,
         lat: data.location.lat,
@@ -362,15 +405,15 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       client.emit('SYSTEM_MESSAGE', { text: res.message, status: res.status });
       const waitingTrips = await this.passengerService.getSearchingTripIds();
       for (const tripId of waitingTrips) void this.offerTripToNextDriver(tripId);
-    } else if (data.status === 'BUSY' && data.location) {
+    } else {
       await this.driverService.updateLiveLocation(user.userId, data.location.lat, data.location.lng);
-      const trip = await this.driverService.getActiveTripForDriver(user.userId);
       if (trip) {
         this.server.to(`trip:${trip.id}`).emit('DRIVER_LOCATION_UPDATE', {
           tripId: trip.id,
           lat: data.location.lat,
           lng: data.location.lng,
         });
+        await this.driverService.recordRideProgress(trip, data.location.lat, data.location.lng);
         void this.checkRouteDeviation(trip, user.userId, data.location.lat, data.location.lng);
       }
     }
@@ -388,6 +431,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const trip = await this.driverService.getActiveTripForDriver(user.userId);
     if (!trip) return;
     this.server.to(`trip:${trip.id}`).emit('DRIVER_LOCATION_UPDATE', { tripId: trip.id, ...data });
+    await this.driverService.recordRideProgress(trip, data.lat, data.lng);
     void this.checkRouteDeviation(trip, user.userId, data.lat, data.lng);
   }
 
@@ -429,6 +473,13 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     }
   }
 
+  /** The position sent with a button press counts as ride proof too: the screen may have been off until then. */
+  private async recordTripPoint(driverId: string, data: { tripId: string; lat?: number; lng?: number }) {
+    if (typeof data?.lat !== 'number' || typeof data?.lng !== 'number') return;
+    const trip = await this.driverService.getActiveTripForDriver(driverId);
+    if (trip?.id === data.tripId) await this.driverService.recordRideProgress(trip, data.lat, data.lng);
+  }
+
   // --- DRIVER: TRIP ACTIONS ---
 
   @SubscribeMessage('TRIP_ACCEPT')
@@ -437,6 +488,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     if (!user || user.role !== 'DRIVER') return;
     try {
       data.driverId = user.userId;
+      await assertDriverMayWork(this.driverService, user.userId);
       const offeredDriverId = await this.redis.hget(`trip:${data.tripId}`, 'offeredDriverId');
       if (offeredDriverId !== user.userId) throw new UnauthorizedException('Trip was not offered to this driver');
       const result = await this.driverService.acceptTrip(data);
@@ -471,6 +523,19 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     await this.offerTripToNextDriver(data.tripId);
   }
 
+  /** Driver gives up a job they already accepted; the passenger is told and refunded. */
+  @SubscribeMessage('TRIP_DRIVER_CANCEL')
+  async handleTripDriverCancel(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
+    const user = this.getUser(client);
+    if (!user || user.role !== 'DRIVER') return;
+    try {
+      // cancelRide publishes the cancellation; the relay above tells both sides.
+      await this.passengerService.cancelRideByDriver(data.tripId, user.userId);
+    } catch (e) {
+      client.emit('TRIP_ERROR', { message: e.message });
+    }
+  }
+
   @SubscribeMessage('TRIP_DRIVER_ARRIVED')
   async handleDriverArrived(
     @MessageBody() data: { tripId: string; lat?: number; lng?: number; accuracyMeters?: number; clientTimestamp?: number },
@@ -479,6 +544,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const user = this.getUser(client);
     if (!user || user.role !== 'DRIVER') return;
     try {
+      await this.recordTripPoint(user.userId, data);
       const result = await this.driverService.markDriverArrived(user.userId, data.tripId, data);
       // Publish driver arriving event for passenger push notification
       await this.redis.publish('ride:driver-arriving', JSON.stringify({ tripId: data.tripId }));
@@ -508,10 +574,11 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   }
 
   @SubscribeMessage('TRIP_COMPLETE')
-  async handleTripComplete(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
+  async handleTripComplete(@MessageBody() data: { tripId: string; lat?: number; lng?: number }, @ConnectedSocket() client: Socket) {
     const user = this.getUser(client);
     if (!user || user.role !== 'DRIVER') return;
     try {
+      await this.recordTripPoint(user.userId, data);
       await this.driverService.completeTrip({ driverId: user.userId, tripId: data.tripId });
       // Publish trip completed event for passenger push notification
       await this.redis.publish('ride:trip-completed', JSON.stringify({ tripId: data.tripId }));
@@ -554,8 +621,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   }
 
   @SubscribeMessage('CHAT_LEAVE_ROOM')
-  handleChatLeaveRoom(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
-    client.leave(`trip:${data.tripId}`);
+  handleChatLeaveRoom() {
+    // Closing the chat must not leave the room: it also carries trip status and the live location.
   }
 
   @SubscribeMessage('CHAT_SEND')
@@ -602,7 +669,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   async handleChatTyping(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
     const user = this.getUser(client);
     if (!user || !(await this.passengerService.canAccessTrip(data.tripId, user.userId))) return;
-    client.to(`trip:${data.tripId}`).emit('CHAT_TYPING', { senderId: user.userId });
+    client.to(`trip:${data.tripId}`).emit('CHAT_TYPING', { tripId: data.tripId, senderId: user.userId });
   }
 
   @SubscribeMessage('CHAT_MARK_READ')
@@ -661,7 +728,13 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     if (!this.taxiMatchingService) {
       throw new UnauthorizedException('Taxi matching engine not available');
     }
-    const result = await this.taxiMatchingService.acceptOffer(user.userId, data.offerId);
+    let result: Awaited<ReturnType<TaxiMatchingService['acceptOffer']>>;
+    try {
+      result = await this.taxiMatchingService.acceptOffer(user.userId, data.offerId);
+    } catch (e) {
+      client.emit('TRIP_ERROR', { message: e.message });
+      return;
+    }
     client.join(`trip:${result.tripId}`);
     client.emit('TAXI_OFFER_ACCEPTED', result);
 

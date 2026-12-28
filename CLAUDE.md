@@ -41,10 +41,11 @@ Delegation protocol: (1) Claude writes a precise spec: files, function names, ac
 - `apps/web-passenger/` Next.js: `src/features/*`, `src/components/PassengerApp.tsx` (1.7k lines), `src/features/booking/HomeView.tsx` (2.45k).
 - `apps/mobile-driver/` Next.js + Capacitor: `src/components/DriverApp.tsx` (2.55k lines).
 - `apps/web-admin/` Next.js: `src/components/admin/*`, own API routes `src/app/api/v1/**` guarded by `src/lib/adminGuard.ts`; JWT via `getJwtSecret()` in `src/lib/auth.ts` (no fallback).
+- Driver live connection: `apps/mobile-driver/src/services/socket.ts` (Socket.IO to `packages/api/app.gateway.ts`, no Supabase); it queues messages until the server sends `SESSION_READY`.
 - Ratings: passenger→driver `POST /passenger/ride/:tripId/rate` (`trips.passenger_rating`); driver→passenger `POST /driver/trips/:tripId/rate` (`trips.driver_rating`, `driver_note`).
 - DB: PostgreSQL (+ Supabase client in web-admin), Redis. Specs: `PRODUCT.md`, `*_FEATURES_SPEC.md` (some sections outdated: MySQL/7 roles).
 - Business rules: GP 0%, passenger pays driver cash/PromptPay; platform only charges system-fee points (reserve → commit/release), charged as trips.credits_used, never trips.fare.
-- Passengers pay for the app with GOZIPP Pass (days: `payments/pass-packages.ts`, `passenger-pass.service.ts`, web `features/pass/`), on by default; rides then cost 0 points. `PASSENGER_PASS_ENABLED=false` restores the points rule above.
+- Passengers pay for the app with GOZIPP Pass (days: `payments/pass-packages.ts`, `passenger-pass.service.ts`, web `features/pass/`), on by default; rides then cost 0 points. `PASSENGER_PASS_ENABLED=false` restores the points rule above. Passengers earn points from referrals (admin sets days and/or points), paid only after the friend's first completed ride that driver GPS proves (`common/ride-proof.ts`), and exchange a chosen amount for days in the wallet: admin promotion `pass_point_offer`, else 3 points = 1 day.
 - Driver UI money rule: show the estimated fare on the job offer card only; never show earnings (dashboard, history, end-of-trip). Driver wallet = points only (`drivers.points_balance`, `driver_wallet` ledger, awarded for RECRUIT/share); no payout, no withdrawal UI, no cash, no unpaid-fare handling.
 - Known open items: two auth stacks (Next routes + Nest) to unify; role aliases SUPER/SUPERADMIN/SUPER_ADMIN.
 

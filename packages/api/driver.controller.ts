@@ -19,20 +19,8 @@ import {
   RatePassengerDto,
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
+import { assertDriverMayWork } from './common/driver-eligibility';
 import { Roles } from './common/decorators';
-
-/**
- * Only approved drivers may go online or accept jobs. OTP proves the phone only;
- * KYC approval is what makes a driver eligible. DRIVER_WORK_ALLOWED_STATUSES
- * (default APPROVED,ACTIVE) lists the approval_status values allowed to work.
- */
-async function assertDriverMayWork(driverService: DriverService, driverId: string): Promise<void> {
-  const allowed = (process.env.DRIVER_WORK_ALLOWED_STATUSES || 'APPROVED,ACTIVE').split(',').map((v) => v.trim());
-  const profile: any = await driverService.getProfile(driverId);
-  if (!allowed.includes(profile?.approvalStatus)) {
-    throw new ForbiddenException('บัญชีคนขับยังไม่ผ่านการอนุมัติ กรุณารอการตรวจสอบเอกสารให้เสร็จก่อนรับงาน');
-  }
-}
 
 @Controller('driver')
 export class DriverController {

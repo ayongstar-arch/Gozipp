@@ -1,8 +1,9 @@
 import { PassengerPassService } from './passenger-pass.service';
-import { passengerPassEnabled, readReferralDays, PASS_RULES } from './payments/pass-packages';
+import { passengerPassEnabled, readReferralBonusPoints, readReferralDays, PASS_RULES } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, IsNull } from 'typeorm';
+import { newReferralCode } from './common/referral-code';
 import Redis from 'ioredis';
 import * as argon2 from 'argon2';
 import * as fs from 'fs';
@@ -273,7 +274,7 @@ export class PassengerService implements OnModuleInit {
 
     let inviterId: string | null = null;
     if (dto.referralCode) {
-      const inviter = await this.passengerRepo.findOne({ where: { referral_code: dto.referralCode } });
+      const inviter = await this.passengerRepo.findOne({ where: { referral_code: dto.referralCode.trim().toUpperCase() } });
       if (inviter) {
         inviterId = inviter.id;
       }
@@ -282,9 +283,6 @@ export class PassengerService implements OnModuleInit {
     let passenger = existing;
     if (passenger) {
       passenger.name = dto.name || passenger.name;
-      if (dto.referralCode && !passenger.referral_code) {
-        passenger.referral_code = dto.referralCode;
-      }
       await this.passengerRepo.save(passenger);
     } else {
       passenger = this.passengerRepo.create({
@@ -292,22 +290,10 @@ export class PassengerService implements OnModuleInit {
         name: dto.name,
         points_balance: 0,
         free_rides_remaining: 3,
-        referral_code: `P-${Math.random().toString(36).toUpperCase().slice(-6)}`,
+        referral_code: newReferralCode(),
         referred_by_id: inviterId || undefined,
       });
       await this.passengerRepo.save(passenger);
-
-      if (inviterId) {
-        if (passengerPassEnabled()) {
-          // The new account is already saved: a failed reward must not break sign-up.
-          await this.rewardReferral(inviterId, passenger.id).catch((err: any) =>
-            this.logger.error(`Referral days failed: inviter=${inviterId} new=${passenger.id}: ${err?.message || err}`),
-          );
-        } else {
-          const referralPoints = parseInt(await this.redis.get('config:referral_points') || '50');
-          await this.creditService.addBonusPoints(inviterId, referralPoints, 'Referral Bonus');
-        }
-      }
     }
 
     const tokens = await this.authService.issueTokens(passenger.id, 'PASSENGER', deviceMeta);
@@ -324,9 +310,58 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
+  /**
+   * Rewards whoever invited this passenger, once their first real ride is completed (never at sign-up,
+   * so fake accounts earn nothing). referral_rewarded_at is claimed first so only one ride pays; if
+   * paying fails the claim is given back and the next ride tries again (references stop a double pay).
+   */
+  async rewardInviterOf(newPassengerId: string): Promise<void> {
+    let claimed = false;
+    try {
+      const passenger = await this.passengerRepo.findOne({ where: { id: newPassengerId } });
+      const inviterId = passenger?.referred_by_id;
+      if (!inviterId || inviterId === newPassengerId) return;
+      const claim = await this.passengerRepo.update(
+        { id: newPassengerId, referral_rewarded_at: IsNull() },
+        { referral_rewarded_at: new Date() },
+      );
+      if (!claim.affected) return;
+      claimed = true;
+      if (passengerPassEnabled()) {
+        await this.rewardReferral(inviterId, newPassengerId);
+      } else {
+        const referralPoints = parseInt(await this.redis.get('config:referral_points') || '50');
+        await this.creditService.addBonusPoints(inviterId, referralPoints, 'Referral Bonus', `REFP-${newPassengerId}`);
+      }
+    } catch (err: any) {
+      this.logger.error(`Referral reward failed: new=${newPassengerId}: ${err?.message || err}`);
+      if (claimed) {
+        await this.passengerRepo
+          .update({ id: newPassengerId }, { referral_rewarded_at: null })
+          .catch((e: any) => this.logger.error(`Referral claim not released: new=${newPassengerId}: ${e?.message || e}`));
+      }
+    }
+  }
+
+  /** Accounts made by social login or older versions have no code yet; give them one on first use. */
+  private async ensureReferralCode(passenger: PassengerEntity): Promise<string | null> {
+    if (passenger.referral_code) return passenger.referral_code;
+    try {
+      const code = newReferralCode();
+      const res = await this.passengerRepo.update({ id: passenger.id, referral_code: IsNull() }, { referral_code: code });
+      if (res.affected) return code;
+      return (await this.passengerRepo.findOne({ where: { id: passenger.id } }))?.referral_code ?? null;
+    } catch (err: any) {
+      this.logger.warn(`Referral code creation failed for ${passenger.id}: ${err?.message || err}`);
+      return null;
+    }
+  }
+
   private async rewardReferral(inviterId: string, newPassengerId: string) {
     const days = await readReferralDays(this.redis);
-    if (days > 0) await this.passService!.reward(inviterId, days, 'REFERRAL', `REF-${newPassengerId}`, 'ชวนเพื่อนสมัคร');
+    if (days > 0) await this.passService!.reward(inviterId, days, 'REFERRAL', `REF-${newPassengerId}`, 'เพื่อนที่ชวนนั่งเที่ยวแรก');
+    const points = await readReferralBonusPoints(this.redis);
+    if (points > 0) await this.creditService.addBonusPoints(inviterId, points, 'เพื่อนที่ชวนนั่งเที่ยวแรก', `REFP-${newPassengerId}`);
   }
 
   private async findAccountForPinReset(phone: string, role: 'PASSENGER' | 'DRIVER') {
@@ -563,7 +598,7 @@ export class PassengerService implements OnModuleInit {
       totalRides: passenger.total_rides,
       freeRidesRemaining: passenger.free_rides_remaining,
       avatarUrl: passenger.avatar_url,
-      referralCode: passenger.referral_code,
+      referralCode: await this.ensureReferralCode(passenger),
       hasPin: Boolean(passenger.pin_hash),
     };
   }
@@ -1208,7 +1243,17 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
-  async cancelRide(tripId: string, passengerId: string) {
+  /** A driver gives up an accepted job before the ride starts: the passenger always gets the fee back. */
+  async cancelRideByDriver(tripId: string, driverId: string) {
+    const trip = await this.tripRepo.findOne({ where: { id: tripId, driver_id: driverId } });
+    if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
+    return this.cancelRide(tripId, trip.passenger_id, 'DRIVER');
+  }
+
+  async cancelRide(tripId: string, passengerId: string, by: 'PASSENGER' | 'DRIVER' = 'PASSENGER') {
+    const cancellable = by === 'DRIVER'
+      ? ['ACCEPTED', 'DRIVER_ARRIVED']
+      : ['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'];
     const cancelLockKey = `trip:${tripId}:cancel_lock`;
     const lockOk =
       typeof this.redis?.set === 'function'
@@ -1223,7 +1268,7 @@ export class PassengerService implements OnModuleInit {
       if (!trip) throw new NotFoundException('ไม่พบการเดินทาง');
       // Cancel is allowed until the trip starts. After the driver has arrived the system-fee
       // points are kept (no refund); the cash fare is never involved (GP 0%).
-      if (!['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'].includes(trip.status)) {
+      if (!cancellable.includes(trip.status)) {
         throw new BadRequestException('ไม่สามารถยกเลิกในสถานะนี้ได้');
       }
 
@@ -1234,12 +1279,12 @@ export class PassengerService implements OnModuleInit {
           .set({
             status: 'CANCELLED',
             cancelled_at: new Date(),
-            cancel_reason: 'PASSENGER_CANCELLED',
+            cancel_reason: `${by}_CANCELLED`,
           })
           .where('id = :tripId AND passenger_id = :passengerId AND status IN (:...allowed)', {
             tripId,
             passengerId,
-            allowed: ['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED'],
+            allowed: cancellable,
           })
           .execute();
         if (!atomicRes?.affected) {
@@ -1249,7 +1294,7 @@ export class PassengerService implements OnModuleInit {
         await this.tripRepo.update(tripId, {
           status: 'CANCELLED',
           cancelled_at: new Date(),
-          cancel_reason: 'PASSENGER_CANCELLED',
+          cancel_reason: `${by}_CANCELLED`,
         });
       }
 
@@ -1261,8 +1306,8 @@ export class PassengerService implements OnModuleInit {
         tripId,
         passengerId,
         driverId: trip.driver_id || null,
-        cancelledBy: 'PASSENGER',
-        reason: 'ผู้โดยสารยกเลิกการเดินทาง',
+        cancelledBy: by,
+        reason: by === 'DRIVER' ? 'คนขับยกเลิกงาน' : 'ผู้โดยสารยกเลิกการเดินทาง',
       })).catch((e: any) => this.logger.warn(`Cancel notify failed for ${tripId}: ${e?.message || e}`));
 
       if (trip.driver_id) {
@@ -1296,6 +1341,7 @@ export class PassengerService implements OnModuleInit {
       let feeKept = 0;
       if (wasChargedOrHeld && pointsAmount > 0 && chargeStatus !== 'REFUNDED') {
         const shouldRefund =
+          by === 'DRIVER' ||
           cancelRule === 'NO_DEDUCTION' ||
           cancelRule === 'ALWAYS_REFUND' ||
           (cancelRule === 'REFUND_BEFORE_ARRIVAL' && trip.status === 'ACCEPTED');

@@ -45,7 +45,7 @@ import { RideRequestController } from './ride-request/ride-request.controller';
 import { RideRequestService } from './ride-request/ride-request.service';
 import { DriverService } from './driver.service';
 
-import { PassengerController, PublicTrackController } from './passenger.controller';
+import { PassengerController, PublicTrackController, RideController } from './passenger.controller';
 import { OtpController } from './otp.controller';
 import { PassengerService } from './passenger.service';
 import { TopupReconcileWorker } from './payments/topup-reconcile.worker';
@@ -198,6 +198,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     DriverController,
     TripController,
     PassengerController,
+    RideController,
     OtpController,
     PublicTrackController,
     AdminController,

@@ -21,6 +21,7 @@ import * as crypto from 'crypto';
 import { normalizeThaiMobileNumber } from '../common/phone.util';
 import { hashPin, verifyPin } from '../common/pin-crypto';
 import { assertNewPin } from '../common/pin-policy';
+import { newReferralCode } from '../common/referral-code';
 
 export interface DeviceMetadata {
     ipAddress?: string;
@@ -532,14 +533,14 @@ export class AuthService {
                 let referredById: string | null = null;
                 if (referralCode) {
                     try {
-                        const inviter = await this.passengerRepo.findOne({ where: { referral_code: referralCode } });
+                        const inviter = await this.passengerRepo.findOne({ where: { referral_code: referralCode.trim().toUpperCase() } });
                         if (inviter) referredById = inviter.id;
                     } catch (e: any) {
                         this.logger.warn(`Referral lookup failed: ${e?.message}`);
                     }
                 }
 
-                const refCode = `P-${crypto.randomUUID().toUpperCase().slice(0, 6)}`;
+                const refCode = newReferralCode();
                 const welcomePoints = this.getWelcomePromotionPoints();
                 try {
                     passenger = this.passengerRepo.create({

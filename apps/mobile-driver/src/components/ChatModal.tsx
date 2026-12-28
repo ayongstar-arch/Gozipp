@@ -58,6 +58,9 @@ const ChatModal: React.FC<ChatModalProps> = ({
             setMessages(prev => {
                 // Avoid duplicates
                 if (prev.find(m => m.id === message.id)) return prev;
+                // The server's copy of a message this phone already shows replaces the temporary one.
+                const temp = prev.findIndex(m => m.id.startsWith('temp-') && m.senderType === message.senderType && m.content === message.content);
+                if (temp >= 0) return prev.map((m, i) => (i === temp ? message : m));
                 return [...prev, message];
             });
             setIsTyping(false);

@@ -172,7 +172,10 @@ export function ActiveTrip(props: ActiveTripProps) {
           <button type="button" onClick={props.onChat} className="flex min-h-12 items-center gap-2 rounded-2xl bg-blue-700 px-4 text-base font-bold">
             <MessageCircle aria-hidden="true" className="h-5 w-5" /> แชท
           </button>
-          <button type="button" onClick={props.onCancel} className="min-h-12 rounded-2xl border border-slate-600 px-4 text-base font-bold text-red-300">ยกเลิก</button>
+          {/* Once the passenger is on board the server no longer allows cancelling. */}
+          {props.phase !== 'TO_DEST' && (
+            <button type="button" onClick={props.onCancel} className="min-h-12 rounded-2xl border border-slate-600 px-4 text-base font-bold text-red-300">ยกเลิก</button>
+          )}
         </div>
         <button type="button" onClick={props.onNext} className="min-h-16 w-full rounded-2xl bg-emerald-400 text-2xl font-black text-slate-950 active:scale-[0.98]">{phase.action}</button>
       </div>

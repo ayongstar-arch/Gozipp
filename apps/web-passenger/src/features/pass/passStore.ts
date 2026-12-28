@@ -20,8 +20,10 @@ export type PassStatus =
       daysLeft: number;
       freeRidesLeft: number;
       freeRidesPerMonth: number;
-      convertiblePoints: number;
-      convertibleDays: number;
+      /** Whole points in the wallet. */
+      points: number;
+      /** The rate right now: every `points` points give `days` days. promoName is null for the normal rate. */
+      pointRate: { points: number; days: number; promoName: string | null; endsOn: string | null; maxDaysPerRedeem: number };
       trialDays: number;
       packages: PassPackage[];
     };

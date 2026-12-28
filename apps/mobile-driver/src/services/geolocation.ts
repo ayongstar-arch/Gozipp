@@ -111,8 +111,11 @@ export const getCurrentPosition = (): Promise<EnhancedLocation> => {
     });
 };
 
-export const watchPosition = (cb: (loc: EnhancedLocation) => void): number => {
-    if (!navigator.geolocation) return -1;
+export const watchPosition = (cb: (loc: EnhancedLocation) => void, onDenied?: () => void): number => {
+    if (!navigator.geolocation) {
+        onDenied?.();
+        return -1;
+    }
     return navigator.geolocation.watchPosition(
         (pos) => {
             const filtered = globalKalmanFilter.process(
@@ -123,7 +126,11 @@ export const watchPosition = (cb: (loc: EnhancedLocation) => void): number => {
             );
             cb(filtered);
         },
-        (err) => console.warn('GPS Watch Error', err),
+        (err) => {
+            console.warn('GPS Watch Error', err);
+            // A timeout is normal indoors and the watch goes on; only a refusal needs the driver.
+            if (err.code === err.PERMISSION_DENIED) onDenied?.();
+        },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
     );
 };

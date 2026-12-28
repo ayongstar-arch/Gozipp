@@ -207,7 +207,7 @@ export default function PassOverviewPanel({ refreshKey = 0, embedded = false, on
         <span className="tabular-nums">ทดลองใช้ฟรี <strong className="text-emerald-300">{rules.trialDays} วัน</strong> หลังสมัคร</span>
         <span className="tabular-nums">ไม่มี Pass เรียกฟรี <strong className="text-sky-300">{rules.freeRidesPerMonth} เที่ยว/เดือน</strong></span>
         <span className="tabular-nums">นัดหมายล่วงหน้าสูงสุด <strong className="text-white">{rules.maxScheduledRides} เที่ยว</strong></span>
-        <span className="tabular-nums">แปลงแต้มเดิม <strong className="text-amber-300">{rules.pointsPerDay} แต้ม = 1 วัน</strong></span>
+        <span className="tabular-nums">อัตราแลกแต้มปกติ <strong className="text-amber-300">{rules.pointsPerDay} แต้ม = 1 วัน</strong></span>
       </div>
 
       {/* Compact Data Table for audit scanning */}

@@ -1,6 +1,6 @@
 import { parseVestNumber } from './common/vest-number';
 import { PassengerPassService } from './passenger-pass.service';
-import { passengerPassEnabled, readReferralDays } from './payments/pass-packages';
+import { passengerPassEnabled, readReferralBonusPoints, readReferralDays } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, MoreThanOrEqual, DataSource } from 'typeorm';
@@ -1430,6 +1430,17 @@ export class AdminService {
       throw new BadRequestException('จำนวนวันต้องเป็นเลขจำนวนเต็ม 0–90');
     }
     await this.redis.set('config:referral_days', String(days));
+  }
+
+  async getReferralBonusPoints(): Promise<number> {
+    return readReferralBonusPoints(this.redis);
+  }
+
+  async setReferralBonusPoints(points: number) {
+    if (!Number.isInteger(points) || points < 0 || points > 1000) {
+      throw new BadRequestException('จำนวนแต้มต้องเป็นเลขจำนวนเต็ม 0–1,000');
+    }
+    await this.redis.set('config:referral_bonus_points', String(points));
   }
 
   async setReferralReward(points: number) {

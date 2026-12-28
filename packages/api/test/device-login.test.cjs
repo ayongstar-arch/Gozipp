@@ -145,7 +145,7 @@ test('an account without a PIN is told apart from a wrong PIN, and the profile s
   const { s } = await setup();
   const { PassengerService } = require('../dist/passenger.service.js');
   const profiles = Object.create(PassengerService.prototype);
-  profiles.passengerRepo = { findOne: async ({ where }) => ({ ...(await s.passengerRepo.findOne({ where })), points_balance: 5 }) };
+  profiles.passengerRepo = { findOne: async ({ where }) => ({ ...(await s.passengerRepo.findOne({ where })), points_balance: 5, referral_code: 'P-TEST01' }) };
   assert.equal((await profiles.getProfile('p1')).hasPin, true);
   await s.passengerRepo.update('p1', { pin_hash: null });
   const profile = await profiles.getProfile('p1');

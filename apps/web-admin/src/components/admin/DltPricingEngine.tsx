@@ -370,7 +370,7 @@ export default function DltPricingEngine() {
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-2.5 text-xl font-black font-mono text-sky-400"
             />
             <p className="text-[11px] text-slate-400">
-              {passOn ? 'ผู้แนะนำได้วันเพิ่มทันทีเมื่อเพื่อนสมัครสำเร็จ' : 'โอนแต้มทันทีเมื่อเพื่อนสำเร็จเที่ยวแรก'}
+              {passOn ? 'ผู้แนะนำได้วันเพิ่มเมื่อเพื่อนนั่งเที่ยวแรกจบ' : 'โอนแต้มทันทีเมื่อเพื่อนสำเร็จเที่ยวแรก'}
             </p>
           </div>
         </div>

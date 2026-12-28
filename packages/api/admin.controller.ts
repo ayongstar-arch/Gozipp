@@ -688,13 +688,18 @@ export class AdminController {
   @Roles(...ADMIN_ROLES)
   async getReferralReward() {
     const referralPoints = await this.adminService.getReferralReward();
-    return { referralPoints, referralDays: await this.adminService.getReferralDays() };
+    return {
+      referralPoints,
+      referralDays: await this.adminService.getReferralDays(),
+      referralBonusPoints: await this.adminService.getReferralBonusPoints(),
+    };
   }
 
   @Post('config/referral')
   @Roles('ADMIN', 'FINANCE', 'MARKETING', 'OPERATIONS', 'SUPER_ADMIN')
-  async setReferralReward(@Body() body: { points?: number; days?: number }, @Req() req: any) {
+  async setReferralReward(@Body() body: { points?: number; days?: number; bonusPoints?: number }, @Req() req: any) {
     const inDays = body.days !== undefined;
+    if (body.bonusPoints !== undefined) await this.adminService.setReferralBonusPoints(body.bonusPoints);
     if (inDays) await this.adminService.setReferralDays(body.days);
     else await this.adminService.setReferralReward(body.points);
 
@@ -704,7 +709,7 @@ export class AdminController {
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'CONFIG',
       resourceId: inDays ? 'referral_days' : 'referral_points',
-      metadata: { newValue: inDays ? body.days : body.points },
+      metadata: { newValue: inDays ? body.days : body.points, bonusPoints: body.bonusPoints },
       ipAddress: req.ip,
     });
 

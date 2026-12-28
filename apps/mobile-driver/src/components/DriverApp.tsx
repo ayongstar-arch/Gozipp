@@ -5,7 +5,7 @@ import { Driver, Rider, Location } from '../types';
 import { APP_LOGO_PATH, APP_LOGO_DARK_PATH, MAP_CENTER, STATION_ZONES, FAIRNESS_WEIGHTS, API_BASE_URL } from '../constants';
 import { socket } from '../services/socket';
 import { useFirebasePhoneAuth } from '../hooks/useFirebasePhoneAuth';
-import { watchPosition, clearWatch } from '../services/geolocation';
+import { watchPosition, clearWatch, type EnhancedLocation } from '../services/geolocation';
 import { calculateFairnessScore } from '../services/scheduler';
 import InstallPwaPrompt from './InstallPwaPrompt';
 import dynamic from 'next/dynamic';
@@ -57,6 +57,12 @@ const buildGoogleMapsUrl = (lat: number, lng: number, serviceType?: string): str
     const mode = String(serviceType || '').toUpperCase() === 'TAXI' ? 'driving' : 'two-wheeler';
     return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=${mode}`;
 };
+
+/** Accepted a job and not finished it yet. */
+const isWorking = (status?: string): boolean => status === 'MATCHED' || status === 'EN_ROUTE';
+
+/** How often a moving driver's position goes to the server; a change of status is sent at once. */
+const GPS_SEND_MS = 4000;
 
 const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): number => {
     const R = 6371;
@@ -125,7 +131,6 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
 
     const [hasNewJob, setHasNewJob] = useState(false);
     const [offerExpiresAt, setOfferExpiresAt] = useState<number>();
-    const [gpsId, setGpsId] = useState<number | null>(null);
 
     // Sound & Notification Settings Modal
     const [isSoundModalOpen, setIsSoundModalOpen] = useState(false);
@@ -224,7 +229,15 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             : `นโยบายค่าบริการปัจจุบัน GP ${activeCommissionPct}%`;
     // Keeps the screen awake while online and reminds the driver to rest after long shifts.
     const wellbeing = useDriverWellbeing(isOnline);
-    const isBusy = driverData?.status === 'MATCHED' || driverData?.status === 'EN_ROUTE';
+    const isBusy = isWorking(driverData?.status);
+    // For socket and GPS callbacks, which outlive the render that created them.
+    const isBusyRef = useRef(isBusy);
+    isBusyRef.current = isBusy;
+    const hasOfferRef = useRef(false);
+    hasOfferRef.current = hasNewJob;
+    const lastGpsRef = useRef<EnhancedLocation | null>(null);
+    /** Trip whose acceptance the server has not confirmed yet. */
+    const acceptingTripRef = useRef<string | null>(null);
 
     // Poll real queue status periodically when online
     useEffect(() => {
@@ -312,7 +325,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
 
     const handleChat = () => {
         if (matchedRider) {
-            setCurrentTripId(`trip-${driverData?.id}-${matchedRider.id}`);
+            setCurrentTripId(activeJob?.tripId || matchedRider.id);
             setShowChatModal(true);
         } else {
             notify('ไม่มีงานที่กำลังทำอยู่');
@@ -936,7 +949,9 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                         name: profile.name || prev?.name || 'พาร์ทเนอร์คนขับ',
                         plate: profile.plate || prev?.plate || '',
                         photoUrl: profile.profile_pic_url || profile.profilePicUrl,
-                        status: (profile.current_status || profile.currentStatus) === 'OFFLINE' ? undefined : (profile.current_status || profile.currentStatus || 'IDLE'),
+                        // A job restored by the live connection wins over this slower reply.
+                        status: isWorking(prev?.status) ? prev!.status
+                            : ['IDLE', 'BUSY'].includes(profile.current_status || profile.currentStatus) ? 'IDLE' : undefined,
                         location: MAP_CENTER,
                         earnings: Number(profile.total_earnings || profile.totalEarnings || 0),
                         totalTrips: Number(profile.total_trips || profile.totalTrips || 0),
@@ -1081,7 +1096,19 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
         };
 
+        const clearJob = () => {
+            driverSoundManager.stopDispatchAlert();
+            acceptingTripRef.current = null;
+            setOffRouteAlert(null);
+            setMatchedRider(undefined);
+            setActiveJob(null);
+            setHasNewJob(false);
+            setDriverData(prev => prev && isWorking(prev.status) ? { ...prev, status: 'IDLE' } : prev);
+        };
+
         const handleTripError = (data: { message?: string }) => {
+            // The job went to someone else or expired: do not leave the driver on a job they do not have.
+            if (acceptingTripRef.current) clearJob();
             notify(data?.message || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์', 'error');
         };
 
@@ -1135,7 +1162,20 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             }
         };
 
+        // The server's answer after every (re)connection: a job that ended while there was no signal is closed here.
+        const handleSessionReady = (data: { activeTripId?: string | null }) => {
+            if (data?.activeTripId || acceptingTripRef.current || !isBusyRef.current) return;
+            clearJob();
+            notify('งานนี้จบหรือถูกยกเลิกแล้ว');
+        };
+
+        const handleOnlineDenied = (data: { message?: string }) => {
+            setDriverData(prev => prev ? { ...prev, status: undefined } as unknown as Driver : undefined);
+            notify(data?.message || 'ยังเปิดรับงานไม่ได้', 'error');
+        };
+
         const handleTripStatusUpdate = (data: any) => {
+            acceptingTripRef.current = null;
             if (data?.status === 'DRIVER_ARRIVED') {
                 setTripPhase('AT_PICKUP');
             } else if (data?.status === 'IN_PROGRESS') {
@@ -1161,6 +1201,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             }
         };
 
+        socket.on('SESSION_READY', handleSessionReady);
+        socket.on('DRIVER_ONLINE_DENIED', handleOnlineDenied);
         socket.on('RIDE_OFFER', handleRideOffer);
         socket.on('TAXI_RIDE_OFFER', handleTaxiRideOffer);
         socket.on('RIDE_CANCEL', handleRideCancel);
@@ -1170,14 +1212,18 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         socket.on('TRIP_STATUS_UPDATE', handleTripStatusUpdate);
         // Passenger or control-centre cancellation sent straight to this driver.
         const handleTripCancelled = (data: any) => {
+            acceptingTripRef.current = null;
             handleTripStatusUpdate({ ...data, status: 'CANCELLED' });
             driverSoundManager.stopDispatchAlert();
-            notify(`งานถูกยกเลิก: ${data?.reason || 'ผู้โดยสารยกเลิกการเดินทาง'}`, 'error');
+            if (data?.cancelledBy === 'DRIVER') notify('ยกเลิกงานแล้ว');
+            else notify(`งานถูกยกเลิก: ${data?.reason || 'ผู้โดยสารยกเลิกการเดินทาง'}`, 'error');
         };
         socket.on('TRIP_CANCELLED', handleTripCancelled);
         socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
         return () => {
+            socket.off('SESSION_READY', handleSessionReady);
+            socket.off('DRIVER_ONLINE_DENIED', handleOnlineDenied);
             socket.off('RIDE_OFFER', handleRideOffer);
             socket.off('TAXI_RIDE_OFFER', handleTaxiRideOffer);
             socket.off('RIDE_CANCEL', handleRideCancel);
@@ -1192,26 +1238,30 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
 
     // --- GPS TRACKING ---
     useEffect(() => {
-        if (isOnline) {
-            const id = watchPosition((loc) => {
-                setDriverData(prev => prev ? { ...prev, location: loc } : undefined);
-                socket.emit('DRIVER_UPDATE_STATUS', {
-                    id: driverData?.id,
-                    status: isBusy ? 'BUSY' : 'IDLE',
-                    location: loc
-                });
-            });
-            setGpsId(id);
-        } else {
-            if (gpsId !== null) {
-                clearWatch(gpsId);
-                setGpsId(null);
-            }
-        }
+        if (!isOnline) return;
+        // One watcher for the whole shift. Going online happens at the first real position, never a made-up one.
+        let sentAt = 0;
+        let sentBusy: boolean | null = null;
+        const id = watchPosition((loc) => {
+            lastGpsRef.current = loc;
+            setDriverData(prev => prev ? { ...prev, location: loc } : undefined);
+            const busy = isBusyRef.current;
+            // While an offer is on screen the driver is out of the queue; "IDLE" would put them back in.
+            if (!busy && hasOfferRef.current) return;
+            if (busy === sentBusy && Date.now() - sentAt < GPS_SEND_MS) return;
+            sentAt = Date.now();
+            sentBusy = busy;
+            socket.emit('DRIVER_UPDATE_STATUS', { status: busy ? 'BUSY' : 'IDLE', location: loc });
+        }, () => {
+            // Without a position no job can arrive, so do not show "online". A job in hand stays open.
+            setDriverData(prev => prev && !isWorking(prev.status) ? { ...prev, status: undefined } as unknown as Driver : prev);
+            notify('เปิด GPS และอนุญาตตำแหน่งก่อน จึงจะรับงานได้', 'error');
+        });
         return () => {
-            if (gpsId !== null) clearWatch(gpsId);
+            lastGpsRef.current = null;
+            clearWatch(id);
         };
-    }, [isOnline, isBusy, driverData?.id]);
+    }, [isOnline]);
 
     useEffect(() => {
         // Alert only. The socket handlers own hasNewJob: deriving it from isBusy hid new offers
@@ -1225,11 +1275,6 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         driverSoundManager.unlockAudio();
         // Job alerts in the background need this; browsers only allow asking after a tap.
         if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
-        socket.emit('DRIVER_UPDATE_STATUS', {
-            id: driverData?.id,
-            status: 'IDLE',
-            location: MAP_CENTER
-        });
         setDriverData(prev => ({
             id: prev?.id || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_driver_id') || 'driver' : 'driver'),
             name: prev?.name || regForm.name || 'พาร์ทเนอร์คนขับ',
@@ -1247,7 +1292,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
 
     const handleStopWork = () => {
         driverSoundManager.stopDispatchAlert();
-        socket.emit('DRIVER_UPDATE_STATUS', { id: driverData?.id, status: 'OFFLINE' });
+        socket.emit('DRIVER_UPDATE_STATUS', { status: 'OFFLINE' });
         // Keep the profile, so the name and plate stay on the offline screen.
         setDriverData(prev => prev ? { ...prev, status: undefined } as unknown as Driver : undefined);
     };
@@ -1267,6 +1312,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         } else {
             socket.emit('TRIP_ACCEPT', { driverId: driverData?.id, tripId: activeTripId });
         }
+        acceptingTripRef.current = activeTripId;
         setHasNewJob(false);
         setTripPhase('TO_PICKUP');
         setDriverData(prev => prev ? { ...prev, status: 'MATCHED' } : undefined);
@@ -1285,11 +1331,16 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     };
 
     const confirmCancelTrip = async () => {
-        if (await askConfirm({ title: 'ยกเลิกงานนี้?', body: 'ผู้โดยสารกำลังรอคุณอยู่', confirmLabel: 'ยกเลิกงาน', cancelLabel: 'ทำงานต่อ' })) handleRejectJob();
+        if (await askConfirm({ title: 'ยกเลิกงานนี้?', body: 'ผู้โดยสารกำลังรอคุณอยู่', confirmLabel: 'ยกเลิกงาน', cancelLabel: 'ทำงานต่อ' })) handleCancelTrip();
     };
 
     const confirmCompleteJob = async () => {
         if (await askConfirm({ title: 'จบงานนี้?', body: 'กดเมื่อผู้โดยสารลงรถแล้ว', confirmLabel: 'จบงาน', cancelLabel: 'ยังไม่ถึง' })) handleCompleteJob();
+    };
+
+    // Leaves the job only when the server confirms (TRIP_CANCELLED), so it can never stay open on one side.
+    const handleCancelTrip = () => {
+        if (activeTripId) socket.emit('TRIP_DRIVER_CANCEL', { tripId: activeTripId });
     };
 
     const handleRejectJob = () => {
@@ -1306,13 +1357,17 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
     };
 
+    /** The last real GPS point, or nothing: the server treats a missing point as unverified. */
+    const gpsPoint = () => {
+        const loc = lastGpsRef.current;
+        return loc ? { lat: loc.lat, lng: loc.lng, accuracyMeters: Math.round(loc.accuracy ?? 0) || undefined } : {};
+    };
+
     const handleArrivedPickup = () => {
         if (activeTripId) {
             socket.emit('TRIP_DRIVER_ARRIVED', {
                 tripId: activeTripId,
-                lat: driverData?.location?.lat || MAP_CENTER.lat,
-                lng: driverData?.location?.lng || MAP_CENTER.lng,
-                accuracyMeters: 15,
+                ...gpsPoint(),
                 clientTimestamp: Date.now(),
             });
         }
@@ -1325,7 +1380,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     };
 
     const handleCompleteJob = () => {
-        if (activeTripId) socket.emit('TRIP_COMPLETE', { tripId: activeTripId });
+        if (activeTripId) socket.emit('TRIP_COMPLETE', { tripId: activeTripId, ...gpsPoint() });
         // Show the passenger rating screen for this trip (no money on the driver screen, GP 0%).
         const doneId = activeJob?.tripId || activeTripId;
         if (doneId) {

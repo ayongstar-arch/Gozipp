@@ -1,5 +1,5 @@
 import { TOPUP_PACKAGE_IDS } from './payments/topup-packages';
-import { PASS_PACKAGE_LIMITS } from './payments/pass-packages';
+import { MAX_DAYS_PER_REDEEM, PASS_PACKAGE_LIMITS } from './payments/pass-packages';
 import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, IsIn, IsInt, IsUUID, NotEquals } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
@@ -443,6 +443,45 @@ export class BuyPassDto {
   @IsInt()
   @IsOptional()
   shownDays?: number;
+}
+
+export class RedeemPointsDto {
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  points: number;
+
+  /** What the app displayed. Never used as the result: a difference only refuses the exchange. */
+  @IsInt()
+  shownDays: number;
+
+  /** Made by the client once per action, so a double tap or a retry counts once. */
+  @IsUUID()
+  requestId: string;
+}
+
+export class AdminPointOfferDto {
+  @IsString()
+  @Length(1, 60)
+  name: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  points: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(MAX_DAYS_PER_REDEEM)
+  days: number;
+
+  @IsBoolean()
+  active: boolean;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString()
+  endsOn: string | null;
 }
 
 export class AdminPassPackageDto {

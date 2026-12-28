@@ -54,6 +54,10 @@ export class PassengerEntity {
   @Column({ nullable: true }) // New column for tracking who referred this passenger
   referred_by_id: string;
 
+  /** When the inviter was rewarded for this passenger's first real ride. */
+  @Column({ type: 'timestamptz', nullable: true })
+  referral_rewarded_at: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 

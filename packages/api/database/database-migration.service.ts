@@ -52,6 +52,7 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS community_points_balance INTEGER DEFAULT 0;`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(50);`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referred_by_id UUID;`);
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_rewarded_at TIMESTAMPTZ;`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();`);
 
@@ -997,6 +998,19 @@ export class DatabaseMigrationService implements OnModuleInit {
          ON CONFLICT (id) DO NOTHING;`,
       );
     }
+    // The admin's points -> days promotion: one row, absent until an admin saves it.
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS pass_point_offer (
+        id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+        name VARCHAR(60) NOT NULL,
+        points INTEGER NOT NULL CHECK (points > 0),
+        days INTEGER NOT NULL CHECK (days > 0),
+        active BOOLEAN NOT NULL,
+        ends_on DATE,
+        updated_by VARCHAR(100),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
     await this.safeQuery(`
       CREATE TABLE IF NOT EXISTS passenger_ride_access (
         trip_id UUID PRIMARY KEY,

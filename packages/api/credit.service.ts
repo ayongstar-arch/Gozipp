@@ -7,8 +7,8 @@ import { CreateTopupIntentDto } from './dtos';
 import { PromotionService } from './promotion.service';
 import { signTransaction, verifyTransaction } from './common/utils/crypto';
 import { TOPUP_PACKAGES, findTopupPackage } from './payments/topup-packages';
-import { passengerPassEnabled, pointsToDays } from './payments/pass-packages';
-import { grantPassDays, readPassPackages } from './passenger-pass.service';
+import { MAX_DAYS_PER_REDEEM, daysForPoints, passengerPassEnabled } from './payments/pass-packages';
+import { currentPointRate, grantPassDays, readPassPackages } from './passenger-pass.service';
 import { PassengerPushService } from './passenger-push.service';
 import { normalizePromptPayId, promptPayQrDataUrl } from './payments/promptpay';
 import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
@@ -204,46 +204,67 @@ export class CreditService {
     return { ...payment, passDays: pkg.days };
   }
 
-  /** Turns wallet points into pass days, in one transaction. */
-  async convertPointsToPass(passengerId: string): Promise<{ pointsUsed: number; daysAdded: number }> {
+  /**
+   * Exchanges the points a passenger chose for pass days, in one transaction. The server's current rate
+   * decides the days; if it differs from what the app showed, nothing is exchanged.
+   */
+  async redeemPointsForDays(
+    passengerId: string,
+    r: { points: number; shownDays: number; requestId: string },
+  ): Promise<{ pointsUsed: number; daysAdded: number }> {
     if (!passengerPassEnabled()) throw new BadRequestException('GOZIPP Pass ยังไม่เปิดให้บริการ');
+    const referenceId = `CONV-${passengerId}-${r.requestId}`;
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
     try {
-      const rows = await queryRunner.query(
+      // This row lock also serialises repeated requests of one passenger.
+      const [wallet] = await queryRunner.query(
         `SELECT point_balance FROM ${TABLE_WALLET} WHERE passenger_id = $1 FOR UPDATE`,
         [passengerId],
       );
-      // The wallet row lock above also serialises this check for one passenger.
-      const earlier = await queryRunner.query(
-        `SELECT 1 FROM passenger_pass_grants WHERE passenger_id = $1 AND source = 'POINTS' LIMIT 1`,
-        [passengerId],
+      const [done] = await queryRunner.query(
+        `SELECT g.days, -t.point_change AS points FROM passenger_pass_grants g
+           JOIN ${TABLE_WALLET_TXN} t ON t.reference_id = g.reference_id WHERE g.reference_id = $1`,
+        [referenceId],
       );
-      const { days, pointsUsed: points } = pointsToDays(Number(rows[0]?.point_balance) || 0, earlier.length > 0);
-      if (days <= 0) throw new BadRequestException('แต้มยังไม่พอแปลงเป็นวันใช้งาน (3 แต้ม = 1 วัน)');
-      const referenceId = `CONV-${randomUUID()}`;
+      if (done) {
+        await queryRunner.commitTransaction();
+        return { pointsUsed: Number(done.points), daysAdded: Number(done.days) };
+      }
+
+      const rate = await currentPointRate(queryRunner);
+      const days = daysForPoints(r.points, rate);
+      if (days === null || days !== r.shownDays) {
+        throw new BadRequestException('อัตราแลกแต้มเพิ่งเปลี่ยน กรุณาตรวจสอบจำนวนวันอีกครั้ง');
+      }
+      if (days > MAX_DAYS_PER_REDEEM) {
+        throw new BadRequestException(`แลกได้ครั้งละไม่เกิน ${MAX_DAYS_PER_REDEEM} วัน`);
+      }
+      if ((Number(wallet?.point_balance) || 0) < r.points) throw new BadRequestException('แต้มสะสมไม่พอ');
+
       await queryRunner.query(
         `UPDATE ${TABLE_WALLET} SET point_balance = point_balance - $2, updated_at = NOW() WHERE passenger_id = $1`,
-        [passengerId, points],
+        [passengerId, r.points],
       );
       await queryRunner.query(
         `UPDATE passengers SET points_balance = GREATEST(points_balance - $1, 0) WHERE id = $2`,
-        [points, passengerId],
+        [r.points, passengerId],
       );
       const signature = signTransaction(
-        { userId: passengerId, type: 'DEDUCT', change: -points, paymentRef: referenceId },
+        { userId: passengerId, type: 'DEDUCT', change: -r.points, paymentRef: referenceId },
         this.txSecret,
       );
+      const note = `แลก ${r.points} แต้ม เป็นวันใช้งาน ${days} วัน${rate.promoName ? ` (${rate.promoName})` : ''}`;
       await queryRunner.query(
         `INSERT INTO ${TABLE_WALLET_TXN}
          (passenger_id, type, point_change, reference_id, status, signature, note, created_at)
          VALUES ($1, 'DEDUCT', $2, $3, 'SUCCESS', $4, $5, NOW())`,
-        [passengerId, -points, referenceId, signature, `แปลงแต้มเป็นวันใช้งาน ${days} วัน`],
+        [passengerId, -r.points, referenceId, signature, note],
       );
-      await grantPassDays(queryRunner, { passengerId, days, source: 'POINTS', referenceId });
+      await grantPassDays(queryRunner, { passengerId, days, source: 'POINTS', referenceId, note });
       await queryRunner.commitTransaction();
-      return { pointsUsed: points, daysAdded: days };
+      return { pointsUsed: r.points, daysAdded: days };
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
@@ -886,7 +907,8 @@ export class CreditService {
     return true;
   }
 
-  async addBonusPoints(passengerId: string, points: number, note: string = 'Referral Bonus'): Promise<void> {
+  /** With a referenceId the same bonus is never paid twice. */
+  async addBonusPoints(passengerId: string, points: number, note: string = 'Referral Bonus', referenceId?: string): Promise<void> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -899,6 +921,14 @@ export class CreditService {
                        updated_at = NOW()`,
         [passengerId, points]
       );
+      // The wallet row is locked by the write above, so a parallel repeat waits and then finds this reference.
+      if (referenceId) {
+        const [paid] = await queryRunner.query(`SELECT 1 FROM ${TABLE_WALLET_TXN} WHERE reference_id = $1 LIMIT 1`, [referenceId]);
+        if (paid) {
+          await queryRunner.rollbackTransaction();
+          return;
+        }
+      }
 
       await queryRunner.query(
         `UPDATE passengers SET points_balance = points_balance + $1 WHERE id = $2`,
@@ -912,7 +942,7 @@ export class CreditService {
         `INSERT INTO ${TABLE_WALLET_TXN}
          (passenger_id, type, point_change, reference_id, status, signature, note, created_at)
          VALUES ($1, 'BONUS', $2, $3, 'SUCCESS', $4, $5, NOW())`,
-        [passengerId, points, `REF-${Date.now()}`, signature, note]
+        [passengerId, points, referenceId ?? `REF-${Date.now()}`, signature, note]
       );
 
       await queryRunner.commitTransaction();

@@ -118,7 +118,7 @@ export const useRide = () => {
         setRideStatus('CANCELLED');
         setIsSearching(false);
         setActiveDriver(null);
-        setToastMessage('❌ ทริปถูกยกเลิกแล้ว');
+        setToastMessage(data.cancelledBy === 'DRIVER' ? '❌ คนขับยกเลิกงานนี้ กรุณาเรียกรถใหม่อีกครั้ง' : '❌ ทริปถูกยกเลิกแล้ว');
       }
     };
 

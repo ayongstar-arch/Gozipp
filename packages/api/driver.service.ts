@@ -1,7 +1,7 @@
 import { parseVestNumber } from './common/vest-number';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, UnauthorizedException, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, Not } from 'typeorm';
 import Redis from 'ioredis';
 import { JwtService } from '@nestjs/jwt';
 import { FairQueueService } from './fair-queue.service';
@@ -20,6 +20,9 @@ import { VehicleDocumentEntity } from './entities/vehicle-document.entity';
 import { DriverServiceProfileEntity } from './entities/driver-service-profile.entity';
 import { DriverActiveAssignmentEntity } from './entities/driver-active-assignment.entity';
 import { StationService } from './station.service';
+import { PassengerService } from './passenger.service';
+import { ProofTrip, RideProof, stepRideProof } from './common/ride-proof';
+import { ModuleRef } from '@nestjs/core';
 import {
   UpdateDriverProfileDto,
   UploadDriverDocumentDto,
@@ -75,6 +78,9 @@ export class DriverService implements OnModuleInit {
     private stationService?: StationService,
     @Optional()
     private fareEstimationService?: FareEstimationService,
+    // PassengerService is looked up at call time to avoid a constructor cycle.
+    @Optional()
+    private moduleRef?: ModuleRef,
   ) {
     this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
@@ -288,6 +294,20 @@ export class DriverService implements OnModuleInit {
     }
   }
 
+  /** Stops new jobs: leaves the queue and the live map. A driver with a job in hand stays on it. */
+  async goOffline(driverId: string) {
+    if (await this.getActiveTripForDriver(driverId)) return { status: 'BUSY' };
+    const winId = await this.redis.hget(`driver:${driverId}:stats`, 'currentWin');
+    if (winId) await this.redis.zrem(`win:${winId}:queue`, driverId);
+    await this.redis.hdel(`driver:${driverId}:stats`, 'currentWin');
+    await this.redis.hset(`driver:${driverId}:stats`, 'status', 'OFFLINE');
+    await this.redis.zrem('drivers:locations', driverId);
+    // Taxi matching reads this position, so an offline driver must not keep a fresh one.
+    await this.redis.del(`driver:${driverId}:location`);
+    await this.driverRepo.update({ id: driverId, current_status: Not('SUSPENDED') }, { current_status: 'OFFLINE' });
+    return { status: 'OFFLINE' };
+  }
+
   async updateLiveLocation(driverId: string, lat: number, lng: number) {
     if (!driverId || typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
       return;
@@ -305,6 +325,28 @@ export class DriverService implements OnModuleInit {
         String(now),
       ),
     ]);
+  }
+
+  /** Feeds one live GPS point of an active trip into its ride proof. Never throws. */
+  async recordRideProgress(trip: ProofTrip & { id: string }, lat: number, lng: number): Promise<void> {
+    try {
+      const prev = await this.readRideProof(trip.id);
+      const next = stepRideProof(prev, trip, { lat, lng }, Date.now());
+      if (next !== prev) await this.redis.set(`trip:ride-proof:${trip.id}`, JSON.stringify(next), 'EX', 86_400);
+    } catch (err: any) {
+      this.logger.warn(`Ride proof update failed for trip ${trip.id}: ${err?.message || err}`);
+    }
+  }
+
+  private async readRideProof(tripId: string): Promise<RideProof> {
+    const raw = await this.redis.get(`trip:ride-proof:${tripId}`);
+    return raw ? JSON.parse(raw) : { pickupAt: 0, verified: false };
+  }
+
+  private async isRideProven(tripId: string): Promise<boolean> {
+    const proven = await this.readRideProof(tripId).then((p) => p.verified === true, () => false);
+    if (!proven) this.logger.warn(`Trip ${tripId} has no GPS proof of a real ride: referral reward not paid`);
+    return proven;
   }
 
   async getQueueStatus(driverId: string) {
@@ -742,15 +784,15 @@ export class DriverService implements OnModuleInit {
       await this.driverRepo.increment({ id: dto.driverId }, 'total_earnings', driverNetEarnings);
     }
 
-    // Passenger Referral Logic (Award points on first trip)
+    // The friend's first really driven ride is what rewards the passenger who invited them
     const passenger = await this.passengerRepo.findOne({ where: { id: trip.passenger_id } });
     if (passenger) {
       await this.passengerRepo.increment({ id: trip.passenger_id }, 'total_rides', 1);
       
-      if (passenger.total_rides === 0 && passenger.referred_by_id) {
-        const REWARD_POINTS = 10; // Configure this from Campaign Center
-        await this.passengerRepo.increment({ id: passenger.referred_by_id }, 'community_points_balance', REWARD_POINTS);
-        this.logger.log(`Awarded ${REWARD_POINTS} community points to referrer ${passenger.referred_by_id} for new passenger ${passenger.id}`);
+      // A ride without GPS proof pays nothing yet; the friend's next proven ride does.
+      if (passenger.referred_by_id && !passenger.referral_rewarded_at && (await this.isRideProven(trip.id))) {
+        // Never throws and pays once per friend, so it cannot block or repeat a completed trip.
+        await this.moduleRef?.get(PassengerService, { strict: false }).rewardInviterOf(passenger.id);
       }
     }
 

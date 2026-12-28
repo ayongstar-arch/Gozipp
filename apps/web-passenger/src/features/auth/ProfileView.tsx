@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import ReferralView from '../passenger/ReferralView';
 import DevicesView from './DevicesView';
 import { useAuth } from '../../hooks/useAuth';
+import { useReferralCode } from '../../hooks/useReferralCode';
 import { useUIStore } from '../../stores/uiStore';
 import { apiFetch } from '../../services/api';
 import {
@@ -63,8 +64,7 @@ const ProfileView: React.FC = () => {
   const [pinBusy, setPinBusy] = useState(false);
 
   // Referral / Share Link Construction
-  const referralCode =
-    user?.referralCode || user?.avatarSeed || (user?.id ? user.id.slice(0, 8).toUpperCase() : 'GOZIPP');
+  const referralCode = useReferralCode();
   const inviteUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/passenger?ref=${referralCode}`
@@ -72,9 +72,10 @@ const ProfileView: React.FC = () => {
 
   // High-contrast, pure white background QR Code for reliable camera scanning
   // Made by our own API: the page's CSP blocks outside QR websites.
-  const qrImageUrl = `/api/v1/public/qr/invite.png?ref=${encodeURIComponent(referralCode)}`;
+  const qrImageUrl = `/api/v1/public/qr/invite.png?ref=${encodeURIComponent(referralCode ?? '')}`;
 
   const handleCopyCode = () => {
+    if (!referralCode) return;
     navigator.clipboard.writeText(referralCode);
     setCopiedCode(true);
     setToastMessage(`📋 คัดลอกรหัสแนะนำ "${referralCode}" เรียบร้อยแล้ว`);
@@ -82,6 +83,7 @@ const ProfileView: React.FC = () => {
   };
 
   const handleCopyLink = () => {
+    if (!referralCode) return;
     navigator.clipboard.writeText(inviteUrl);
     setCopiedLink(true);
     setToastMessage('🔗 คัดลอกลิงก์แนะนำเพื่อนเรียบร้อยแล้ว');
@@ -89,6 +91,7 @@ const ProfileView: React.FC = () => {
   };
 
   const handleShare = async () => {
+    if (!referralCode) return;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -105,6 +108,7 @@ const ProfileView: React.FC = () => {
   };
 
   const handleDownloadQr = async () => {
+    if (!referralCode) return;
     setIsSavingImage(true);
     try {
       const res = await fetch(qrImageUrl);
@@ -167,8 +171,8 @@ const ProfileView: React.FC = () => {
   // 100% Thai Menu Items
   const menuItems = [
     {
-      label: t('ชวนเพื่อน รับวันใช้งานฟรี'),
-      desc: t('แชร์รหัสแนะนำ เพื่อนสมัครแล้วคุณได้วันเพิ่ม'),
+      label: t('ชวนเพื่อน รับรางวัลฟรี'),
+      desc: t('แชร์รหัส เพื่อนนั่งเที่ยวแรกจบ คุณได้รางวัล'),
       icon: '🎁',
       color: 'text-pink-400',
       onClick: () => setShowReferral(true),
@@ -317,7 +321,7 @@ const ProfileView: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => setShowQrZoom(true)}
+            onClick={() => referralCode && setShowQrZoom(true)}
             className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-xs font-bold"
             title="ขยายเต็มจอ"
           >
@@ -329,14 +333,18 @@ const ProfileView: React.FC = () => {
         {/* High-Contrast Scannable QR Code Canvas */}
         <div className="flex flex-col items-center text-center">
           <div
-            onClick={() => setShowQrZoom(true)}
+            onClick={() => referralCode && setShowQrZoom(true)}
             className="bg-white p-3.5 rounded-2xl border-4 border-slate-800 shadow-xl inline-block cursor-pointer hover:scale-105 active:scale-95 transition-transform group"
           >
-            <img
-              src={qrImageUrl}
-              alt="GoZipp Referral QR Code"
-              className="w-40 h-40 sm:w-44 sm:h-44 object-contain"
-            />
+            {referralCode ? (
+              <img
+                src={qrImageUrl}
+                alt="GoZipp Referral QR Code"
+                className="w-40 h-40 sm:w-44 sm:h-44 object-contain"
+              />
+            ) : (
+              <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-xl bg-slate-200 animate-pulse" />
+            )}
             <div className="text-xs text-slate-700 font-bold mt-1 tracking-wider uppercase">
               {t('แตะเพื่อดูภาพขยาย')}
             </div>
@@ -351,7 +359,7 @@ const ProfileView: React.FC = () => {
             <div className="text-left pl-1">
               <span className="text-xs text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-base font-black text-emerald-400 tracking-wider">
-                {referralCode}
+                {referralCode ?? '…'}
               </span>
             </div>
             <button
@@ -464,7 +472,7 @@ const ProfileView: React.FC = () => {
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
               <span className="text-xs text-slate-400 block font-bold">{t('รหัสแนะนำของคุณ')}</span>
               <span className="text-xl font-black text-emerald-400 tracking-wider">
-                {referralCode}
+                {referralCode ?? '…'}
               </span>
             </div>
 

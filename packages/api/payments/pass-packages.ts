@@ -18,7 +18,7 @@ export const PASS_RULES = {
   maxScheduledRides: 3,
   cancelLimit: 5,
   cancelWindowMinutes: 60,
-  pointsPerDay: 3, // points -> days, see pointsToDays
+  pointsPerDay: 3, // normal points -> days rate, used when no admin promotion is running
   remindHoursBefore: 48,
   referralDays: 3, // default reward per invited passenger; admins can change it
 };
@@ -33,13 +33,21 @@ export async function readReferralDays(redis: { get(key: string): Promise<string
   return Math.max(0, parseInt(days, 10) || 0);
 }
 
-/**
- * The first conversion rounds up, as promised to holders of old points. Later ones (referral / share rewards)
- * use whole days only and keep the rest, otherwise every single point could be turned into a full day.
- */
-export function pointsToDays(points: number, convertedBefore: boolean): { days: number; pointsUsed: number } {
-  if (!(points > 0)) return { days: 0, pointsUsed: 0 };
-  if (!convertedBefore) return { days: Math.ceil(points / PASS_RULES.pointsPerDay), pointsUsed: points };
-  const days = Math.floor(points / PASS_RULES.pointsPerDay);
-  return { days, pointsUsed: days * PASS_RULES.pointsPerDay };
+/** Points an inviter earns per new passenger on top of the days. Off until an admin sets it. */
+export async function readReferralBonusPoints(redis: { get(key: string): Promise<string | null> }): Promise<number> {
+  return Math.max(0, parseInt((await redis.get('config:referral_bonus_points')) ?? '0', 10) || 0);
+}
+
+/** How points are exchanged: every `points` points give `days` days. */
+export interface PointRate {
+  points: number;
+  days: number;
+}
+
+export const MAX_DAYS_PER_REDEEM = 365;
+
+/** Days for exactly this many points, or null when they are not a whole number of steps. */
+export function daysForPoints(points: number, rate: PointRate): number | null {
+  if (!Number.isInteger(points) || points <= 0 || points % rate.points !== 0) return null;
+  return (points / rate.points) * rate.days;
 }

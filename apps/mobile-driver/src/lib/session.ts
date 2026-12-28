@@ -45,6 +45,14 @@ function renewSession(send: typeof fetch): Promise<string | null> {
   return renewing;
 }
 
+/** For the live connection: a token other than the one the server just refused, renewed if needed. */
+export async function freshAccessToken(refused: string | null): Promise<string | null> {
+  const current = useAuthStore.getState().token;
+  if (current && current !== refused) return current;
+  // window.fetch is already wrapped by withSession, which leaves sign-in and refresh calls alone.
+  return renewSession(window.fetch.bind(window));
+}
+
 /** Adds the device id and cookies to every API call, and renews an expired session behind the scenes. */
 export function withSession(send: typeof fetch): typeof fetch {
   return async (resource, config: RequestInit = {}) => {
