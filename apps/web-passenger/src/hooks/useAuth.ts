@@ -100,13 +100,10 @@ export const useAuth = () => {
             method: 'POST',
             body: JSON.stringify({ phoneNumber, role: 'PASSENGER' }),
           });
-          if (statusData.hasPin) {
-            setAuthStep('APP_SHELL');
-          } else {
-            setAuthStep('SETUP_PIN');
-          }
+          setAuthStep(statusData.hasPin ? 'APP_SHELL' : 'SETUP_PIN');
         } catch {
-          setAuthStep('APP_SHELL');
+          // OTP never opens an account that already has a PIN, so this one still needs its first.
+          setAuthStep('SETUP_PIN');
         }
         return true;
       }
@@ -198,12 +195,19 @@ export const useAuth = () => {
         requireDeviceOtp(err.data.deviceTicket);
         return false;
       }
+      if (err instanceof ApiError && err.data?.code === 'PIN_NOT_SET') {
+        // This device wrongly remembers a PIN; the phone step leads to OTP and then PIN setup.
+        localStorage.removeItem('gozipp_has_pin');
+        setToastMessage(err.message);
+        setAuthStep('LOGIN');
+        return false;
+      }
       setError(err.message);
       return false;
     } finally {
       setIsLoading(false);
     }
-  }, [openAccount, requireDeviceOtp, setIsLoading]);
+  }, [openAccount, requireDeviceOtp, setAuthStep, setIsLoading, setToastMessage]);
 
   // --- New device: the PIN was right, now prove the phone number by OTP ---
   const deviceOtpFailed = useCallback((err: any) => {
@@ -363,11 +367,14 @@ export const useAuth = () => {
         method: 'GET',
       });
       if (data.success && data.user) {
+        // Signed up by OTP but closed the app before choosing a PIN: finish that step now.
+        const needsPin = data.user.hasPin === false;
         if (typeof window !== 'undefined') {
           if (data.user.id) localStorage.setItem('gozipp_passenger_id', data.user.id);
           localStorage.setItem('gozipp_saved_phone', data.user.phone);
           if (data.user.name) localStorage.setItem('gozipp_saved_name', data.user.name);
-          localStorage.setItem('gozipp_has_pin', 'true');
+          if (needsPin) localStorage.removeItem('gozipp_has_pin');
+          else localStorage.setItem('gozipp_has_pin', 'true');
         }
         setUser({
           id: data.user.id,
@@ -379,7 +386,9 @@ export const useAuth = () => {
           freeRidesRemaining: data.user.freeRidesRemaining ?? 0,
         });
         const isPinPassed = typeof window !== 'undefined' && sessionStorage.getItem('gozipp_pin_passed') === 'true';
-        if (isPinPassed) {
+        if (needsPin) {
+          setAuthStep('SETUP_PIN');
+        } else if (isPinPassed) {
           setAuthStep('APP_SHELL');
         } else {
           setAuthStep('LOGIN_PIN');

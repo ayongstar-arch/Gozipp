@@ -148,6 +148,7 @@ export class PassengerController {
         email: profile.email,
         pointsBalance: profile.pointsBalance,
         freeRidesRemaining: profile.freeRidesRemaining,
+        hasPin: profile.hasPin,
       }
     };
   }

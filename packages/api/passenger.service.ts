@@ -564,6 +564,7 @@ export class PassengerService implements OnModuleInit {
       freeRidesRemaining: passenger.free_rides_remaining,
       avatarUrl: passenger.avatar_url,
       referralCode: passenger.referral_code,
+      hasPin: Boolean(passenger.pin_hash),
     };
   }
 

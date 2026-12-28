@@ -140,3 +140,16 @@ test('easy PINs are refused when setting a new one', async () => {
   const { s } = await setup();
   await assert.rejects(s.setPin('p1', '123456', 'PASSENGER'), (e) => status(e) === 400);
 });
+
+test('an account without a PIN is told apart from a wrong PIN, and the profile says so', async () => {
+  const { s } = await setup();
+  const { PassengerService } = require('../dist/passenger.service.js');
+  const profiles = Object.create(PassengerService.prototype);
+  profiles.passengerRepo = { findOne: async ({ where }) => ({ ...(await s.passengerRepo.findOne({ where })), points_balance: 5 }) };
+  assert.equal((await profiles.getProfile('p1')).hasPin, true);
+  await s.passengerRepo.update('p1', { pin_hash: null });
+  const profile = await profiles.getProfile('p1');
+  assert.equal(profile.hasPin, false);
+  assert.equal('pin_hash' in profile, false);
+  await assert.rejects(login(s, 'new'), (e) => status(e) === 401 && e.getResponse().code === 'PIN_NOT_SET');
+});

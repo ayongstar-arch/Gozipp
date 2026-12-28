@@ -844,7 +844,7 @@ export class AuthService {
         }
 
         if (!user) throw new UnauthorizedException('ไม่พบบัญชีของเบอร์นี้');
-        if (!user.pin_hash) throw new UnauthorizedException('บัญชีนี้ยังไม่ได้ตั้ง PIN กรุณายืนยัน OTP ก่อน');
+        if (!user.pin_hash) throw new UnauthorizedException({ message: 'บัญชีนี้ยังไม่ได้ตั้ง PIN กรุณายืนยัน OTP ก่อน', code: 'PIN_NOT_SET' });
 
         // --- Per-account PIN brute-force lockout (6-digit PIN = 1M combos) ---
         const PIN_MAX_ATTEMPTS = 5;
