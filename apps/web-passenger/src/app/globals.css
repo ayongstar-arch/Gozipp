@@ -144,6 +144,92 @@ html {
   color: #34d399 !important;
 }
 
+/* Night map of the home screen: the same free tiles, tinted to the app's navy. */
+.gozipp-osm-night .leaflet-tile-pane {
+  filter: grayscale(1) invert(0.87) sepia(0.55) hue-rotate(168deg) saturate(1.35) brightness(1.02);
+}
+.gz-home-map {
+  container-type: size;
+}
+.gz-map-extra,
+.gz-map-banner {
+  display: none;
+}
+@container (min-height: 200px) {
+  .gz-map-extra {
+    display: flex;
+  }
+}
+@container (max-height: 199px) {
+  .gz-map-controls {
+    flex-direction: row;
+  }
+  .gz-home-map .gz-pin span {
+    display: none;
+  }
+}
+@container (min-height: 250px) {
+  .gz-map-banner {
+    display: flex;
+  }
+}
+.gz-vehicle svg {
+  filter: drop-shadow(0 0 5px rgba(18, 217, 138, 0.7));
+}
+/* Passenger pin: its tip and rings sit on the exact position. */
+.gz-pin > * {
+  position: absolute;
+}
+.gz-pin svg {
+  left: -17px;
+  top: -46px;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
+}
+.gz-pin-dot {
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+}
+.gz-pin-ring {
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+  border: 1px solid rgba(18, 217, 138, 0.8);
+  border-radius: 50%;
+  background: rgba(18, 217, 138, 0.18);
+}
+.gz-pin-ring-2 {
+  animation: gzPinPulse 2.6s ease-out infinite;
+}
+@keyframes gzPinPulse {
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+.gz-pin span {
+  left: 22px;
+  top: -40px;
+  padding: 4px 8px;
+  border: 1px solid rgba(100, 116, 139, 0.6);
+  border-radius: 8px;
+  background: rgba(13, 27, 38, 0.92);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.gz-pin small {
+  display: block;
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
 /* App screens pad the notch and home bar themselves; padding the body as well made them taller than the phone. */
 body:has(.gz-app) {
   padding-top: 0;

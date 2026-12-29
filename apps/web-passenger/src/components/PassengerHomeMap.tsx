@@ -1,280 +1,99 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, Polygon, useMap } from 'react-leaflet';
+import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { API_BASE_URL } from '@/constants';
 import { escapeHtml } from '@/lib/sanitizeHtml';
 
-interface PassengerHomeMapProps {
-  center: { lat: number; lng: number };
-  triggerRecenter?: number;
-  selectedService?: 'MOTO' | 'TAXI';
-  isSearching?: boolean;
-  /** Number of drivers the server reports nearby; null while unknown (loading or offline). */
-  onNearbyCount?: (count: number | null) => void;
-}
-
-interface NearbyDriverMarker {
+export interface NearbyDriver {
   id: string;
   lat: number;
   lng: number;
-  distance: string;
   etaMins: number;
   serviceType: 'MOTO' | 'TAXI';
-  plate?: string;
-  heading?: number;
 }
 
-// Generate Uber H3-style Hexagonal Grid vertices around a center coordinate (0 Token Cost)
-function createHexagonVertices(centerLat: number, centerLng: number, radiusDeg = 0.0036): [number, number][] {
-  const vertices: [number, number][] = [];
-  for (let i = 0; i < 6; i++) {
-    const angleRad = ((60 * i - 30) * Math.PI) / 180;
-    vertices.push([
-      centerLat + radiusDeg * Math.sin(angleRad),
-      centerLng + radiusDeg * Math.cos(angleRad),
-    ]);
-  }
-  return vertices;
+interface PassengerHomeMapProps {
+  center: { lat: number; lng: number };
+  /** False until the phone has reported a real position: the map then shows no pin. */
+  located: boolean;
+  label: string;
+  detail?: string;
+  drivers: NearbyDriver[];
+  light?: boolean;
+  triggerRecenter?: number;
 }
 
-// Controller to smoothly pan map when GPS coordinates update or recenter is clicked
-const MapController: React.FC<{ center: [number, number]; triggerRecenter?: number }> = ({
-  center,
-  triggerRecenter,
-}) => {
-  const map = useMap();
-  const prevCenterRef = useRef<[number, number]>(center);
-
-  useEffect(() => {
-    const [lat, lng] = center;
-    const [prevLat, prevLng] = prevCenterRef.current;
-    const hasMoved = Math.abs(lat - prevLat) > 0.0001 || Math.abs(lng - prevLng) > 0.0001;
-
-    if (hasMoved || (triggerRecenter && triggerRecenter > 0)) {
-      map.flyTo([lat, lng], 16, { duration: 1.2 });
-      prevCenterRef.current = [lat, lng];
-    }
-  }, [center, triggerRecenter, map]);
-
-  return null;
-};
-
-// Custom DivIcon for User Location with pulsing radar rings & "คุณอยู่ที่นี่" tooltip
-const createUserIcon = (isSearching?: boolean) => {
-  const pulseColor = isSearching ? '#00e58b' : '#0969da';
-  const labelText = isSearching ? 'กำลังกวาดเรดาร์หารถใกล้สุด...' : 'คุณอยู่ที่นี่';
-  return L.divIcon({
-    className: 'gozipp-user-marker',
-    iconSize: [60, 60],
-    iconAnchor: [30, 30],
+const userIcon = (label: string, detail?: string) =>
+  L.divIcon({
+    className: '',
+    iconSize: [0, 0],
     html: `
-      <div style="position: relative; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;">
-        <!-- Tooltip Badge -->
-        <div style="position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 50;">
-          <div style="background: ${pulseColor}; color: ${isSearching ? '#041a12' : '#ffffff'}; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 6px; box-shadow: 0 4px 14px ${pulseColor}73; white-space: nowrap; font-family: inherit; letter-spacing: -0.2px;">
-            ${labelText}
-          </div>
-          <div style="width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid ${pulseColor}; margin-top: -1px;"></div>
-        </div>
-        <!-- Outer Pulse Radar Ring -->
-        <div style="position: absolute; width: ${isSearching ? '110px' : '64px'}; height: ${isSearching ? '110px' : '64px'}; border-radius: 50%; background: ${pulseColor}29; border: 1.5px solid ${pulseColor}73; animation: userRadarPulse ${isSearching ? '1.4s' : '2.4s'} ease-out infinite;"></div>
-        <div style="position: absolute; width: 40px; height: 40px; border-radius: 50%; background: ${pulseColor}40; border: 1px solid ${pulseColor}99;"></div>
-        <!-- Center Dot -->
-        <div style="position: relative; z-index: 10; width: 18px; height: 18px; border-radius: 50%; background: #ffffff; border: 4px solid ${pulseColor}; box-shadow: 0 0 16px ${pulseColor};"></div>
-      </div>
-    `,
+      <div class="gz-pin">
+        <i class="gz-pin-ring"></i><i class="gz-pin-ring gz-pin-ring-2"></i><i class="gz-pin-dot"></i>
+        <svg width="34" height="44" viewBox="0 0 34 44"><path d="M17 1C8.2 1 1 8.1 1 16.9 1 28.5 17 43 17 43s16-14.5 16-26.1C33 8.1 25.8 1 17 1Z" fill="#12d98a"/><circle cx="17" cy="16.5" r="6.5" fill="#06231a"/></svg>
+        <span><b>${escapeHtml(label)}</b>${detail ? `<small>${escapeHtml(detail)}</small>` : ''}</span>
+      </div>`,
   });
-};
 
-// Custom DivIcon for Motorbike (MOTO) or Moving Taxi (TAXI) with Distance & ETA Tag
-const createVehicleIcon = (distanceText: string, etaMins: number, serviceType: 'MOTO' | 'TAXI') => {
-  const isTaxi = serviceType === 'TAXI';
-  const badgeBg = isTaxi ? 'linear-gradient(135deg, #f59e0b, #eab308)' : '#00d075';
-  const pillBg = isTaxi ? '#0f172a' : '#00d075';
-  const pillText = isTaxi ? '#fbbf24' : '#041a12';
-  const pillBorder = isTaxi ? '#f59e0b' : '#07151e';
-  const shadowColor = isTaxi ? 'rgba(245, 158, 11, 0.5)' : 'rgba(0, 208, 117, 0.45)';
-
-  const vehicleSvg = isTaxi
-    ? `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#041a12" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
-        <circle cx="7" cy="17" r="2"/>
-        <path d="M9 17h6"/>
-        <circle cx="17" cy="17" r="2"/>
-      </svg>`
-    : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="18.5" cy="17.5" r="3.5"/>
-        <circle cx="5.5" cy="17.5" r="3.5"/>
-        <circle cx="15" cy="5" r="1"/>
-        <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
-      </svg>`;
-
-  return L.divIcon({
-    className: 'gozipp-driver-marker',
-    iconSize: [110, 38],
-    iconAnchor: [18, 18],
-    html: `
-      <div style="display: flex; align-items: center; pointer-events: auto; transition: all 0.6s ease;">
-        <!-- Vehicle Circle Pin -->
-        <div style="width: 36px; height: 36px; border-radius: 50%; background: ${badgeBg}; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px ${shadowColor}; border: 2.5px solid #07151e; flex-shrink: 0;">
-          ${vehicleSvg}
-        </div>
-        <!-- Distance & ETA Tag Pill -->
-        <div style="margin-left: -4px; background: ${pillBg}; color: ${pillText}; font-size: 12px; font-weight: 900; padding: 2.5px 8px; border-radius: 9999px; box-shadow: 0 2px 10px rgba(0,0,0,0.45); white-space: nowrap; border: 1.5px solid ${pillBorder}; font-family: inherit;">
-          ${escapeHtml(distanceText)} • ${Number(etaMins) || 0}น.
-        </div>
-      </div>
-    `,
-  });
-};
+// Vehicles seen from above.
+const MOTO = `<svg width="22" height="34" viewBox="0 0 22 34"><g stroke="#04211a" stroke-width="1.2"><rect x="8.5" y="1" width="5" height="9" rx="2.5" fill="#0b3b2c"/><rect x="8.5" y="24" width="5" height="9" rx="2.5" fill="#0b3b2c"/><rect x="2" y="8" width="18" height="3.2" rx="1.6" fill="#7dffc8"/><path d="M7 11h8l1 8-1.5 8h-7L6 19Z" fill="#12d98a"/><ellipse cx="11" cy="19" rx="3" ry="4.5" fill="#06231a"/></g></svg>`;
+const TAXI = `<svg width="22" height="36" viewBox="0 0 22 36"><g stroke="#2b1c02" stroke-width="1.2"><rect x="2" y="1.5" width="18" height="33" rx="6" fill="#fbbf24"/><path d="M4.5 12c4-2 9-2 13 0l-1 4h-11ZM5.5 27h11l1 3c-4 1.5-9 1.5-13 0Z" fill="#1f2937"/><rect x="7.5" y="19.5" width="7" height="4" rx="1.5" fill="#fff"/></g></svg>`;
+const vehicleIcon = (taxi: boolean) =>
+  L.divIcon({ className: 'gz-vehicle', iconSize: [22, 36], iconAnchor: [11, 18], html: taxi ? TAXI : MOTO });
+const ICONS = { MOTO: vehicleIcon(false), TAXI: vehicleIcon(true) };
 
 export default function PassengerHomeMap({
-  center,
-  triggerRecenter,
-  selectedService = 'MOTO',
-  isSearching = false,
-  onNearbyCount,
+  center, located, label, detail, drivers, light = false, triggerRecenter,
 }: PassengerHomeMapProps) {
-  const userIcon = useMemo(() => createUserIcon(isSearching), [isSearching]);
-  const [liveDrivers, setLiveDrivers] = useState<NearbyDriverMarker[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
 
-  // Poll real online nearby drivers from Backend Radar API (Zero-cost Socket/Redis Geo)
+  // Plain Leaflet: react-leaflet 4 breaks when React 19 mounts a component twice.
   useEffect(() => {
-    let active = true;
-    setLiveDrivers([]);
-    onNearbyCount?.(null);
-    const fetchNearby = async () => {
-      try {
-        const res = await fetch(
-          `${API_BASE_URL}/api/v1/passenger/nearby-drivers?lat=${center.lat}&lng=${center.lng}&radiusKm=5&serviceType=${selectedService}`
-        );
-        if (res.ok) {
-          const data = await res.json();
-          if (active && Array.isArray(data)) {
-            onNearbyCount?.(data.length);
-            setLiveDrivers(
-              data.map((d: any) => ({
-                id: d.id,
-                lat: d.lat,
-                lng: d.lng,
-                distance: d.distanceText || `${d.distanceKm} กม.`,
-                etaMins: d.etaMins || 2,
-                serviceType: d.serviceType || selectedService,
-                plate: d.plate,
-              }))
-            );
-            return;
-          }
-        }
-      } catch {
-        // Offline: show no drivers rather than guessing.
-      }
-      if (active) {
-        setLiveDrivers([]);
-        onNearbyCount?.(null);
-      }
-    };
-
-    void fetchNearby();
-    const pollMs = isSearching ? 10_000 : 30_000;
-    const poll = setInterval(() => {
-      if (!document.hidden) void fetchNearby();
-    }, pollMs);
+    const m = L.map(box.current!, { zoomControl: false, attributionControl: false });
+    map.current = m;
+    L.control.attribution({ position: 'topright', prefix: false }).addTo(m);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      maxZoom: 19,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+    }).addTo(m);
+    // Stay filled and centred when the booking sheet changes height.
+    const observer = new ResizeObserver(() => m.invalidateSize({ pan: true }));
+    observer.observe(box.current!);
     return () => {
-      active = false;
-      clearInterval(poll);
+      observer.disconnect();
+      m.remove();
+      map.current = null;
     };
-  }, [center.lat, center.lng, selectedService, isSearching, onNearbyCount]);
+  }, []);
 
+  useEffect(() => {
+    map.current?.setView([center.lat, center.lng], 16);
+  }, [center.lat, center.lng, triggerRecenter]);
+
+  useEffect(() => {
+    if (!map.current || !located) return;
+    const pin = L.marker([center.lat, center.lng], {
+      icon: userIcon(label, detail), interactive: false, keyboard: false, zIndexOffset: 1000,
+    }).addTo(map.current);
+    return () => void pin.remove();
+  }, [center.lat, center.lng, located, label, detail]);
+
+  useEffect(() => {
+    if (!map.current) return;
+    const layer = L.layerGroup(
+      drivers.map((d) => L.marker([d.lat, d.lng], { icon: ICONS[d.serviceType] || ICONS.MOTO, interactive: false, keyboard: false })),
+    ).addTo(map.current);
+    return () => void layer.remove();
+  }, [drivers]);
+
+  // The tint sits on the parent: Leaflet manages the map element's own classes.
   return (
-    <div className="w-full h-full relative bg-[#1c1d1e] overflow-hidden">
-      <MapContainer
-        center={[center.lat, center.lng]}
-        zoom={15}
-        scrollWheelZoom={true}
-        zoomControl={false}
-        attributionControl={true}
-        className="w-full h-full gozipp-osm-dark"
-        style={{ width: '100%', height: '100%', background: '#0f172a' }}
-      >
-        <MapController center={[center.lat, center.lng]} triggerRecenter={triggerRecenter} />
-
-        {/* OpenStreetMap Standard Tiles: 0 THB, Thai street labels up to zoom 19, On-Demand Loading */}
-        <TileLayer
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          maxZoom={19}
-          updateWhenIdle={true}
-          updateWhenZooming={false}
-          keepBuffer={2}
-        />
-
-        {/* Progressive Search Radius Ring & Uber H3 Hexagonal Spatial Grid */}
-        {(isSearching || selectedService === 'TAXI') && (
-          <>
-            <Polygon
-              positions={createHexagonVertices(center.lat, center.lng, 0.0038)}
-              pathOptions={{
-                color: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-                fillColor: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-                fillOpacity: isSearching ? 0.11 : 0.04,
-                weight: 1.2,
-                dashArray: '4, 6',
-              }}
-            />
-            {isSearching && (
-              <Circle
-                center={[center.lat, center.lng]}
-                radius={1500}
-                pathOptions={{
-                  color: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-                  fillColor: selectedService === 'TAXI' ? '#f59e0b' : '#00e58b',
-                  fillOpacity: 0.07,
-                  weight: 1.5,
-                  dashArray: '6, 6',
-                }}
-              />
-            )}
-          </>
-        )}
-
-        {/* Center User Location Marker with radar & tooltip */}
-        <Marker position={[center.lat, center.lng]} icon={userIcon} />
-
-        {/* Nearby Drivers (MOTO Win Queue or Roaming TAXI) with distance & ETA badges */}
-        {liveDrivers.map((d) => (
-          <Marker
-            key={d.id}
-            position={[d.lat, d.lng]}
-            icon={createVehicleIcon(d.distance, d.etaMins, d.serviceType)}
-          />
-        ))}
-      </MapContainer>
-
-      {/* Global CSS for animation */}
-      <style jsx global>{`
-        @keyframes userRadarPulse {
-          0% {
-            transform: scale(0.85);
-            opacity: 0.9;
-          }
-          70% {
-            transform: scale(1.55);
-            opacity: 0;
-          }
-          100% {
-            transform: scale(1.6);
-            opacity: 0;
-          }
-        }
-        .leaflet-container {
-          background-color: #1c1d1e !important;
-          outline: none;
-        }
-      `}</style>
+    <div className={`h-full w-full ${light ? '' : 'gozipp-osm-night'}`}>
+      <div ref={box} className="h-full w-full" />
     </div>
   );
 }

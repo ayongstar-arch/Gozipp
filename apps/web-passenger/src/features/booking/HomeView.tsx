@@ -18,6 +18,9 @@ import {
   LocateFixed,
   Mic,
   ChevronRight,
+  ChevronDown,
+  Layers,
+  CircleUserRound,
   Bike,
   ArrowRight,
   Info,
@@ -46,10 +49,16 @@ import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import PromoCodeInput from '../../components/PromoCodeInput';
 import PassModal from '../pass/PassModal';
 import DriverPicker from './DriverPicker';
+import { CarArt, MotoArt } from './VehicleArt';
+import type { NearbyDriver } from '@/components/PassengerHomeMap';
 import SchedulePicker from './SchedulePicker';
 import { takeRememberedPass } from '../pass/offer';
 import { useActivePass, usePassStore } from '../pass/passStore';
 import { useT } from '@/lib/i18n';
+
+const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), { ssr: false });
+const MAP_STYLE_KEY = 'gozipp_map_light';
+const NO_DRIVERS: NearbyDriver[] = [];
 
 // On-demand static pickup pin modal (loaded only when passenger taps "ตรวจหมุดบนแผนที่")
 const PickupPinModal = dynamic(() => import('@/components/PickupPinModal'), {
@@ -193,7 +202,7 @@ export default function HomeView() {
   const { myLocation, setMyLocation, isSearching, activeDriver, stationId, setStationId, rideStatus } =
     useRideStore();
   const { user } = useAuthStore();
-  const { setToastMessage } = useUIStore();
+  const { setToastMessage, setActiveTab } = useUIStore();
   const { requestRide, cancelRide, isLoading, error } = useRide();
 
   // Dynamic Pricing configured by Admin (Pricing R1.0 per-service & zone aware)
@@ -228,7 +237,16 @@ export default function HomeView() {
   const [isGpsLocked, setIsGpsLocked] = useState(false);
   const [pickupNote, setPickupNote] = useState('');
   const [triggerRecenter, setTriggerRecenter] = useState(0);
-  const [nearbyCount, setNearbyCount] = useState<number | null>(null);
+  const [nearbyDrivers, setNearbyDrivers] = useState<NearbyDriver[] | null>(null); // null = not known yet
+  const [gpsDenied, setGpsDenied] = useState(false);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null); // metres
+  const [startFare, setStartFare] = useState<number | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const dragStartY = useRef(0);
+  // Very short screens start with the pickup note folded, so every booking choice is in view.
+  useEffect(() => setSheetOpen(window.innerHeight >= 620), []);
+  const [mapLight, setMapLight] = useState(false);
+  useEffect(() => setMapLight(localStorage.getItem(MAP_STYLE_KEY) === '1'), []);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showPickupPickerModal, setShowPickupPickerModal] = useState(false);
   const [showPinMapModal, setShowPinMapModal] = useState(false);
@@ -394,6 +412,7 @@ export default function HomeView() {
     'หน้าปากซอย',
     'หน้าคอนโด / หมู่บ้าน',
     'หน้าร้าน 7-Eleven',
+    'สถานี BTS/MRT',
     'ป้อม รปภ. / ใต้ตึก',
   ]);
 
@@ -452,6 +471,7 @@ export default function HomeView() {
 
         chips.push('หน้าคอนโด / หมู่บ้าน');
         chips.push('หน้าร้าน 7-Eleven');
+        if (lat > 13.55 && lat < 13.98 && lng > 100.38 && lng < 100.78) chips.push('สถานี BTS/MRT'); // only where the trains run
         chips.push('ป้อม รปภ. / ใต้ตึก');
         setDynamicChips(chips);
       }
@@ -468,8 +488,10 @@ export default function HomeView() {
     }
 
     let isMounted = true;
-    const applyFix = (lat: number, lng: number, force = false) => {
+    const applyFix = ({ latitude: lat, longitude: lng, accuracy }: GeolocationCoordinates, force = false) => {
       if (!isMounted) return;
+      setGpsDenied(false);
+      setGpsAccuracy(Math.max(5, Math.round(accuracy / 5) * 5));
       const prev = lastGeocodedRef.current;
       if (!force && prev && movedMeters(prev, { lat, lng }) < 40) {
         return;
@@ -482,16 +504,18 @@ export default function HomeView() {
 
     // 1. Initial Quick Fetch
     navigator.geolocation.getCurrentPosition(
-      (pos) => applyFix(pos.coords.latitude, pos.coords.longitude, true),
+      (pos) => applyFix(pos.coords, true),
       () => {},
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
     );
 
     // 2. Movement-gated Active Watcher
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => applyFix(pos.coords.latitude, pos.coords.longitude, false),
+      (pos) => applyFix(pos.coords),
       (err) => {
-        if (err.code === 1) setIsGpsLocked(false);
+        if (err.code !== 1) return;
+        setIsGpsLocked(false);
+        setGpsDenied(true);
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
     );
@@ -503,24 +527,31 @@ export default function HomeView() {
     };
   }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
 
-  // One-shot nearby driver count (replaces continuous background map polling)
+  // Free drivers around the passenger, for the map and the waiting time; refreshed once a minute while visible.
   const nearbyKeyLat = myLocation ? myLocation.lat.toFixed(3) : '';
   const nearbyKeyLng = myLocation ? myLocation.lng.toFixed(3) : '';
   useEffect(() => {
+    setNearbyDrivers(null);
     if (!nearbyKeyLat || !nearbyKeyLng) return;
     let active = true;
-    fetch(
-      `/api/v1/passenger/nearby-drivers?lat=${encodeURIComponent(nearbyKeyLat)}&lng=${encodeURIComponent(nearbyKeyLng)}&radiusKm=5&serviceType=${encodeURIComponent(selectedService)}`
-    )
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && Array.isArray(data)) setNearbyCount(data.length);
-      })
-      .catch(() => {
-        if (active) setNearbyCount(null);
-      });
+    const load = () => {
+      if (document.hidden) return;
+      fetch(
+        `/api/v1/passenger/nearby-drivers?lat=${encodeURIComponent(nearbyKeyLat)}&lng=${encodeURIComponent(nearbyKeyLng)}&radiusKm=5&serviceType=${encodeURIComponent(selectedService)}`
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (active && Array.isArray(data)) setNearbyDrivers(data);
+        })
+        .catch(() => {
+          if (active) setNearbyDrivers(null);
+        });
+    };
+    load();
+    const timer = setInterval(load, 60_000);
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, [nearbyKeyLat, nearbyKeyLng, selectedService, triggerRecenter]);
 
@@ -605,6 +636,7 @@ export default function HomeView() {
           feeCollectionEnabled: true,
         };
         setServicePricingMap({ MOTO: motoInfo, TAXI: taxiInfo });
+        if (Number(cfg.motoBase2KmThb) > 0) setStartFare(Number(cfg.motoBase2KmThb));
         if (cfg?.emergencyOverdraftLimit !== undefined) setEmergencyLimit(cfg.emergencyOverdraftLimit);
       })
       .catch(() => {});
@@ -746,20 +778,23 @@ export default function HomeView() {
           const lng = pos.coords.longitude;
           setMyLocation({ lat, lng });
           setIsGpsLocked(true);
+          setGpsDenied(false);
+          setGpsAccuracy(Math.max(5, Math.round(pos.coords.accuracy / 5) * 5));
           fetchAddressFromCoords(lat, lng);
           setTriggerRecenter((prev) => prev + 1);
           setToastMessage('📍 ตำแหน่งปัจจุบันของคุณ');
         },
-        () => {
+        (err) => {
           setTriggerRecenter((prev) => prev + 1);
-          setToastMessage('📍 ตำแหน่งปัจจุบันของคุณ');
+          if (err.code === 1) setGpsDenied(true);
+          setToastMessage(err.code === 1 ? t('เปิดสิทธิ์ตำแหน่งในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่') : t('ยังหาตำแหน่งไม่พบ ลองใหม่อีกครั้ง'));
         },
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else {
       setTriggerRecenter((prev) => prev + 1);
     }
-  }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
+  }, [setMyLocation, fetchAddressFromCoords, setToastMessage, t]);
 
   // Hybrid Local-First AI Voice-to-Landmark & Destination Parser (0 Cloud Token Cost)
   const parseThaiVoiceCommand = useCallback(
@@ -1052,10 +1087,13 @@ export default function HomeView() {
     return () => clearInterval(timer);
   }, [quickTopupStep, quickPaymentData, checkQuickPayment]);
 
+  const nearestEta = nearbyDrivers?.length ? Math.min(...nearbyDrivers.map((d) => d.etaMins)) : null;
+  const toggleSheet = () => setSheetOpen((open) => !open);
+  const mapButton = 'flex h-12 w-12 items-center justify-center rounded-full border border-slate-600/70 bg-[#0d1b26]/90 text-slate-100 shadow-lg active:scale-95';
+
   return (
-    <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col justify-between overflow-hidden font-kanit box-border select-none bg-gradient-to-b from-[#040d14] via-[#071622] to-[#091b27]">
-      {/* 1. CLEAN CARD HEADER & GPS PICKUP HANDOFF (No background real-time map tiles) */}
-      <div className="relative z-20 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4 space-y-2.5 shrink-0 w-full max-w-full min-w-0 box-border">
+    <div className="relative w-full max-w-full h-full min-h-0 flex-1 flex flex-col overflow-hidden font-kanit box-border select-none bg-[#07131d]">
+      <div className="relative z-20 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4 shrink-0 w-full max-w-full min-w-0 box-border border-b border-slate-800">
         {/* Header Bar */}
         <div className="flex items-center justify-between pointer-events-auto w-full max-w-full min-w-0">
           {/* Logo (Official GoZipp Branding - High-Res Horizontal Transparent) */}
@@ -1074,13 +1112,14 @@ export default function HomeView() {
               <button
                 onClick={() => setShowPassModal(true)}
                 title={t('ซื้อ GOZIPP Pass')}
-                className={`backdrop-blur-md border px-3.5 rounded-full text-sm font-bold shadow-lg active:scale-95 ${
+                className={`flex items-center gap-1.5 border px-3.5 rounded-full text-sm font-bold whitespace-nowrap active:scale-95 ${
                   pass.active && pass.daysLeft > 2
                     ? 'bg-[#08221b]/90 border-[#00e58b]/50 text-[#00e58b]'
                     : 'bg-amber-950/90 border-amber-400/60 text-amber-200'
                 }`}
               >
-                {pass.active ? `Pass ${pass.daysLeft} ${t('วัน')}` : t('ซื้อ Pass')} +
+                <ShieldCheck aria-hidden="true" className="w-4 h-4 shrink-0" />
+                {pass.active ? `Pass ${pass.daysLeft} ${t('วัน')}` : t('ซื้อ Pass')}
               </button>
             )}
             {/* Passenger Points Balance Pill */}
@@ -1110,116 +1149,164 @@ export default function HomeView() {
             </button>}
 
             <button
-              onClick={() => setShowSafetyModal(true)}
-              aria-label={t('ปลอดภัย')}
-              className="w-11 h-11 rounded-full bg-[#06241b]/95 border border-emerald-500/50 text-[#00e58b] flex items-center justify-center shadow-lg active:scale-95 shrink-0"
+              onClick={() => setActiveTab('PROFILE')}
+              aria-label={t('โปรไฟล์')}
+              className="w-11 h-11 rounded-full bg-[#12222f] border border-slate-600/70 text-slate-200 flex items-center justify-center active:scale-95 shrink-0"
             >
-              <ShieldCheck className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Pickup: where the passenger is + a note for the driver */}
-        <div className="bg-[#091b27]/95 rounded-2xl border border-slate-700/60 p-3 shadow-2xl pointer-events-auto w-full min-w-0 box-border">
-          <div className="flex items-center gap-2.5">
-            <MapPin aria-hidden="true" className="w-6 h-6 text-[#00e58b] shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs flex items-center gap-1.5 flex-wrap">
-                {isGpsLocked ? (
-                  <span className="text-[#00e58b] font-semibold">● แชร์พิกัด GPS ให้คนขับพร้อมนำทาง</span>
-                ) : (
-                  <span className="text-amber-300 font-semibold">● {t('GPS กำลังตรวจจับสัญญาณ')}</span>
-                )}
-              </div>
-              <div className="text-base font-bold text-white truncate">{currentAddress}</div>
-              {myLocation && isGpsLocked && (
-                <div className="text-[11px] font-mono text-slate-400">
-                  {myLocation.lat.toFixed(5)}, {myLocation.lng.toFixed(5)}
-                </div>
-              )}
-            </div>
-            <button
-              onClick={handleRecenter}
-              aria-label={t('ระบุตำแหน่งปัจจุบัน')}
-              className="w-11 h-11 rounded-full bg-[#163449] flex items-center justify-center text-[#00e58b] active:scale-95 shrink-0"
-            >
-              <LocateFixed className="w-5 h-5" />
-            </button>
-          </div>
-          <div className="mt-2 bg-white rounded-xl pl-3.5 flex items-center w-full min-w-0 box-border">
-            <input
-              type="text"
-              value={pickupNote}
-              onChange={(e) => setPickupNote(e.target.value)}
-              aria-label={t('บอกจุดรับ (สำหรับคนขับ)')}
-              placeholder={t('บอกคนขับ เช่น หน้าร้านกาแฟ')}
-              className="text-base text-slate-900 placeholder-slate-500 outline-none bg-transparent flex-1 w-full min-w-0"
-            />
-            <button
-              onClick={handleVoiceInput}
-              aria-label={t('พูดบอกจุดรับ')}
-              className="w-11 h-11 flex items-center justify-center text-slate-700 active:scale-95 shrink-0"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-          </div>
-          <div className="mt-2 -mr-3 pr-3 flex gap-2 overflow-x-auto no-scrollbar">
-            {dynamicChips.map((chip) => {
-              const isSelected = pickupNote === chip;
-              return (
-                <button
-                  key={chip}
-                  onClick={() => setPickupNote(isSelected ? '' : chip)}
-                  aria-pressed={isSelected}
-                  className={`text-sm px-4 rounded-full shrink-0 whitespace-nowrap active:scale-95 ${
-                    isSelected ? 'bg-[#00e58b] text-[#041a12] font-bold' : 'bg-[#163449] text-slate-100'
-                  }`}
-                >
-                  {chip}
-                </button>
-              );
-            })}
-            <button type="button" onClick={() => setShowPinMapModal(true)} className="text-sm font-bold px-4 rounded-full shrink-0 whitespace-nowrap text-sky-300 bg-[#163449] border border-sky-400/30">
-              📍 ตรวจหมุดบนแผนที่
-            </button>
-            <button onClick={() => setShowPickupPickerModal(true)} className="text-sm font-bold px-4 rounded-full shrink-0 whitespace-nowrap text-[#00e58b] bg-[#163449]">
-              {t('เลือกจุดในพื้นที่')}
+              <CircleUserRound className="w-6 h-6" />
             </button>
           </div>
         </div>
       </div>
 
-      <InstallPwaPrompt mode="banner" />
+      {/* MAP: takes whatever height the sheet leaves */}
+      <div className="gz-home-map relative isolate min-h-[130px] [@media(max-height:700px)]:min-h-[104px] flex-1 overflow-hidden bg-[#0b1722]">
+        <PassengerHomeMap
+          center={myLocation || DEFAULT_COORDS}
+          located={!!myLocation}
+          label={t('ตำแหน่งของคุณ')}
+          detail={isGpsLocked && gpsAccuracy !== null ? (gpsAccuracy <= 30 ? t('GPS แม่นยำ') : `${t('คลาดเคลื่อนราว')} ${gpsAccuracy} ${t('ม.')}`) : undefined}
+          drivers={nearbyDrivers || NO_DRIVERS}
+          light={mapLight}
+          triggerRecenter={triggerRecenter}
+        />
+        <button
+          type="button"
+          onClick={handleRecenter}
+          className={`absolute left-3 top-2 z-[1001] flex items-center gap-2 rounded-full border bg-[#0d1b26]/90 px-3.5 text-sm font-bold text-white shadow-lg active:scale-95 ${gpsDenied ? 'border-amber-400/70' : 'border-slate-600/70'}`}
+        >
+          <LocateFixed aria-hidden="true" className={`h-4 w-4 shrink-0 ${gpsDenied ? 'text-amber-300' : 'text-[#00e58b]'}`} />
+          <span role="status">{gpsDenied ? t('เปิด GPS เพื่อระบุตำแหน่ง') : isGpsLocked ? t('GPS พร้อมนำทาง') : t('GPS กำลังระบุตำแหน่งของคุณ')}</span>
+        </button>
+        <div className="gz-map-controls absolute bottom-7 right-3 z-[1001] flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem(MAP_STYLE_KEY, mapLight ? '0' : '1');
+              setMapLight(!mapLight);
+            }}
+            aria-pressed={mapLight}
+            aria-label={t('แผนที่แบบสว่าง')}
+            className={`gz-map-extra ${mapButton}`}
+          >
+            <Layers className="h-5 w-5" />
+          </button>
+          <button type="button" onClick={() => setShowSafetyModal(true)} aria-label={t('ปลอดภัย')} className={`${mapButton} !text-[#00e58b]`}>
+            <ShieldCheck className="h-5 w-5" />
+          </button>
+          <button type="button" onClick={handleRecenter} aria-label={t('ระบุตำแหน่งปัจจุบัน')} className={mapButton}>
+            <LocateFixed className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="gz-map-banner absolute bottom-5 left-0 right-14 z-[1001] h-16 flex-col">
+          <InstallPwaPrompt mode="banner" />
+        </div>
+      </div>
 
-      {/* 3. BOOKING SHEET: options scroll if they ever outgrow the screen, the call button never does */}
-      <div className="relative z-20 min-h-0 flex flex-col w-full box-border bg-[#091b27] rounded-t-3xl border-t border-slate-700/60 px-3 pt-3 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.45)] pointer-events-auto">
-        <div className="min-h-0 overflow-y-auto no-scrollbar space-y-2 pb-2">
-        {nearbyCount !== null && (
-          <div role="status" className="flex items-center gap-2 px-1 text-sm text-slate-200">
-            <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full shrink-0 ${nearbyCount > 0 ? 'bg-[#00e58b]' : 'bg-amber-400'}`} />
-            {nearbyCount > 0
-              ? `${t('คนขับว่างใกล้คุณ')} ${nearbyCount} ${t('คัน')}`
-              : t('ตอนนี้ยังไม่มีคนขับว่างใกล้คุณ')}
-          </div>
+      {/* BOOKING SHEET: options scroll if they ever outgrow the screen, the call button never does */}
+      <div className="relative z-20 -mt-4 min-h-0 flex flex-col w-full box-border bg-[#0d1b26] rounded-t-3xl border-t border-slate-700/70 px-3 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.45)]">
+        <button
+          type="button"
+          onClick={toggleSheet}
+          onTouchStart={(e) => { dragStartY.current = e.touches[0].clientY; }}
+          onTouchEnd={(e) => {
+            const moved = e.changedTouches[0].clientY - dragStartY.current;
+            if (Math.abs(moved) < 24) return; // a tap: onClick handles it
+            e.preventDefault();
+            setSheetOpen(moved < 0);
+          }}
+          aria-expanded={sheetOpen}
+          aria-label={sheetOpen ? t('ย่อแผงเพื่อดูแผนที่') : t('ขยายแผง')}
+          className="min-h-[28px] w-full shrink-0 touch-none flex items-center justify-center"
+        >
+          <span className="h-1 w-10 rounded-full bg-slate-500" />
+        </button>
+        <div className="min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pb-2.5">
+        <div className="flex items-start gap-2 px-1 text-sm text-slate-300">
+          <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ring-4 ${isGpsLocked ? 'bg-[#00e58b] ring-[#00e58b]/20' : 'bg-amber-400 ring-amber-400/20'}`} />
+          <p role="status" className="min-w-0 line-clamp-2">
+            {!myLocation ? (gpsDenied ? t('ยังไม่ทราบตำแหน่ง เปิด GPS หรือเลือกจุดในพื้นที่') : t('GPS กำลังระบุตำแหน่งของคุณ')) : (
+              <>
+                {t('จุดรับ')}: <span className="font-semibold text-white">{currentAddress}</span>{' '}
+                <span className={nearbyDrivers?.length === 0 ? 'text-amber-200' : ''}>
+                  ({nearbyDrivers === null
+                    ? t('กำลังค้นหาคนขับรอบตัว')
+                    : nearbyDrivers.length > 0
+                      ? `${t('คนขับว่าง')} ${nearbyDrivers.length} ${t('คัน')}`
+                      : t('ยังไม่มีคนขับว่าง')})
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+
+        {sheetOpen && (
+          <>
+            <div className="flex items-center rounded-2xl border border-emerald-500/50 bg-[#132a35] pl-3.5 focus-within:border-[#00e58b]">
+              <MapPin aria-hidden="true" className="mr-2.5 h-5 w-5 shrink-0 text-slate-300" />
+              <input
+                type="text"
+                value={pickupNote}
+                onChange={(e) => setPickupNote(e.target.value)}
+                aria-label={t('บอกจุดรับ (สำหรับคนขับ)')}
+                placeholder={t('บอกคนขับ เช่น หน้าร้านกาแฟ')}
+                className="h-12 w-full min-w-0 flex-1 bg-transparent text-base text-white placeholder-slate-400 outline-none"
+              />
+              <button onClick={handleVoiceInput} aria-label={t('พูดบอกจุดรับ')} className="flex h-12 w-12 shrink-0 items-center justify-center text-slate-200 active:scale-95">
+                <Mic className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 no-scrollbar">
+              {dynamicChips.map((chip) => {
+                const isSelected = pickupNote === chip;
+                return (
+                  <button
+                    key={chip}
+                    onClick={() => setPickupNote(isSelected ? '' : chip)}
+                    aria-pressed={isSelected}
+                    className={`shrink-0 whitespace-nowrap rounded-full border px-4 text-sm active:scale-95 ${
+                      isSelected ? 'border-[#00e58b] bg-[#00e58b] font-bold text-[#041a12]' : 'border-slate-600/70 bg-[#152632] text-slate-100'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+              <button type="button" onClick={() => setShowPinMapModal(true)} className="shrink-0 whitespace-nowrap rounded-full border border-sky-400/40 bg-[#152632] px-4 text-sm font-bold text-sky-300">
+                {t('ขยับหมุดจุดรับ')}
+              </button>
+              <button onClick={() => setShowPickupPickerModal(true)} className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/40 bg-[#152632] px-4 text-sm font-bold text-[#00e58b]">
+                {t('เลือกจุดในพื้นที่')}
+              </button>
+            </div>
+          </>
         )}
 
-        <div role="group" aria-label={t('ประเภทรถ')} className="grid grid-cols-2 gap-1 bg-[#04111a] rounded-2xl p-1">
-          {([['MOTO', Bike, t('วินมอเตอร์ไซค์')], ['TAXI', Car, t('แท็กซี่')]] as const).map(([service, Icon, label]) => {
+        <div role="group" aria-label={t('ประเภทรถ')} className="grid grid-cols-2 gap-2.5">
+          {([['MOTO', MotoArt, t('วินมอเตอร์ไซค์')], ['TAXI', CarArt, t('แท็กซี่')]] as const).map(([service, Art, label]) => {
             const isSelected = selectedService === service;
             const fee = servicePricingMap[service].effectiveFeePoints;
+            const facts = [
+              isSelected && nearestEta !== null && `${nearestEta} ${t('นาที')}`,
+              service === 'TAXI' ? t('ตามมิเตอร์') : startFare !== null && `${t('เริ่มต้น')}\u00a0฿${startFare}`,
+              !pass && (fee === 0 || hasFreeRides ? t('ฟรี') : `${fee} ${t('แต้ม')}`),
+            ].filter(Boolean).join(' • ');
             return (
               <button
                 key={service}
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => setSelectedService(service)}
-                className={`px-2 rounded-xl text-base font-bold flex items-center justify-center gap-2 ${
-                  !isSelected ? 'text-slate-200' : service === 'TAXI' ? 'bg-amber-400 text-slate-950' : 'bg-[#00e58b] text-[#041a12]'
+                className={`relative flex min-h-[60px] min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 text-left ${
+                  !isSelected ? 'border-slate-700 bg-[#12222f] text-slate-400' : service === 'TAXI' ? 'border-amber-400 bg-amber-400/15 text-amber-300' : 'border-[#00e58b] bg-[#0b3327] text-[#2ee6a0]'
                 }`}
               >
-                <Icon aria-hidden="true" className="w-5 h-5 shrink-0" />
-                <span className="truncate">{label}</span>
-                {!pass && <span className="text-xs font-semibold shrink-0">{fee === 0 || hasFreeRides ? t('ฟรี') : `${fee} ${t('แต้ม')}`}</span>}
+                <Art className="h-7 w-11 shrink-0 max-[379px]:w-9 max-[339px]:hidden" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] max-[379px]:text-sm font-bold leading-tight text-white">{label}</span>
+                  <span className="mt-0.5 block text-xs leading-tight text-slate-300">{facts}</span>
+                </span>
+                {isSelected && <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full bg-current" />}
               </button>
             );
           })}
@@ -1239,7 +1326,7 @@ export default function HomeView() {
               clear: () => { setPreferredDriver(null); setToastMessage(t('เปลี่ยนเป็นวินทั่วไปตามคิว')); }, clearLabel: t('ยกเลิกวินประจำ'),
             },
           ].map(({ key, Icon, label, chosen, value, open, clear, clearLabel }) => (
-            <div key={key} className={`flex items-center rounded-2xl border min-w-0 ${chosen ? 'border-[#00e58b] bg-[#0b2f27]' : 'border-slate-700 bg-[#0e2433]'}`}>
+            <div key={key} className={`flex items-center rounded-2xl border min-w-0 ${chosen ? 'border-[#00e58b] bg-[#0b3327]' : 'border-slate-700 bg-[#12222f]'}`}>
               <button type="button" onClick={open} className="flex-1 min-w-0 min-h-[52px] flex items-center gap-2 pl-3 pr-1 text-left">
                 <Icon aria-hidden="true" className={`w-5 h-5 shrink-0 ${chosen ? 'text-[#00e58b]' : 'text-slate-300'}`} />
                 <span className="min-w-0">
@@ -1250,7 +1337,7 @@ export default function HomeView() {
               {chosen ? (
                 <button type="button" onClick={clear} aria-label={clearLabel} className="flex items-center justify-center text-slate-200 shrink-0"><X className="w-5 h-5" /></button>
               ) : (
-                <ChevronRight aria-hidden="true" className="w-4 h-4 mr-2 text-slate-400 shrink-0" />
+                <ChevronDown aria-hidden="true" className="w-5 h-5 mr-2.5 text-slate-300 shrink-0" />
               )}
             </div>
           ))}

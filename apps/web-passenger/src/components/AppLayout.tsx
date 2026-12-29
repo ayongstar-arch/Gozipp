@@ -37,7 +37,7 @@ const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean 
 
       {/* Bottom Navigation - flex child directly below main, never overlays content */}
       {!hideNavigation && (
-        <nav className="shrink-0 w-full bg-[#07131d] border-t border-slate-800 flex justify-around items-center px-2 py-1 pb-[max(0.6rem,env(safe-area-inset-bottom))] z-[1000] box-border">
+        <nav className="shrink-0 w-full bg-[#07131d] border-t border-slate-800 flex justify-around items-stretch px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] z-[1000] box-border">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -45,26 +45,27 @@ const AppLayout: React.FC<{ children: React.ReactNode; hideNavigation?: boolean 
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`relative flex flex-col items-center gap-0.5 transition-all duration-200 w-16 py-1 ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative flex flex-col items-center gap-1 transition-colors duration-200 flex-1 pt-2 pb-1 ${
                   isActive ? 'text-[#00e58b]' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <div className="relative flex items-center justify-center w-6 h-6">
                   <Icon
-                    className={`w-5 h-5 transition-transform duration-200 ${
-                      isActive ? 'scale-110 stroke-[2.4]' : 'stroke-[1.8]'
+                    className={`w-6 h-6 ${
+                      isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'
                     }`}
                   />
                 </div>
                 <span
-                  className={`text-[10px] tracking-tight transition-all leading-none ${
+                  className={`text-xs leading-none ${
                     isActive ? 'font-bold text-[#00e58b]' : 'font-medium text-slate-400'
                   }`}
                 >
                   {tab.label}
                 </span>
                 {isActive && (
-                  <div className="w-5 h-0.5 bg-[#00e58b] rounded-full mt-0.5 shadow-[0_0_8px_#00e58b]" />
+                  <div aria-hidden="true" className="absolute -top-px left-3 right-3 h-0.5 rounded-full bg-[#00e58b]" />
                 )}
               </button>
             );
