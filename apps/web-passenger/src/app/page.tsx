@@ -51,9 +51,21 @@ const jsonLd = {
   ],
 };
 
+/**
+ * A member on a device that knows them goes straight to the PIN screen, before this page is painted.
+ * Coming here from inside the site (logo, back) or for a section (#faq) still shows the page.
+ */
+const memberRedirect = `(function(){try{
+var l=location,s=localStorage;
+if(s.getItem('gozipp_saved_phone')&&s.getItem('gozipp_has_pin')==='true'&&!l.hash&&document.referrer.indexOf(l.origin+'/')!==0){
+var h=document.documentElement.style;h.visibility='hidden';setTimeout(function(){h.visibility=''},4000);
+l.replace('/passenger'+l.search)}
+}catch(e){}})()`;
+
 export default function Home() {
   return (
     <main className="min-h-screen bg-[#04070B] flex flex-col font-kanit">
+      <script dangerouslySetInnerHTML={{ __html: memberRedirect }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <Navbar />
       <HeroSection />
