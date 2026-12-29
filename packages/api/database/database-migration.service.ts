@@ -330,6 +330,7 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS preferred_driver_id VARCHAR(50);`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS driver_note TEXT;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_note TEXT;`);
     await this.safeQuery(`
       CREATE TABLE IF NOT EXISTS trip_route_events (
         id BIGSERIAL PRIMARY KEY,

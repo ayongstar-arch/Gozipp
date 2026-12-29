@@ -11,6 +11,7 @@ export interface ISocketService {
   emit(event: string, ...args: any[]): boolean;
   removeAllListeners(event?: string): this;
   disconnect?(): void;
+  resync(): void;
 }
 
 const RETRY_MS = 5_000;
@@ -102,6 +103,13 @@ class DriverSocketService extends EventEmitter implements ISocketService {
     this.socket.disconnect();
   }
 
+  /** Reconnects, which makes the server send the current job again. */
+  public resync() {
+    if (!this.socket.connected) return; // the connection being made will bring it
+    this.disconnect();
+    this.connect();
+  }
+
   private stopRetry() {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
@@ -134,7 +142,9 @@ class DriverSocketService extends EventEmitter implements ISocketService {
 }
 
 /** Rendering on the server: listeners only, no connection. */
-class NoopSocketService extends EventEmitter implements ISocketService {}
+class NoopSocketService extends EventEmitter implements ISocketService {
+  public resync() {}
+}
 
 export const socket: ISocketService =
   typeof window === 'undefined' ? new NoopSocketService() : new DriverSocketService();

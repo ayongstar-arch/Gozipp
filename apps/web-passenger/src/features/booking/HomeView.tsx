@@ -50,7 +50,7 @@ import PromoCodeInput from '../../components/PromoCodeInput';
 import PassModal from '../pass/PassModal';
 import DriverPicker from './DriverPicker';
 import { CarArt, MotoArt } from './VehicleArt';
-import type { NearbyDriver } from '@/components/PassengerHomeMap';
+import type { LatLng, NearbyDriver } from '@/components/PassengerHomeMap';
 import SchedulePicker from './SchedulePicker';
 import { takeRememberedPass } from '../pass/offer';
 import { useActivePass, usePassStore } from '../pass/passStore';
@@ -59,26 +59,11 @@ import { useT } from '@/lib/i18n';
 const PassengerHomeMap = dynamic(() => import('@/components/PassengerHomeMap'), { ssr: false });
 const MAP_STYLE_KEY = 'gozipp_map_light';
 const NO_DRIVERS: NearbyDriver[] = [];
-
-// On-demand static pickup pin modal (loaded only when passenger taps "ตรวจหมุดบนแผนที่")
-const PickupPinModal = dynamic(() => import('@/components/PickupPinModal'), {
-  ssr: false,
-  loading: () => (
-    <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center text-slate-200 text-sm">
-      กำลังเปิดแผนที่...
-    </div>
-  ),
-});
-
-const movedMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const R = 6371000;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
-};
+/** Pickup text for the driver until the pin's address is known. */
+const PIN_ADDRESS = 'จุดรับตามหมุดบนแผนที่';
+/** A pin older than this is looked up again: the passenger may be somewhere else by now. */
+const PIN_FRESH_MS = 5 * 60_000;
+let lastPinAt = 0; // outlives the screen: after a ride the passenger is not at the old pickup
 
 // Default coords fallback
 const DEFAULT_COORDS = { lat: 13.738, lng: 100.562 };
@@ -234,9 +219,15 @@ export default function HomeView() {
 
   // State
   const [currentAddress, setCurrentAddress] = useState(DEFAULT_ADDRESS);
-  const [isGpsLocked, setIsGpsLocked] = useState(false);
+  const [isGpsLocked, setIsGpsLocked] = useState(false); // the pin is where GPS put it
+  const [locating, setLocating] = useState(false);
   const [pickupNote, setPickupNote] = useState('');
-  const [triggerRecenter, setTriggerRecenter] = useState(0);
+  const [focus, setFocus] = useState(() => ({ ...(myLocation || DEFAULT_COORDS), zoom: myLocation ? 17 : 14 }));
+  const pinRef = useRef<LatLng | null>(myLocation); // exact pickup, ahead of the delayed store update
+  const viewRef = useRef<LatLng>(myLocation || DEFAULT_COORDS); // what is under the pin right now
+  const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const geocodeSeq = useRef(0);
+  const [pinMode, setPinMode] = useState(false); // sheet folded away to place the pin by hand
   const [nearbyDrivers, setNearbyDrivers] = useState<NearbyDriver[] | null>(null); // null = not known yet
   const [gpsDenied, setGpsDenied] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null); // metres
@@ -249,8 +240,6 @@ export default function HomeView() {
   useEffect(() => setMapLight(localStorage.getItem(MAP_STYLE_KEY) === '1'), []);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showPickupPickerModal, setShowPickupPickerModal] = useState(false);
-  const [showPinMapModal, setShowPinMapModal] = useState(false);
-  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showInsufficientPointsModal, setShowInsufficientPointsModal] = useState(false);
   const [showQuickTopupModal, setShowQuickTopupModal] = useState(false);
@@ -422,6 +411,7 @@ export default function HomeView() {
 
   // Cached backend Reverse Geocoding helper (Thai Language, 0 direct Nominatim calls)
   const fetchAddressFromCoords = useCallback(async (lat: number, lng: number) => {
+    const seq = ++geocodeSeq.current;
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4500);
@@ -434,6 +424,7 @@ export default function HomeView() {
 
       if (res.ok) {
         const data = await res.json();
+        if (seq !== geocodeSeq.current) return; // the pin has moved on
         const road = data.road || '';
         const district = data.district || '';
 
@@ -480,52 +471,76 @@ export default function HomeView() {
     }
   }, []);
 
-  // GPS Watcher gated by >= 40m movement to avoid redundant geocoding requests
-  useEffect(() => {
+  // The pickup is exact at once; the address, drivers and zone checks wait until the map rests.
+  const placePin = useCallback((coords: LatLng, delay = 700) => {
+    pinRef.current = coords;
+    viewRef.current = coords;
+    lastPinAt = Date.now();
+    geocodeSeq.current++;
+    setCurrentAddress(PIN_ADDRESS);
+    if (commitTimer.current) clearTimeout(commitTimer.current);
+    commitTimer.current = setTimeout(() => {
+      setMyLocation(coords);
+      void fetchAddressFromCoords(coords.lat, coords.lng);
+    }, delay);
+  }, [setMyLocation, fetchAddressFromCoords]);
+
+  const handleMapMoved = useCallback((center: LatLng) => {
+    setIsGpsLocked(false);
+    placePin(center);
+  }, [placePin]);
+
+  // One GPS reading, no tracking: it only has to bring the map close, the passenger sets the exact spot.
+  const locate = useCallback((manual: boolean) => {
     if (!navigator.geolocation) {
-      setToastMessage('⚠️ เบราว์เซอร์ไม่รองรับ GPS');
+      setGpsDenied(true);
+      if (manual) setToastMessage(t('⚠️ เบราว์เซอร์ไม่รองรับ GPS'), 'location');
       return;
     }
-
-    let isMounted = true;
-    const applyFix = ({ latitude: lat, longitude: lng, accuracy }: GeolocationCoordinates, force = false) => {
-      if (!isMounted) return;
-      setGpsDenied(false);
-      setGpsAccuracy(Math.max(5, Math.round(accuracy / 5) * 5));
-      const prev = lastGeocodedRef.current;
-      if (!force && prev && movedMeters(prev, { lat, lng }) < 40) {
-        return;
-      }
-      lastGeocodedRef.current = { lat, lng };
-      setMyLocation({ lat, lng });
-      setIsGpsLocked(true);
-      void fetchAddressFromCoords(lat, lng);
-    };
-
-    // 1. Initial Quick Fetch
+    const askedAt = lastPinAt;
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => applyFix(pos.coords, true),
-      () => {},
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
-    );
-
-    // 2. Movement-gated Active Watcher
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => applyFix(pos.coords),
-      (err) => {
-        if (err.code !== 1) return;
-        setIsGpsLocked(false);
-        setGpsDenied(true);
+      ({ coords }) => {
+        setLocating(false);
+        setGpsDenied(false);
+        if (lastPinAt !== askedAt) return; // the passenger placed the pin meanwhile: theirs wins
+        const here = { lat: coords.latitude, lng: coords.longitude };
+        setGpsAccuracy(Math.max(5, Math.round(coords.accuracy / 5) * 5));
+        setIsGpsLocked(true);
+        setFocus({ ...here, zoom: 17 });
+        placePin(here, 0);
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+      (err) => {
+        setLocating(false);
+        if (err.code === 1 || !pinRef.current) setGpsDenied(true);
+        if (manual) {
+          setToastMessage(err.code === 1 ? t('เปิดสิทธิ์ตำแหน่งในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่') : t('ยังหาตำแหน่งไม่พบ ลองใหม่อีกครั้ง'), 'location');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
+  }, [placePin, setToastMessage, t]);
+  const handleRecenter = () => locate(true);
 
+  // On opening the app, or coming back to it after a while.
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden && Date.now() - lastPinAt > PIN_FRESH_MS) locateRef.current(false);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      isMounted = false;
-      navigator.geolocation.clearWatch(watchId);
+      document.removeEventListener('visibilitychange', refresh);
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
-  }, [setMyLocation, fetchAddressFromCoords, setToastMessage]);
+  }, []);
+
+  const confirmPin = () => {
+    if (!pinRef.current) placePin(viewRef.current, 0);
+    setPinMode(false);
+  };
 
   // Free drivers around the passenger, for the map and the waiting time; refreshed once a minute while visible.
   const nearbyKeyLat = myLocation ? myLocation.lat.toFixed(3) : '';
@@ -553,7 +568,7 @@ export default function HomeView() {
       active = false;
       clearInterval(timer);
     };
-  }, [nearbyKeyLat, nearbyKeyLng, selectedService, triggerRecenter]);
+  }, [nearbyKeyLat, nearbyKeyLng, selectedService]);
 
   // Sync nearest station from live unified Admin StationService (/api/v1/passenger/stations) with offline fallback
   useEffect(() => {
@@ -767,35 +782,6 @@ export default function HomeView() {
       .catch(() => {});
   }, [saveFavoriteDriver, setToastMessage]);
 
-  const mapCenter = myLocation || DEFAULT_COORDS;
-
-  // Re-center handler: triggers GPS refresh and pans map
-  const handleRecenter = useCallback(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          setMyLocation({ lat, lng });
-          setIsGpsLocked(true);
-          setGpsDenied(false);
-          setGpsAccuracy(Math.max(5, Math.round(pos.coords.accuracy / 5) * 5));
-          fetchAddressFromCoords(lat, lng);
-          setTriggerRecenter((prev) => prev + 1);
-          setToastMessage('📍 ตำแหน่งปัจจุบันของคุณ');
-        },
-        (err) => {
-          setTriggerRecenter((prev) => prev + 1);
-          if (err.code === 1) setGpsDenied(true);
-          setToastMessage(err.code === 1 ? t('เปิดสิทธิ์ตำแหน่งในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่') : t('ยังหาตำแหน่งไม่พบ ลองใหม่อีกครั้ง'));
-        },
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
-    } else {
-      setTriggerRecenter((prev) => prev + 1);
-    }
-  }, [setMyLocation, fetchAddressFromCoords, setToastMessage, t]);
-
   // Hybrid Local-First AI Voice-to-Landmark & Destination Parser (0 Cloud Token Cost)
   const parseThaiVoiceCommand = useCallback(
     async (rawTranscript: string) => {
@@ -883,6 +869,12 @@ export default function HomeView() {
 
   // Main Call Win handler with point comparison check, advance scheduling & favorite driver support
   const handleCallWin = async () => {
+    if (!pinRef.current) {
+      // No GPS and the map was never moved: a ride must not go to the map's default spot.
+      setPinMode(true);
+      setToastMessage(t('เลื่อนแผนที่ให้หมุดตรงจุดรับ แล้วกดยืนยัน'), 'location');
+      return;
+    }
     const currentPoints = user?.pointsBalance ?? 0;
     const canAfford = currentPoints >= tripPoints;
 
@@ -900,13 +892,11 @@ export default function HomeView() {
       return;
     }
 
-    const lat = myLocation?.lat || DEFAULT_COORDS.lat;
-    const lng = myLocation?.lng || DEFAULT_COORDS.lng;
-    const fullPickup = pickupNote ? `${currentAddress} (${pickupNote})` : currentAddress;
+    const { lat, lng } = pinRef.current || viewRef.current;
 
     let destLat = lat + 0.006;
     let destLng = lng + 0.004;
-    let destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)');
+    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
 
     if (selectedService === 'TAXI') {
       if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
@@ -914,18 +904,19 @@ export default function HomeView() {
         destLng = selectedTaxiDest.lng;
         destAddress = selectedTaxiDest.name;
       } else {
-        destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)');
+        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
       }
     }
 
     const rideOptions = {
+      pickupNote: pickupNote.trim() || undefined,
       scheduledAt: bookingMode === 'SCHEDULE' && scheduledAt ? scheduledAt : undefined,
       preferredDriverId: preferredDriver?.id || undefined,
       serviceType: selectedService,
       taxiCategory: selectedService === 'TAXI' ? taxiCategory : undefined,
     };
 
-    const success = await requestRide(lat, lng, fullPickup, destLat, destLng, destAddress, false, rideOptions);
+    const success = await requestRide(lat, lng, currentAddress, destLat, destLng, destAddress, false, rideOptions);
     if (success) {
       const serverCredits = useRideStore.getState().estimate?.creditsUsed;
       const effectivePts = serverCredits !== undefined ? Number(serverCredits) : tripPoints;
@@ -968,13 +959,11 @@ export default function HomeView() {
 
     setShowInsufficientPointsModal(false);
 
-    const lat = myLocation?.lat || DEFAULT_COORDS.lat;
-    const lng = myLocation?.lng || DEFAULT_COORDS.lng;
-    const fullPickup = pickupNote ? `${currentAddress} (${pickupNote})` : currentAddress;
+    const { lat, lng } = pinRef.current || viewRef.current;
 
     let destLat = lat + 0.006;
     let destLng = lng + 0.004;
-    let destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)');
+    let destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (วินใกล้คุณ)';
 
     if (selectedService === 'TAXI') {
       if (taxiDestMode === 'SPECIFY' && selectedTaxiDest) {
@@ -982,18 +971,19 @@ export default function HomeView() {
         destLng = selectedTaxiDest.lng;
         destAddress = selectedTaxiDest.name;
       } else {
-        destAddress = t('แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)');
+        destAddress = 'แจ้งคนขับเมื่อขึ้นรถ (คิดตามมิเตอร์)';
       }
     }
 
     const rideOptions = {
+      pickupNote: pickupNote.trim() || undefined,
       scheduledAt: bookingMode === 'SCHEDULE' && scheduledAt ? scheduledAt : undefined,
       preferredDriverId: preferredDriver?.id || undefined,
       serviceType: selectedService,
       taxiCategory: selectedService === 'TAXI' ? taxiCategory : undefined,
     };
 
-    const success = await requestRide(lat, lng, fullPickup, destLat, destLng, destAddress, true, rideOptions);
+    const success = await requestRide(lat, lng, currentAddress, destLat, destLng, destAddress, true, rideOptions);
     if (success) {
       const newNegativeBalance = currentPoints - tripPoints;
       useAuthStore.getState().updatePointsBalance(newNegativeBalance);
@@ -1162,13 +1152,12 @@ export default function HomeView() {
       {/* MAP: takes whatever height the sheet leaves */}
       <div className="gz-home-map relative isolate min-h-[130px] [@media(max-height:700px)]:min-h-[104px] flex-1 overflow-hidden bg-[#0b1722]">
         <PassengerHomeMap
-          center={myLocation || DEFAULT_COORDS}
-          located={!!myLocation}
-          label={t('ตำแหน่งของคุณ')}
-          detail={isGpsLocked && gpsAccuracy !== null ? (gpsAccuracy <= 30 ? t('GPS แม่นยำ') : `${t('คลาดเคลื่อนราว')} ${gpsAccuracy} ${t('ม.')}`) : undefined}
+          focus={focus}
+          label={myLocation ? t('จุดรับของคุณ') : t('เลื่อนแผนที่ไปจุดรับ')}
+          movingLabel={t('กำลังเลื่อนจุดรับ...')}
+          onPin={handleMapMoved}
           drivers={nearbyDrivers || NO_DRIVERS}
           light={mapLight}
-          triggerRecenter={triggerRecenter}
         />
         <button
           type="button"
@@ -1176,7 +1165,17 @@ export default function HomeView() {
           className={`absolute left-3 top-2 z-[1001] flex items-center gap-2 rounded-full border bg-[#0d1b26]/90 px-3.5 text-sm font-bold text-white shadow-lg active:scale-95 ${gpsDenied ? 'border-amber-400/70' : 'border-slate-600/70'}`}
         >
           <LocateFixed aria-hidden="true" className={`h-4 w-4 shrink-0 ${gpsDenied ? 'text-amber-300' : 'text-[#00e58b]'}`} />
-          <span role="status">{gpsDenied ? t('เปิด GPS เพื่อระบุตำแหน่ง') : isGpsLocked ? t('GPS พร้อมนำทาง') : t('GPS กำลังระบุตำแหน่งของคุณ')}</span>
+          <span role="status">
+            {locating || (!myLocation && !gpsDenied)
+              ? t('GPS กำลังระบุตำแหน่งของคุณ')
+              : gpsDenied
+                ? t('เปิด GPS เพื่อระบุตำแหน่ง')
+                : !isGpsLocked
+                  ? t('กลับไปตำแหน่งของฉัน')
+                  : gpsAccuracy !== null && gpsAccuracy > 30
+                    ? `GPS ±${gpsAccuracy} ${t('ม.')}`
+                    : t('GPS พร้อมนำทาง')}
+          </span>
         </button>
         <div className="gz-map-controls absolute bottom-7 right-3 z-[1001] flex flex-col gap-2">
           <button
@@ -1221,11 +1220,17 @@ export default function HomeView() {
         >
           <span className="h-1 w-10 rounded-full bg-slate-500" />
         </button>
-        <div className="min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pb-2.5">
+        <div className={`min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pb-2.5 ${pinMode ? '[&>*:not(:first-child)]:hidden' : ''}`}>
         <div className="flex items-start gap-2 px-1 text-sm text-slate-300">
-          <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ring-4 ${isGpsLocked ? 'bg-[#00e58b] ring-[#00e58b]/20' : 'bg-amber-400 ring-amber-400/20'}`} />
+          <span aria-hidden="true" className={`mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full ring-4 ${myLocation ? 'bg-[#00e58b] ring-[#00e58b]/20' : 'bg-amber-400 ring-amber-400/20'}`} />
+          {!myLocation && gpsDenied ? (
+            // Works without GPS: the passenger moves the map under the pin.
+            <button type="button" onClick={() => setPinMode(true)} className="-my-3 min-w-0 flex-1 text-left">
+              {t('ยังไม่ทราบตำแหน่ง')} • <span className="font-semibold text-[#00e58b]">{t('แตะเพื่อระบุพิกัด')}</span>
+            </button>
+          ) : (
           <p role="status" className="min-w-0 line-clamp-2">
-            {!myLocation ? (gpsDenied ? t('ยังไม่ทราบตำแหน่ง เปิด GPS หรือเลือกจุดในพื้นที่') : t('GPS กำลังระบุตำแหน่งของคุณ')) : (
+            {!myLocation ? t('GPS กำลังระบุตำแหน่งของคุณ') : (
               <>
                 {t('จุดรับ')}: <span className="font-semibold text-white">{currentAddress}</span>{' '}
                 <span className={nearbyDrivers?.length === 0 ? 'text-amber-200' : ''}>
@@ -1238,6 +1243,7 @@ export default function HomeView() {
               </>
             )}
           </p>
+          )}
         </div>
 
         {sheetOpen && (
@@ -1256,7 +1262,13 @@ export default function HomeView() {
                 <Mic className="h-5 w-5" />
               </button>
             </div>
-            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 no-scrollbar">
+            <div
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                el.classList.toggle('gz-fade-right', el.scrollWidth - el.clientWidth - el.scrollLeft > 8);
+              }}
+              className="gz-fade-right -mx-3 flex gap-2 overflow-x-auto pl-3 pr-6 no-scrollbar"
+            >
               {dynamicChips.map((chip) => {
                 const isSelected = pickupNote === chip;
                 return (
@@ -1272,7 +1284,7 @@ export default function HomeView() {
                   </button>
                 );
               })}
-              <button type="button" onClick={() => setShowPinMapModal(true)} className="shrink-0 whitespace-nowrap rounded-full border border-sky-400/40 bg-[#152632] px-4 text-sm font-bold text-sky-300">
+              <button type="button" onClick={() => setPinMode(true)} className="shrink-0 whitespace-nowrap rounded-full border border-sky-400/40 bg-[#152632] px-4 text-sm font-bold text-sky-300">
                 {t('ขยับหมุดจุดรับ')}
               </button>
               <button onClick={() => setShowPickupPickerModal(true)} className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/40 bg-[#152632] px-4 text-sm font-bold text-[#00e58b]">
@@ -1569,7 +1581,12 @@ export default function HomeView() {
         </div>
 
         {/* Main CTA Button: เรียกวิน / ยืนยันนัดหมาย */}
-        <div className="shrink-0 w-full">
+        {pinMode && (
+          <button type="button" onClick={confirmPin} className="mb-2 min-h-14 w-full shrink-0 rounded-2xl bg-[#00e58b] text-lg font-black text-[#041a12] active:scale-[0.98]">
+            {t('ยืนยันจุดรับนี้')}
+          </button>
+        )}
+        <div className={`shrink-0 w-full ${pinMode ? 'hidden' : ''}`}>
           <button
             onClick={handleCallWin}
             disabled={isLoading || isSearching || (zoneAvailability !== null && !zoneAvailability.available)}
@@ -2305,21 +2322,6 @@ export default function HomeView() {
         </div>
       )}
 
-      {showPinMapModal && (
-        <PickupPinModal
-          initialCoords={mapCenter}
-          onClose={() => setShowPinMapModal(false)}
-          onConfirm={(coords) => {
-            lastGeocodedRef.current = coords;
-            setMyLocation(coords);
-            setIsGpsLocked(true);
-            setShowPinMapModal(false);
-            setTriggerRecenter((prev) => prev + 1);
-            void fetchAddressFromCoords(coords.lat, coords.lng);
-            setToastMessage('📍 อัปเดตหมุดจุดรับเรียบร้อยแล้ว');
-          }}
-        />
-      )}
     </div>
   );
 }

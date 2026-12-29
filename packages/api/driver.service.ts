@@ -954,6 +954,7 @@ export class DriverService implements OnModuleInit {
       id: trip.id,
       tripId: trip.id,
       status: trip.status,
+      serviceType: trip.service_type,
       passengerId: trip.passenger_id,
       passengerName: passenger?.name || 'ผู้โดยสาร',
       passengerPhone: passenger?.phone,
@@ -961,6 +962,7 @@ export class DriverService implements OnModuleInit {
         lat: Number(trip.pickup_lat),
         lng: Number(trip.pickup_lng),
         address: trip.pickup_address,
+        note: trip.pickup_note || null,
       },
       destination: {
         lat: Number(trip.dest_lat),

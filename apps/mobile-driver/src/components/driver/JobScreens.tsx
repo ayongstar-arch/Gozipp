@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Flag, MapPin, MessageCircle, Navigation, X } from 'lucide-react';
+import { Copy, Flag, MapPin, MessageCircle, Navigation, X } from 'lucide-react';
+import { googleMapsNavUrl } from '@/lib/geo';
 
 export type TripPhase = 'TO_PICKUP' | 'AT_PICKUP' | 'TO_DEST';
 
 interface JobOfferProps {
   pickupAddress?: string;
+  pickupNote?: string;
   destinationAddress?: string;
   passengerName?: string;
   message?: string;
@@ -45,7 +47,7 @@ export function JobOffer(props: JobOfferProps) {
       <div className="flex shrink-0 items-center justify-between gap-3 bg-emerald-400 px-5 py-4 text-slate-950">
         <div>
           <h1 className="text-3xl font-black leading-tight">งานใหม่</h1>
-          {props.pickupDistance && <div className="text-lg font-bold">ห่างจากคุณ {props.pickupDistance}</div>}
+          {props.pickupDistance && <div className="text-lg font-bold">ห่างออกไป {props.pickupDistance}</div>}
         </div>
         {left !== null && (
           <div role="timer" aria-label={`เหลือเวลา ${left} วินาที`} className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-slate-950 text-3xl font-black">{left}</div>
@@ -69,6 +71,7 @@ export function JobOffer(props: JobOfferProps) {
           <div>
             <div className="text-base text-slate-300">รับที่</div>
             <div className="text-2xl font-bold leading-snug">{props.pickupAddress || 'ดูหมุดบนแผนที่'}</div>
+            {props.pickupNote && <div className="mt-1 text-xl font-bold leading-snug text-amber-300">จุดสังเกต: {props.pickupNote}</div>}
           </div>
         </div>
         <div className="flex gap-3">
@@ -102,7 +105,11 @@ interface ActiveTripProps {
   phase: TripPhase;
   distance?: string;
   address?: string;
-  navigateUrl?: string;
+  /** Where to drive now; missing while waiting at the pickup. */
+  navigateTo?: { lat: number; lng: number };
+  motorcycle: boolean;
+  onCopied: (ok: boolean) => void;
+  pickupNote?: string;
   passengerName?: string;
   message?: string;
   offRoute?: string | null;
@@ -131,26 +138,48 @@ function StopCard({ label, address, note, active }: { label: string; address: st
 /** No live map here: Google Maps does the navigation, which saves battery and data. */
 export function ActiveTrip(props: ActiveTripProps) {
   const phase = PHASES[props.phase];
+  const toPickup = props.phase !== 'TO_DEST';
+  const to = props.navigateTo;
+  const copy = () => {
+    if (to) navigator.clipboard.writeText(`${to.lat},${to.lng}`).then(() => props.onCopied(true), () => props.onCopied(false));
+  };
   return (
     <div className="flex h-full flex-col bg-slate-950 text-white">
       <div className="flex shrink-0 items-center gap-3 bg-emerald-800 px-4 py-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-black leading-tight">{phase.title}</h1>
           <div className="line-clamp-2 text-base text-emerald-50">
-            {props.distance && <b>{props.distance}</b>}
+            {props.distance && <b>ห่างออกไป {props.distance}</b>}
             {props.distance && props.address && ' · '}
             {props.address}
           </div>
         </div>
-        {props.navigateUrl && (
-          <a href={props.navigateUrl} target="_blank" rel="noreferrer" className="flex min-h-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-white px-4 text-base font-black text-emerald-900">
-            <Navigation aria-hidden="true" className="h-6 w-6" /> นำทาง
-          </a>
-        )}
       </div>
 
       <div className="relative isolate min-h-0 flex-1">
         <div className={`h-full space-y-3 overflow-y-auto p-4 pb-24 ${props.offRoute ? 'pt-20' : ''}`}>
+          {toPickup && props.pickupNote && (
+            <section aria-label="จุดสังเกต" className="rounded-2xl border border-amber-400/60 bg-amber-400/10 p-4">
+              <div className="text-base text-amber-200">จุดสังเกต</div>
+              <div className="mt-1 text-2xl font-black leading-snug text-white">{props.pickupNote}</div>
+            </section>
+          )}
+          {to && (
+            <div className="flex gap-2">
+              <a
+                href={googleMapsNavUrl(to.lat, to.lng, props.motorcycle ? 'two-wheeler' : 'driving')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-16 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-3 text-center text-lg font-black leading-tight text-emerald-900 active:scale-[0.98]"
+              >
+                <Navigation aria-hidden="true" className="h-6 w-6 shrink-0" />
+                {toPickup ? 'นำทางไปจุดรับ (Google Maps)' : 'นำทางไปจุดส่ง (Google Maps)'}
+              </a>
+              <button type="button" onClick={copy} className="flex min-h-16 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-slate-600 px-3 text-sm font-bold text-slate-100">
+                <Copy aria-hidden="true" className="h-5 w-5" /> คัดลอกพิกัด
+              </button>
+            </div>
+          )}
           <StopCard label="จุดรับ" address={props.pickupAddress || 'ตามพิกัด GPS ผู้โดยสาร'} active={props.phase !== 'TO_DEST'} />
           <StopCard label="จุดส่ง" address={props.destinationAddress || 'ผู้โดยสารแจ้งเมื่อขึ้นรถ'} note={props.tripDistance && `~${props.tripDistance}`} active={props.phase === 'TO_DEST'} />
         </div>

@@ -1,11 +1,15 @@
 'use client';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, MapPinOff, X } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
+
+const ICONS = { success: CheckCircle2, warning: AlertCircle, location: MapPinOff };
 
 const ToastHost: React.FC = () => {
   const toastMessage = useUIStore((state) => state.toastMessage);
+  const tone = useUIStore((state) => state.toastTone);
+  const Icon = ICONS[tone];
   const setToastMessage = useUIStore((state) => state.setToastMessage);
 
   return (
@@ -20,10 +24,12 @@ const ToastHost: React.FC = () => {
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             role="status"
             aria-live="polite"
-            className="pointer-events-auto bg-zinc-900/95 border border-zinc-700 text-white px-4 py-3 rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-3"
+            className={`pointer-events-auto bg-[#161E29] border ${tone === 'success' ? 'border-slate-600/70' : 'border-amber-400/40'} text-white px-4 py-3 rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-3`}
           >
-            <CheckCircle2 className="w-5 h-5 text-[#A3FF3F] shrink-0" aria-hidden="true" />
-            <span className="text-sm font-medium text-zinc-100 flex-1 leading-snug">{toastMessage}</span>
+            <Icon className={`w-5 h-5 shrink-0 ${tone === 'success' ? 'text-[#00e58b]' : 'text-amber-400'}`} aria-hidden="true" />
+            <span className="text-sm font-medium text-zinc-100 flex-1 leading-snug">
+              {tone === 'success' ? toastMessage : toastMessage.replace(/^(⚠️?|❌)\s*/, '')}
+            </span>
             <button
               type="button"
               onClick={() => setToastMessage(null)}

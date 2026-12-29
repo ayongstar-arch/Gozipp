@@ -144,6 +144,12 @@ html {
   color: #34d399 !important;
 }
 
+/* A row that scrolls sideways fades out while more is hidden on the right. */
+.gz-fade-right {
+  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  mask-image: linear-gradient(to right, black 85%, transparent 100%);
+}
+
 /* Night map of the home screen: the same free tiles, tinted to the app's navy. */
 .gozipp-osm-night .leaflet-tile-pane {
   filter: grayscale(1) invert(0.87) sepia(0.55) hue-rotate(168deg) saturate(1.35) brightness(1.02);
@@ -176,20 +182,35 @@ html {
 .gz-vehicle svg {
   filter: drop-shadow(0 0 5px rgba(18, 217, 138, 0.7));
 }
-/* Passenger pin: its tip and rings sit on the exact position. */
+/* Pickup pin: fixed to the middle of the map, which moves underneath it. */
+.gz-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1000;
+  pointer-events: none;
+}
 .gz-pin > * {
   position: absolute;
 }
-.gz-pin svg {
+.gz-pin-body {
+  transition: transform 0.28s cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+.gz-pin-lifted .gz-pin-body {
+  transform: translateY(-12px);
+}
+.gz-pin-body svg {
+  position: absolute;
   left: -17px;
   top: -46px;
+  max-width: none;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
 }
 .gz-pin-dot {
-  left: -7px;
-  top: -7px;
-  width: 14px;
-  height: 14px;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
   border: 3px solid #fff;
   border-radius: 50%;
 }
@@ -198,12 +219,17 @@ html {
   top: -36px;
   width: 72px;
   height: 72px;
-  border: 1px solid rgba(18, 217, 138, 0.8);
+  border: 1px solid rgba(0, 230, 118, 0.8);
   border-radius: 50%;
-  background: rgba(18, 217, 138, 0.18);
+  background: rgba(0, 230, 118, 0.18);
+  transition: opacity 0.2s;
 }
 .gz-pin-ring-2 {
   animation: gzPinPulse 2.6s ease-out infinite;
+}
+.gz-pin-lifted .gz-pin-ring {
+  opacity: 0.3;
+  animation: none;
 }
 @keyframes gzPinPulse {
   to {
@@ -211,23 +237,27 @@ html {
     opacity: 0;
   }
 }
-.gz-pin span {
-  left: 22px;
-  top: -40px;
-  padding: 4px 8px;
+.gz-pin-body span {
+  position: absolute;
+  bottom: 52px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
   border: 1px solid rgba(100, 116, 139, 0.6);
-  border-radius: 8px;
+  border-radius: 999px;
   background: rgba(13, 27, 38, 0.92);
   color: #fff;
-  font-family: inherit;
   font-size: 12px;
+  font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
 }
-.gz-pin small {
-  display: block;
-  color: #cbd5e1;
-  font-size: 11px;
+@media (prefers-reduced-motion: reduce) {
+  .gz-pin-body {
+    transition: none;
+  }
+  .gz-pin-ring-2 {
+    animation: none;
+  }
 }
 
 /* App screens pad the notch and home bar themselves; padding the body as well made them taller than the phone. */

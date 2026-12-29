@@ -25,6 +25,7 @@ import InviteSheet from './driver/InviteSheet';
 import RewardsSheet from './driver/RewardsSheet';
 import SwitchGate from './driver/SwitchGate';
 import { finishLink, takeSwitchCode } from '@/lib/roleSwitch';
+import { calculateEstimatedDistanceKm } from '@/lib/geo';
 import { SESSION_EXPIRED } from '@/lib/session';
 import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import { OfflineHome, OnlineHome } from './driver/DriverHome';
@@ -48,33 +49,18 @@ interface DriverJob {
     serviceType?: string;
     passengerId: string;
     passengerName: string;
-    pickup: { lat: number; lng: number; address: string };
+    pickup: { lat: number; lng: number; address: string; note?: string };
     destination: { lat: number; lng: number; address: string };
     distanceKm: number;
     fare: number;
     message?: string;
 }
 
-// Free Google Maps navigation (Maps URLs scheme — no API key, no billing).
-// MOTO uses two-wheeler mode; TAXI uses driving mode.
-const buildGoogleMapsUrl = (lat: number, lng: number, serviceType?: string): string => {
-    const mode = String(serviceType || '').toUpperCase() === 'TAXI' ? 'driving' : 'two-wheeler';
-    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=${mode}`;
-};
-
 /** Accepted a job and not finished it yet. */
 const isWorking = (status?: string): boolean => status === 'MATCHED' || status === 'EN_ROUTE';
 
 /** How often a moving driver's position goes to the server; a change of status is sent at once. */
 const GPS_SEND_MS = 4000;
-
-const haversineKm = (aLat: number, aLng: number, bLat: number, bLng: number): number => {
-    const R = 6371;
-    const dLat = (bLat - aLat) * Math.PI / 180;
-    const dLng = (bLng - aLng) * Math.PI / 180;
-    const s = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * Math.PI / 180) * Math.cos(bLat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-    return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
-};
 
 const formatDist = (km: number): string =>
     km < 1 ? `${Math.round(km * 1000)} เมตร` : `${km.toFixed(1)} กม.`;
@@ -584,6 +570,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         setFirstPin('');
         setAuthError('');
         setAuthStep('DASHBOARD');
+        // Reopened mid-job: the job was sent while the PIN screen was still loading, so ask for it again.
+        socket.resync();
     };
 
     const verifyExistingAccount = async () => {
@@ -1007,7 +995,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     pickup: {
                         lat: Number(trip.pickup.lat),
                         lng: Number(trip.pickup.lng),
-                        address: trip.pickup.address || 'จุดรับ (ดูหมุดบนแผนที่)',
+                        address: trip.pickup.address || 'จุดรับ (ดูหมุดบนแผนที่)', note: trip.pickup.note || undefined,
                     },
                     destination: {
                         lat: Number(trip.destination?.lat),
@@ -1064,7 +1052,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     pickup: {
                         lat: Number(trip.pickup.lat),
                         lng: Number(trip.pickup.lng),
-                        address: trip.pickup.address || 'จุดรับผู้โดยสาร TAXI',
+                        address: trip.pickup.address || 'จุดรับผู้โดยสาร TAXI', note: trip.pickup.note || undefined,
                     },
                     destination: {
                         lat: Number(trip.destination?.lat),
@@ -1137,12 +1125,14 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 const trip = data.trip;
                 const job: DriverJob = {
                     tripId: trip.id || trip.tripId,
+                    serviceType: trip.serviceType,
                     passengerId: trip.passengerId || trip.passenger_id || '',
                     passengerName: trip.passengerName || 'ผู้โดยสาร',
                     pickup: {
                         lat: Number(trip.pickup?.lat || trip.pickup_lat),
                         lng: Number(trip.pickup?.lng || trip.pickup_lng),
                         address: trip.pickup?.address || trip.pickup_address || 'จุดรับ (ดูหมุดบนแผนที่)',
+                        note: trip.pickup?.note || undefined,
                     },
                     destination: {
                         lat: Number(trip.destination?.lat || trip.dest_lat),
@@ -2385,19 +2375,22 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     if (isBusy || showOffer) {
         const pickup = activeJob?.pickup || matchedRider?.location;
         const destination = activeJob?.destination || matchedRider?.destination;
-        const target = tripPhase === 'TO_DEST' ? destination : pickup;
+        // Not told where to go: the trip then carries a placeholder position, which must never be shown or driven to.
+        const destinationUnknown = Boolean(activeJob?.destination.address?.includes('แจ้งคนขับเมื่อขึ้นรถ'));
+        const target = tripPhase !== 'TO_DEST' ? pickup : destinationUnknown ? undefined : destination;
         const distanceTo = (point?: Location | null) =>
-            driverData?.location && point ? formatDist(haversineKm(driverData.location.lat, driverData.location.lng, point.lat, point.lng)) : undefined;
+            driverData?.location && point ? `~${formatDist(calculateEstimatedDistanceKm(driverData.location.lat, driverData.location.lng, point.lat, point.lng))}` : undefined;
 
         if (showOffer) {
             return (
                 <JobOffer
                     pickupAddress={activeJob?.pickup.address}
-                    destinationAddress={activeJob?.destination.address?.includes('แจ้งคนขับเมื่อขึ้นรถ') ? undefined : activeJob?.destination.address}
+                    pickupNote={activeJob?.pickup.note}
+                    destinationAddress={destinationUnknown ? undefined : activeJob?.destination.address}
                     passengerName={activeJob?.passengerName}
                     message={activeJob?.message || matchedRider?.message}
                     pickupDistance={distanceTo(pickup)}
-                    tripDistance={activeJob?.distanceKm ? `ระยะทาง ~${formatDist(activeJob.distanceKm)}` : undefined}
+                    tripDistance={activeJob?.distanceKm && !destinationUnknown ? `ระยะทาง ~${formatDist(activeJob.distanceKm)}` : undefined}
                     fare={activeJob?.fare}
                     metered={activeJob?.serviceType === 'TAXI'}
                     expiresAt={offerExpiresAt}
@@ -2413,11 +2406,14 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 <ActiveTrip
                     phase={tripPhase}
                     distance={tripPhase === 'AT_PICKUP' ? undefined : distanceTo(target)}
-                    address={tripPhase === 'TO_DEST' ? activeJob?.destination.address : activeJob?.pickup.address}
+                    address={tripPhase === 'TO_DEST' ? (destinationUnknown ? 'ผู้โดยสารแจ้งเมื่อขึ้นรถ' : activeJob?.destination.address) : activeJob?.pickup.address}
                     pickupAddress={activeJob?.pickup.address}
-                    destinationAddress={activeJob?.destination.address}
-                    tripDistance={activeJob?.distanceKm ? formatDist(activeJob.distanceKm) : undefined}
-                    navigateUrl={target && tripPhase !== 'AT_PICKUP' ? buildGoogleMapsUrl(target.lat, target.lng, activeJob?.serviceType) : undefined}
+                    pickupNote={activeJob?.pickup.note}
+                    destinationAddress={destinationUnknown ? undefined : activeJob?.destination.address}
+                    tripDistance={activeJob?.distanceKm && !destinationUnknown ? formatDist(activeJob.distanceKm) : undefined}
+                    navigateTo={target && tripPhase !== 'AT_PICKUP' ? target : undefined}
+                    motorcycle={activeJob?.serviceType !== 'TAXI'}
+                    onCopied={(ok) => notify(ok ? 'คัดลอกพิกัดแล้ว' : 'คัดลอกไม่สำเร็จ', ok ? 'info' : 'error')}
                     passengerName={activeJob?.passengerName}
                     message={activeJob?.message || matchedRider?.message}
                     offRoute={offRouteAlert?.active ? formatDist(offRouteAlert.distanceM / 1000) : null}

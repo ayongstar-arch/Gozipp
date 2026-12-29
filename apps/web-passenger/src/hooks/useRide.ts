@@ -275,6 +275,7 @@ export const useRide = () => {
     options?: {
       scheduledAt?: string;
       preferredDriverId?: string;
+      pickupNote?: string;
       serviceType?: string;
       taxiCategory?: string;
     }
@@ -299,6 +300,7 @@ export const useRide = () => {
         pickupLat,
         pickupLng,
         pickupAddress,
+        pickupNote: options?.pickupNote,
         destLat,
         destLng,
         destAddress,

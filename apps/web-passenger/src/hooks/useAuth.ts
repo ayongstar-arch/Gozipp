@@ -199,7 +199,7 @@ export const useAuth = () => {
       if (err instanceof ApiError && err.data?.code === 'PIN_NOT_SET') {
         // This device wrongly remembers a PIN; the phone step leads to OTP and then PIN setup.
         localStorage.removeItem('gozipp_has_pin');
-        setToastMessage(err.message);
+        setToastMessage(err.message, 'warning');
         setAuthStep('LOGIN');
         return false;
       }
@@ -213,7 +213,7 @@ export const useAuth = () => {
   // --- New device: the PIN was right, now prove the phone number by OTP ---
   const deviceOtpFailed = useCallback((err: any) => {
     if (err instanceof ApiError && err.data?.code === 'DEVICE_TICKET_EXPIRED') {
-      setToastMessage(err.message);
+      setToastMessage(err.message, 'warning');
       setAuthStep('LOGIN_PIN');
     }
     setError(err.message);

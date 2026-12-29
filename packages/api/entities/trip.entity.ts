@@ -43,6 +43,9 @@ export class TripEntity {
   @Column({ type: 'text' })
   pickup_address: string;
 
+  @Column({ type: 'text', nullable: true })
+  pickup_note: string;
+
   // Destination
   @Column({ type: 'float' })
   dest_lat: number;

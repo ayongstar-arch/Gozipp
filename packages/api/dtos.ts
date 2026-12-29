@@ -1,6 +1,6 @@
 import { TOPUP_PACKAGE_IDS } from './payments/topup-packages';
 import { MAX_DAYS_PER_REDEEM, PASS_PACKAGE_LIMITS } from './payments/pass-packages';
-import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, IsIn, IsInt, IsUUID, NotEquals } from 'class-validator';
+import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, MaxLength, IsIn, IsInt, IsUUID, NotEquals } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 
@@ -334,6 +334,12 @@ export class RideRequestDto {
   @IsString()
   @IsNotEmpty()
   pickupAddress: string;
+
+  /** Landmark for the driver, e.g. "in front of 7-Eleven". */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  pickupNote?: string;
 
   @IsNumber()
   destLat: number;
