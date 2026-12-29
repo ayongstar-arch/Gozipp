@@ -1,3 +1,4 @@
+import { SESSION_COOKIES, sessionKind } from '../common/cookie.util';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -91,7 +92,7 @@ export class PublicNetworkGateway implements OnGatewayConnection {
       bearer ||
       cookies.network_access_token ||
       cookies.network_provider_token ||
-      cookies.access_token;
+      cookies[SESSION_COOKIES[sessionKind(client.handshake)].access];
 
     if (!token) {
       client.emit('NETWORK_ERROR', { statusCode: 401, errorCode: 'MISSING_TOKEN' });

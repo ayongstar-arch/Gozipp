@@ -8,7 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
 import { FirebaseVerifyDto } from '../dtos';
 import { GoogleAuthGuard } from './guards/google-auth.guard';
-import { setAuthCookies, clearAuthCookies } from '../common/cookie.util';
+import { setAuthCookies, clearAuthCookies, sessionCookie, sessionKind } from '../common/cookie.util';
 import { deviceMetaFrom } from '../common/device-meta.util';
 import { AuthGuard as ApiAuthGuard } from '../common/guards';
 import { Throttle } from '@nestjs/throttler';
@@ -147,7 +147,7 @@ export class AuthController {
 
         // 1. Check JWT from Cookie or Authorization header
         if (!userId) {
-            const token = req.cookies?.access_token || req.headers.authorization?.split(' ')[1];
+            const token = sessionCookie(req) || req.headers.authorization?.split(' ')[1];
             if (token) {
                 try {
                     const payload = await this.jwtService.verifyAsync(token);
@@ -226,10 +226,10 @@ export class AuthController {
     @Post('refresh')
     async refresh(@Body() body: { refreshToken: string }, @Req() req: any, @Res({ passthrough: true }) res: Response) {
         // Typically refreshToken is read from cookies, but keeping body for backward compatibility if needed, or we can read from cookies.
-        const tokenToRefresh = body?.refreshToken || req.cookies?.refresh_token;
+        const tokenToRefresh = body?.refreshToken || sessionCookie(req, 'refresh');
         const deviceMeta = this.getDeviceMeta(req);
         const result = await this.authService.refreshTokens(tokenToRefresh, deviceMeta);
-        setAuthCookies(res, result.accessToken, result.refreshToken);
+        setAuthCookies(res, result.accessToken, result.refreshToken, sessionKind(req));
         // Native apps get no cookies cross-site: whoever sent the token in the body gets its replacement back.
         if (body?.refreshToken) return { success: true, ...result };
         const { accessToken, refreshToken, ...rest } = result;
@@ -238,8 +238,8 @@ export class AuthController {
 
     @Post('logout')
     async logout(@Req() req: any, @Res({ passthrough: true }) res: Response, @Body() body?: { refreshToken?: string }) {
-        await this.authService.revokeRefreshToken(body?.refreshToken || req.cookies?.refresh_token);
-        clearAuthCookies(res);
+        await this.authService.revokeRefreshToken(body?.refreshToken || sessionCookie(req, 'refresh'));
+        clearAuthCookies(res, sessionKind(req));
         return { success: true };
     }
 

@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt'; // ADDED
 import { ROLES_KEY, PERMISSIONS_KEY } from './decorators';
 import { hasPermission } from './rbac.config';
 import { normalizeRole } from './role-normalize';
+import { sessionCookie } from './cookie.util';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -11,7 +12,7 @@ export class AuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const token = request.cookies?.access_token || request.headers.authorization?.split(' ')[1];
+    const token = sessionCookie(request) || request.headers.authorization?.split(' ')[1];
 
     if (!token) {
       throw new UnauthorizedException('Missing Authentication Token (Cookie)');

@@ -1,3 +1,4 @@
+import { sessionCookie } from '../common/cookie.util';
 import {
   Injectable,
   CanActivate,
@@ -131,7 +132,7 @@ export class NetworkJwtFamilyGuard implements CanActivate {
     const token =
       request.cookies?.network_access_token ||
       request.cookies?.network_provider_token ||
-      request.cookies?.access_token ||
+      sessionCookie(request) ||
       request.headers?.authorization?.split(' ')[1];
 
     if (!token) {

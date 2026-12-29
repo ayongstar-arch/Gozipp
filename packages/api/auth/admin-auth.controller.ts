@@ -2,7 +2,7 @@ import { Controller, Post, Get, Body, Req, Res, UseGuards } from '@nestjs/common
 import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuthService, ADMIN_ROLES } from './admin-auth.service';
-import { setAuthCookies, clearAuthCookies } from '../common/cookie.util';
+import { setAuthCookies, clearAuthCookies, SESSION_COOKIES } from '../common/cookie.util';
 import { AuthGuard as ApiAuthGuard, RolesGuard } from '../common/guards';
 import { Roles } from '../common/decorators';
 import {
@@ -42,7 +42,7 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.adminAuth.activateMfa(body.setupToken, body.code, this.getDeviceMeta(req));
-    setAuthCookies(res, result.accessToken, result.refreshToken);
+    setAuthCookies(res, result.accessToken, result.refreshToken, 'admin');
     const { accessToken, refreshToken, ...rest } = result;
     return rest;
   }
@@ -55,14 +55,15 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.adminAuth.verifyMfa(body.challengeToken, body.code, this.getDeviceMeta(req));
-    setAuthCookies(res, result.accessToken, result.refreshToken);
+    setAuthCookies(res, result.accessToken, result.refreshToken, 'admin');
     const { accessToken, refreshToken, ...rest } = result;
     return rest;
   }
 
   @Post('logout')
   async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
-    clearAuthCookies(res);
+    await this.adminAuth.revokeSession(req.cookies?.[SESSION_COOKIES.admin.refresh]);
+    clearAuthCookies(res, 'admin');
     return { success: true };
   }
 

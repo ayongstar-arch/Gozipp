@@ -1,7 +1,7 @@
 /**
  * Unified authenticated API client for GOZIPP Control Center (apps/web-admin).
  * Uses HttpOnly session cookies minted by POST /api/v1/admin/auth/mfa/verify.
- * Automatically refreshes expired 15-minute access_token cookies via POST /api/v1/auth/refresh.
+ * Automatically refreshes expired 15-minute admin_access_token cookies via POST /api/v1/auth/refresh.
  */
 import { useAdminStore } from '@/stores/adminStore';
 

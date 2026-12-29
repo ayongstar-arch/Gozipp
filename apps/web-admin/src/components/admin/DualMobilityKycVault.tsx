@@ -681,7 +681,7 @@ export default function DualMobilityKycVault() {
                   <a
                     href={docModal.resolvedUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener" // the API needs the referrer to pick the staff session
                     className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-sky-400 flex items-center gap-1"
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> แท็บใหม่

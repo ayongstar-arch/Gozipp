@@ -11,12 +11,12 @@ export const ADMIN_ROLES_READ = [
 export const ADMIN_ROLES_WRITE = ['SUPER_ADMIN', 'SUPERADMIN', 'SUPER', 'ADMIN', 'FINANCE', 'MARKETING'] as const;
 
 /**
- * Verifies the HttpOnly `access_token` cookie (or a Bearer header) and checks the role.
+ * Verifies the HttpOnly `admin_access_token` cookie (or a Bearer header) and checks the role.
  * Returns a NextResponse to send back when access is denied, or null when allowed.
  */
 export async function requireAdmin(req: NextRequest, allowedRoles: readonly string[]): Promise<NextResponse | null> {
   const bearer = req.headers.get('authorization')?.split(' ')[1];
-  const token = req.cookies.get('access_token')?.value || bearer;
+  const token = req.cookies.get('admin_access_token')?.value || bearer;
   if (!token) {
     return NextResponse.json({ success: false, message: 'Missing authentication token' }, { status: 401 });
   }

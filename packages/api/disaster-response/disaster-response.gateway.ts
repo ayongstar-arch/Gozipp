@@ -1,3 +1,4 @@
+import { SESSION_COOKIES, sessionKind } from '../common/cookie.util';
 import { Inject, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
@@ -90,13 +91,14 @@ export class DisasterResponseGateway implements OnGatewayConnection {
 
     const cookie = client.handshake?.headers?.cookie;
     if (typeof cookie === 'string') {
+      const kind = sessionKind(client.handshake);
+      // On the admin site the staff session decides, whatever other GOZIPP cookies the browser holds.
+      const names = kind === 'admin'
+        ? [SESSION_COOKIES.admin.access]
+        : ['network_access_token', 'network_provider_token', SESSION_COOKIES.app.access];
       for (const part of cookie.split(';')) {
         const [name, ...rest] = part.trim().split('=');
-        if (
-          name === 'network_access_token' ||
-          name === 'network_provider_token' ||
-          name === 'access_token'
-        ) {
+        if (names.includes(name)) {
           return rest.join('=');
         }
       }

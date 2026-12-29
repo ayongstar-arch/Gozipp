@@ -1,3 +1,4 @@
+import { SESSION_COOKIES, sessionKind } from './common/cookie.util';
 import {
   WebSocketGateway, WebSocketServer, SubscribeMessage,
   MessageBody, ConnectedSocket, OnGatewayConnection, OnGatewayDisconnect
@@ -289,7 +290,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       const token =
         (client.handshake.auth?.token as string) ||
         (client.handshake.headers?.authorization as string)?.replace('Bearer ', '') ||
-        this.getCookie(client.handshake.headers?.cookie, 'access_token');
+        this.getCookie(client.handshake.headers?.cookie, SESSION_COOKIES[sessionKind(client.handshake)].access);
 
       if (!token) throw new UnauthorizedException('No token');
 

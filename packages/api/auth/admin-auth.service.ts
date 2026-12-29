@@ -47,6 +47,11 @@ export class AdminAuthService implements OnModuleInit {
     });
   }
 
+  /** Signing out ends the session on the server too, not only in this browser. */
+  revokeSession(refreshToken?: string) {
+    return this.authService.revokeRefreshToken(refreshToken);
+  }
+
   private async cacheSet(key: string, value: string, ttlSeconds: number) {
     try {
       await this.redis.set(key, value, 'EX', ttlSeconds);

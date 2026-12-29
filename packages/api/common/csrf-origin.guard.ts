@@ -5,6 +5,8 @@ const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SESSION_COOKIE_NAMES = [
   'access_token',
   'refresh_token',
+  'admin_access_token',
+  'admin_refresh_token',
   'network_access_token',
   'network_provider_token',
 ];
