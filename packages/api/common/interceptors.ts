@@ -8,7 +8,7 @@ const SENSITIVE_LOG_KEYS = new Set([
   'otp', 'secret', 'totpsecret',
   'token', 'idtoken', 'refreshtoken', 'accesstoken',
   'challengetoken', 'setuptoken', 'initialsetuptoken', 'ticket',
-  'authorization', 'nationalid', 'idcard', 'cardnumber', 'cvv', 'cvc', 'pepper',
+  'authorization', 'nationalid', 'idcard', 'cardnumber', 'cvv', 'cvc', 'pepper', 'vouchercode',
 ]);
 
 function sanitizeLogBody(data: any): any {

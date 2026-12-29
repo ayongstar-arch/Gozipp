@@ -26,6 +26,8 @@ import { adminFetch } from '@/lib/adminApi';
 import { adjustPassDays, usePassCatalog, type PassOverview } from '@/lib/passMode';
 import PassOverviewPanel from './PassOverviewPanel';
 import PointOfferForm from './PointOfferForm';
+import ReferralReportPanel from './ReferralReportPanel';
+import DriverRewardsPanel from './DriverRewardsPanel';
 import { useAdminStore } from '@/stores/adminStore';
 
 interface LedgerEntry {
@@ -90,7 +92,7 @@ interface PromotionItem {
   description?: string;
 }
 
-type FinanceTab = 'packages' | 'topups' | 'ledger' | 'campaigns';
+type FinanceTab = 'packages' | 'topups' | 'ledger' | 'campaigns' | 'driverRewards';
 
 const QUICK_DAYS = [1, 3, 7, 14];
 
@@ -107,6 +109,7 @@ export default function FinancePromotionsPanel() {
   const [promos, setPromos] = useState<PromotionItem[]>([]);
   const [referralDays, setReferralDays] = useState<number>(3);
   const [referralBonusPoints, setReferralBonusPoints] = useState<number>(0);
+  const [driverReferralPoints, setDriverReferralPoints] = useState<number>(0);
   const [savingReferral, setSavingReferral] = useState(false);
 
   const [topupStatusFilter, setTopupStatusFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED' | 'FAILED'>('ALL');
@@ -154,7 +157,7 @@ export default function FinancePromotionsPanel() {
         adminFetch<{ topups: TopupItem[] }>('/api/v1/admin/finance/topups?limit=100').catch(() => ({ topups: [] })),
         adminFetch<{ promotions: PromotionItem[] }>('/api/v1/admin/promotions').catch(() => ({ promotions: [] })),
         adminFetch<PassOverview>('/api/v1/admin/pass/overview').catch(() => null),
-        adminFetch<{ referralDays?: number; referralPoints?: number; referralBonusPoints?: number }>('/api/v1/admin/config/referral').catch(() => null),
+        adminFetch<{ referralDays?: number; referralPoints?: number; referralBonusPoints?: number; driverReferralPoints?: number }>('/api/v1/admin/config/referral').catch(() => null),
       ]);
       setLedger(ledRes);
       setTopups(Array.isArray(topRes?.topups) ? topRes.topups : []);
@@ -162,6 +165,7 @@ export default function FinancePromotionsPanel() {
       setPassOverview(passRes && passRes.enabled ? passRes : null);
       if (refRes && typeof refRes.referralDays === 'number') setReferralDays(refRes.referralDays);
       setReferralBonusPoints(refRes?.referralBonusPoints ?? 0);
+      setDriverReferralPoints(refRes?.driverReferralPoints ?? 0);
       setRefreshKey((k) => k + 1);
     } catch (e: any) {
       setError(e?.message || 'โหลดข้อมูลการเงินและแพ็กเกจ GOZIPP Pass ไม่สำเร็จ');
@@ -248,9 +252,9 @@ export default function FinancePromotionsPanel() {
     try {
       await adminFetch('/api/v1/admin/config/referral', {
         method: 'POST',
-        body: JSON.stringify({ days: referralDays, bonusPoints: referralBonusPoints }),
+        body: JSON.stringify({ days: referralDays, bonusPoints: referralBonusPoints, driverPoints: driverReferralPoints }),
       });
-      notify(`บันทึกรางวัลชวนเพื่อนแล้ว: ${referralDays} วัน และ ${referralBonusPoints} แต้ม ต่อเพื่อน 1 คน`);
+      notify(`บันทึกแล้ว: ผู้โดยสารได้ ${referralDays} วัน และ ${referralBonusPoints} แต้ม, คนขับได้ ${driverReferralPoints} แต้ม ต่อผู้สมัครใหม่ 1 คน`);
     } catch (err: any) {
       setError(err?.message || 'บันทึกรางวัลชวนเพื่อนไม่สำเร็จ');
     } finally {
@@ -482,7 +486,7 @@ export default function FinancePromotionsPanel() {
 
       {/* Sub-navigation Tabs + Actions Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center overflow-x-auto max-w-full gap-1.5 bg-slate-950 p-1.5 rounded-2xl border border-white/10 whitespace-nowrap">
+        <div className="flex flex-wrap items-center max-w-full gap-1.5 bg-slate-950 p-1.5 rounded-2xl border border-white/10 whitespace-nowrap">
           {passOn && (
             <button
               type="button"
@@ -531,6 +535,16 @@ export default function FinancePromotionsPanel() {
           >
             <Gift className="w-3.5 h-3.5" />
             <span>{passOn ? 'ชวนเพื่อน & แลกแต้ม' : `แคมเปญ & รหัสคูปอง (${promos.length})`}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('driverRewards')}
+            className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+              activeTab === 'driverRewards' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Gift className="w-3.5 h-3.5" />
+            <span>ของรางวัลคนขับ</span>
           </button>
         </div>
 
@@ -893,6 +907,8 @@ export default function FinancePromotionsPanel() {
       )}
 
       {/* TAB 4: REFERRAL REWARD DAYS & LEGACY RECONCILE / CAMPAIGNS */}
+      {activeTab === 'driverRewards' && <DriverRewardsPanel />}
+
       {activeTab === 'campaigns' && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
           {passOn ? (
@@ -906,7 +922,7 @@ export default function FinancePromotionsPanel() {
               </p>
               <div>
                 <label htmlFor="finance-referral-days" className="text-slate-300 font-semibold block mb-1.5">
-                  จำนวนวันใช้งานที่มอบให้ (0 – 90 วัน)
+                  ผู้โดยสารที่ชวนได้วันใช้งาน (0 – 90 วัน)
                 </label>
                 <input
                   id="finance-referral-days"
@@ -920,7 +936,7 @@ export default function FinancePromotionsPanel() {
               </div>
               <div>
                 <label htmlFor="finance-referral-points" className="text-slate-300 font-semibold block mb-1.5">
-                  จำนวนแต้มสะสมที่มอบให้ (0 – 1,000 แต้ม)
+                  ผู้โดยสารที่ชวนได้แต้มสะสม (0 – 1,000 แต้ม)
                 </label>
                 <input
                   id="finance-referral-points"
@@ -931,6 +947,23 @@ export default function FinancePromotionsPanel() {
                   onChange={(e) => setReferralBonusPoints(Math.max(0, Math.min(1000, parseInt(e.target.value, 10) || 0)))}
                   className="h-12 w-full bg-slate-950 border border-white/10 rounded-xl px-4 text-xl font-bold tabular-nums text-amber-300 outline-none focus:border-emerald-500"
                 />
+              </div>
+              <div>
+                <label htmlFor="finance-driver-referral-points" className="text-slate-300 font-semibold block mb-1.5">
+                  คนขับที่ชวนได้แต้มสะสม (0 – 1,000 แต้ม)
+                </label>
+                <input
+                  id="finance-driver-referral-points"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={driverReferralPoints}
+                  onChange={(e) => setDriverReferralPoints(Math.max(0, Math.min(1000, parseInt(e.target.value, 10) || 0)))}
+                  className="h-12 w-full bg-slate-950 border border-white/10 rounded-xl px-4 text-xl font-bold tabular-nums text-sky-300 outline-none focus:border-emerald-500"
+                />
+                <p className="mt-1.5 text-slate-400 leading-relaxed">
+                  แต้มคนขับถอนเป็นเงินไม่ได้ ถ้าเที่ยวแรกคนขับที่ชวนเป็นคนขับเอง รายการจะรอทีมงานตรวจก่อนจ่าย
+                </p>
               </div>
               <button
                 type="submit"
@@ -1110,6 +1143,7 @@ export default function FinancePromotionsPanel() {
               </div>
             </div>
           </div>
+          <ReferralReportPanel />
         </div>
       )}
 

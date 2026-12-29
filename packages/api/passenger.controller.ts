@@ -19,6 +19,7 @@ import { AuthGuard, RolesGuard } from './common/guards';
 import { otpContextFrom } from './common/otp-guard';
 import { Roles } from './common/decorators';
 import { setAuthCookies } from './common/cookie.util';
+import { DriverService } from './driver.service';
 
 // ===== PASSENGER AUTH & PROFILE =====
 @Controller('passenger')
@@ -243,6 +244,7 @@ export class RideController {
     @Optional() private readonly promotionService?: PromotionService,
     @Optional() private readonly broadcastService?: BroadcastService,
     @Optional() private readonly supportService?: SupportGovernanceService,
+    @Optional() private readonly driverService?: DriverService,
   ) { }
 
   /** POST /api/v1/passenger/ride/fare-estimate (Stage 4) */
@@ -271,6 +273,7 @@ export class RideController {
       if (!body.passengerId) {
         throw new BadRequestException('ไม่พบรหัสผู้โดยสาร กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
       }
+      await this.driverService?.stopWorkForOwnRide(body.passengerId, body);
       // Coupon: validated here on the server; the discount travels on a field the client cannot set.
       let promo: any = null;
       if (body.promoCode && this.promotionService && !passengerPassEnabled()) {

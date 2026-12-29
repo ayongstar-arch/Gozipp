@@ -945,3 +945,85 @@ export class SetOtpProviderDto {
   @IsIn(['firebase', 'thaibulksms'], { message: 'provider must be firebase or thaibulksms' })
   provider: 'firebase' | 'thaibulksms';
 }
+
+export class DecideReferralDto {
+  @IsIn(['PAY', 'REFUSE'])
+  decision: 'PAY' | 'REFUSE';
+}
+
+export class AdminDriverRewardDto {
+  @IsString()
+  @Length(1, 80)
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 300)
+  description?: string | null;
+
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  points: number;
+
+  /** How many in total; null means no limit. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  quantity?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  perDriverLimit?: number | null;
+
+  @IsBoolean()
+  active: boolean;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString()
+  endsOn?: string | null;
+}
+
+export class RedeemRewardDto {
+  /** What the app displayed; a different price now refuses the exchange. */
+  @IsInt()
+  shownPoints: number;
+
+  /** Made by the client once per action, so a double tap or a retry counts once. */
+  @IsUUID()
+  requestId: string;
+}
+
+export class DecideRewardClaimDto {
+  @IsIn(['DELIVER', 'REFUND'])
+  decision: 'DELIVER' | 'REFUND';
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 200)
+  voucherCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 300)
+  note?: string;
+}
+
+export class SwitchCodeDto {
+  @Matches(/^[0-9a-f]{64}$/)
+  code: string;
+}
+
+export class CompleteSwitchDto extends SwitchCodeDto {
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marketingOptIn?: boolean;
+}

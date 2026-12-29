@@ -26,6 +26,10 @@ export class DriverEntity {
   @Column({ nullable: true })
   line_id: string;
 
+  /** Short code in the driver's own QR, e.g. D-7B2E4A. Made the first time the driver opens it. */
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  referral_code: string | null;
+
   // Legacy alias (some services use winId)
   get winId(): string { return this.id; }
 

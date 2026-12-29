@@ -36,7 +36,7 @@ export default function TripSummaryModal({ trip, onClose }: { trip: CompletedTri
       const fullNote = [tags.join(', '), note.trim()].filter(Boolean).join(' · ').slice(0, 300);
       const res = await fetch(`${API_BASE_URL}/api/v1/driver/trips/${trip.tripId}/rate`, {
         method: 'POST',
-        credentials: 'include',
+        credentials: 'omit',
         headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) },
         body: JSON.stringify({ rating, ...(fullNote ? { note: fullNote } : {}) }),
       });

@@ -26,7 +26,8 @@ type Props = {
   onClose: () => void;
 };
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** The driver in a scanned QR: the short code, or the long id in QR codes printed earlier. */
+const DRIVER_IN_QR = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\bD-[0-9A-F]{6}\b/i;
 const displayName = (d: FavoriteDriver) => d.nickname || d.name;
 
 const MotorbikeIcon = ({ className }: { className?: string }) => (
@@ -73,7 +74,7 @@ function Avatar({ url, name }: { url?: string | null; name: string }) {
   );
 }
 
-/** Reads a driver's QR (a link with ?ref=<driver id>) with the browser's own QR reader. */
+/** Reads a driver's QR (a link with ?ref=<driver code>) with the browser's own QR reader. */
 function QrScanner({ onFound, onClose }: { onFound: (driverId: string) => void; onClose: () => void }) {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -110,7 +111,7 @@ function QrScanner({ onFound, onClose }: { onFound: (driverId: string) => void; 
           const [code] = await detector.detect(videoRef.current);
           if (stopped) return;
           if (code) {
-            const id = String(code.rawValue).match(UUID)?.[0];
+            const id = String(code.rawValue).match(DRIVER_IN_QR)?.[0];
             if (id) return foundRef.current(id);
             setProblem('NOT_DRIVER');
           }

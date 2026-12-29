@@ -21,7 +21,7 @@ import * as crypto from 'crypto';
 import { normalizeThaiMobileNumber } from '../common/phone.util';
 import { hashPin, verifyPin } from '../common/pin-crypto';
 import { assertNewPin } from '../common/pin-policy';
-import { newReferralCode } from '../common/referral-code';
+import { findInviter, withNewReferralCode } from '../common/referral-code';
 
 export interface DeviceMetadata {
     ipAddress?: string;
@@ -530,39 +530,36 @@ export class AuthService {
                 const cleanName = (name || '').trim() || 'ผู้ใช้งานใหม่';
                 if (cleanName.length < 2) throw new BadRequestException('กรุณากรอกชื่อ-นามสกุล');
 
-                let referredById: string | null = null;
+                let inviter: Awaited<ReturnType<typeof findInviter>> = {};
                 if (referralCode) {
                     try {
-                        const inviter = await this.passengerRepo.findOne({ where: { referral_code: referralCode.trim().toUpperCase() } });
-                        if (inviter) referredById = inviter.id;
+                        inviter = await findInviter(referralCode, normalized, this.passengerRepo, this.driverRepo);
                     } catch (e: any) {
                         this.logger.warn(`Referral lookup failed: ${e?.message}`);
                     }
                 }
 
-                const refCode = newReferralCode();
                 const welcomePoints = this.getWelcomePromotionPoints();
                 try {
-                    passenger = this.passengerRepo.create({
+                    passenger = await withNewReferralCode((code) => this.passengerRepo.save(this.passengerRepo.create({
                         phone: normalized,
                         name: cleanName.slice(0, 200),
                         auth_provider: 'OTP',
                         provider_id: decoded.uid,
                         points_balance: welcomePoints,
                         free_rides_remaining: 3,
-                        referral_code: refCode,
-                        referred_by_id: referredById || undefined,
-                    });
-                    passenger = await this.passengerRepo.save(passenger);
+                        referral_code: code,
+                        ...inviter,
+                    })));
                 } catch (saveErr: any) {
                     this.logger.warn(`TypeORM save passenger failed, executing raw UPSERT fallback: ${saveErr?.message}`);
                     const newId = crypto.randomUUID();
-                    await this.dataSource.query(`
-                        INSERT INTO passengers (id, phone, name, auth_provider, provider_id, points_balance, free_rides_remaining, referral_code, referred_by_id)
-                        VALUES ($1, $2, $3, 'OTP', $4, $7, 3, $5, $6)
+                    await withNewReferralCode((code) => this.dataSource.query(`
+                        INSERT INTO passengers (id, phone, name, auth_provider, provider_id, points_balance, free_rides_remaining, referral_code, referred_by_id, referred_by_driver_id)
+                        VALUES ($1, $2, $3, 'OTP', $4, $7, 3, $5, $6, $8)
                         ON CONFLICT (phone) DO UPDATE 
                         SET name = EXCLUDED.name, provider_id = EXCLUDED.provider_id
-                    `, [newId, normalized, cleanName.slice(0, 200), decoded.uid, refCode, referredById || null, welcomePoints]);
+                    `, [newId, normalized, cleanName.slice(0, 200), decoded.uid, code, inviter.referred_by_id ?? null, welcomePoints, inviter.referred_by_driver_id ?? null]));
 
                     const rows = await this.dataSource.query(`SELECT * FROM passengers WHERE phone = $1 LIMIT 1`, [normalized]);
                     passenger = (rows && rows[0]) ? rows[0] : ({ id: newId, phone: normalized, name: cleanName, points_balance: welcomePoints, free_rides_remaining: 3 } as any);
@@ -943,7 +940,19 @@ export class AuthService {
         return this.openSession(user, role, deviceMeta);
     }
 
-    private async openSession(user: any, role: 'PASSENGER' | 'DRIVER', deviceMeta: DeviceMetadata) {
+    /** A passenger account for a phone number that another account of the same person already proved. */
+    async createPassenger(phone: string, name?: string) {
+        return withNewReferralCode((code) => this.passengerRepo.save(this.passengerRepo.create({
+            phone,
+            name: (name || '').trim().slice(0, 200) || 'ผู้โดยสาร',
+            auth_provider: 'OTP',
+            points_balance: this.getWelcomePromotionPoints(),
+            free_rides_remaining: 3,
+            referral_code: code,
+        })));
+    }
+
+    async openSession(user: any, role: 'PASSENGER' | 'DRIVER', deviceMeta: DeviceMetadata) {
         const tokens = await this.issueTokens(user.id, role, deviceMeta);
 
         return {

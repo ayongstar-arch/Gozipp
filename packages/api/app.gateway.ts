@@ -730,6 +730,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     }
     let result: Awaited<ReturnType<TaxiMatchingService['acceptOffer']>>;
     try {
+      await this.driverService.assertNotRiding(user.userId);
       result = await this.taxiMatchingService.acceptOffer(user.userId, data.offerId);
     } catch (e) {
       client.emit('TRIP_ERROR', { message: e.message });

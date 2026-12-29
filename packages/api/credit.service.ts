@@ -1002,6 +1002,18 @@ export class CreditService {
         throw new BadRequestException('Driver not found');
       }
 
+      // A referral is paid once per new passenger. (Share awards reuse one reference, so only this type.)
+      if (type === 'REFERRAL') {
+        const [paid] = await queryRunner.query(
+          `SELECT 1 FROM ${TABLE_DRIVER_WALLET_TXN} WHERE reference_id = $1 AND type = 'REFERRAL' LIMIT 1`,
+          [referenceId],
+        );
+        if (paid) {
+          await queryRunner.rollbackTransaction();
+          return { success: true, newBalance: await this.getDriverBalance(driverId) };
+        }
+      }
+
       await queryRunner.query(
         `INSERT INTO ${TABLE_DRIVER_WALLET} (driver_id, point_balance, updated_at)
          VALUES ($1, $2, NOW())

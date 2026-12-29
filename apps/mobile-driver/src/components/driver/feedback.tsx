@@ -9,6 +9,8 @@ interface ConfirmOptions {
   body?: string;
   confirmLabel: string;
   cancelLabel?: string;
+  /** Green instead of red, when nothing is being cancelled. */
+  positive?: boolean;
 }
 interface FeedbackState {
   toast: { id: number; text: string; tone: Tone } | null;
@@ -70,7 +72,7 @@ export default function FeedbackHost() {
             <button type="button" autoFocus onClick={() => answer(false)} className="mt-5 min-h-14 w-full rounded-2xl bg-slate-700 text-lg font-bold">
               {ask.cancelLabel || 'กลับ'}
             </button>
-            <button type="button" onClick={() => answer(true)} className="mt-3 min-h-14 w-full rounded-2xl bg-red-600 text-lg font-bold">
+            <button type="button" onClick={() => answer(true)} className={`mt-3 min-h-14 w-full rounded-2xl text-lg font-bold ${ask.positive ? 'bg-emerald-400 text-slate-950' : 'bg-red-600'}`}>
               {ask.confirmLabel}
             </button>
           </div>

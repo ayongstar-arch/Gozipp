@@ -12,6 +12,7 @@ import RegisterMethodView from '@/features/auth/RegisterMethodView';
 import RegisterView from '@/features/auth/RegisterView';
 import OtpView from '@/features/auth/OtpView';
 import PinView from '@/features/auth/PinView';
+import SwitchView from '@/features/auth/SwitchView';
 
 // App Views
 import ToastHost from '@/components/ToastHost';
@@ -23,6 +24,7 @@ import ProfileView from '@/features/auth/ProfileView';
 import TrackingView from '@/features/tracking/TrackingView';
 import { useRideStore } from '@/stores/rideStore';
 import { useT } from '@/lib/i18n';
+import { finishLink, takeSwitchCode } from '@/lib/roleSwitch';
 
 export default function PassengerPage() {
   const t = useT();
@@ -31,10 +33,25 @@ export default function PassengerPage() {
   const { restoreSession, requestOtp } = useAuth();
   const { currentTripId, rideStatus } = useRideStore();
   const [isBooting, setIsBooting] = React.useState(true);
+  const [switchCode, setSwitchCode] = React.useState<string | null>(null);
   const isTracking = Boolean(currentTripId && ['ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'].includes(rideStatus || ''));
   const setAuthStep = useAuthStore((state) => state.setAuthStep);
   const setOtpPurpose = useAuthStore((state) => state.setOtpPurpose);
   const setUser = useAuthStore((state) => state.setUser);
+
+  // Handed over from the driver app, on a fresh page or one that is already open.
+  React.useEffect(() => {
+    const check = () => {
+      const code = takeSwitchCode();
+      if (code) setSwitchCode(code);
+    };
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
+  }, []);
+  React.useEffect(() => {
+    if (authStep === 'APP_SHELL') finishLink();
+  }, [authStep]);
 
   React.useEffect(() => {
     let active = true;
@@ -93,6 +110,8 @@ export default function PassengerPage() {
       clearTimeout(fallbackTimer);
     };
   }, [restoreSession, setAuthStep, setUser]);
+
+  if (switchCode) return <SwitchView code={switchCode} onDone={() => setSwitchCode(null)} />;
 
   if (isBooting) {
     return (

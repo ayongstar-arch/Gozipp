@@ -54,6 +54,17 @@ export class PassengerEntity {
   @Column({ nullable: true }) // New column for tracking who referred this passenger
   referred_by_id: string;
 
+  /** Set instead of referred_by_id when a driver's QR or code brought this passenger. */
+  @Column({ type: 'uuid', nullable: true })
+  referred_by_driver_id: string | null;
+
+  /** The first real ride was with the driver who invited them: an admin decides on the reward. */
+  @Column({ type: 'timestamptz', nullable: true })
+  referral_review_at: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  referral_rejected_at: Date | null;
+
   /** When the inviter was rewarded for this passenger's first real ride. */
   @Column({ type: 'timestamptz', nullable: true })
   referral_rewarded_at: Date | null;

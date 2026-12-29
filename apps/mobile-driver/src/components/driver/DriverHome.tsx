@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Bell, Car, ChevronRight, Flame, QrCode, Star, UserRound } from 'lucide-react';
+import { Bell, Car, ChevronRight, Flame, Gift, QrCode, Star, UserRound } from 'lucide-react';
 
 interface HeaderProps {
   name: string;
@@ -133,11 +133,12 @@ interface OfflineHomeProps extends Omit<HeaderProps, 'online'> {
   feeNote: string;
   onStats: () => void;
   onQr: () => void;
+  onRewards: () => void;
   onAccount: () => void;
   onStart: () => void;
 }
 
-export function OfflineHome({ winName, rating, trips, feeNote, onStats, onQr, onAccount, onStart, ...header }: OfflineHomeProps) {
+export function OfflineHome({ winName, rating, trips, feeNote, onStats, onQr, onRewards, onAccount, onStart, ...header }: OfflineHomeProps) {
   return (
     <div className="flex h-full flex-col">
       <Header {...header} online={false} />
@@ -150,6 +151,10 @@ export function OfflineHome({ winName, rating, trips, feeNote, onStats, onQr, on
         <Stats rating={rating} trips={trips} onOpen={onStats} />
         <button type="button" onClick={onQr} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-slate-700 bg-slate-800 px-4 text-lg font-bold">
           <QrCode aria-hidden="true" className="h-6 w-6 text-emerald-400" /> QR ชวนผู้โดยสาร
+          <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5 text-slate-400" />
+        </button>
+        <button type="button" onClick={onRewards} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-slate-700 bg-slate-800 px-4 text-lg font-bold">
+          <Gift aria-hidden="true" className="h-6 w-6 text-amber-300" /> แลกของรางวัล
           <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5 text-slate-400" />
         </button>
         <button type="button" onClick={onAccount} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-slate-700 bg-slate-800 px-4 text-lg font-bold">

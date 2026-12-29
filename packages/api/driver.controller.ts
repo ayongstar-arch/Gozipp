@@ -227,6 +227,7 @@ export class DriverController {
     if (!this.taxiMatchingService) {
       throw new GoneException('Taxi matching engine is not available');
     }
+    await this.driverService.assertNotRiding(req.user.sub);
     return this.taxiMatchingService.acceptOffer(req.user.sub, offerId);
   }
 

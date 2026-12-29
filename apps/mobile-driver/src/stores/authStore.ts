@@ -60,11 +60,11 @@ export const useAuthStore = create<AuthState>()(
           user: state.user ? { ...state.user, pointsBalance: balance } : null,
         })),
       logout: async () => {
-        // Native apps have no session cookie, so the token to cancel goes in the body.
+        // The driver app has no session cookie, so the token to cancel goes in the body.
         const { refreshToken } = get();
         void fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
           method: 'POST',
-          credentials: 'include',
+          credentials: 'omit',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken: refreshToken || undefined }),
         }).catch(() => {});

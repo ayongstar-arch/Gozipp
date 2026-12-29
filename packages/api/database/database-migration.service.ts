@@ -1,3 +1,4 @@
+import { DRIVER_REFERRAL_CODE_INDEX, REFERRAL_CODE_INDEX } from '../common/referral-code';
 import { DEFAULT_PASS_PACKAGES } from '../payments/pass-packages';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -53,8 +54,14 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(50);`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referred_by_id UUID;`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_rewarded_at TIMESTAMPTZ;`);
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referred_by_driver_id UUID;`);
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_review_at TIMESTAMPTZ;`);
+    await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS referral_rejected_at TIMESTAMPTZ;`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_passengers_referred_by_driver ON passengers(referred_by_driver_id) WHERE referred_by_driver_id IS NOT NULL;`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();`);
     await this.safeQuery(`ALTER TABLE passengers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();`);
+
+    await this.ensureUniqueReferralCodes();
 
     // Sync old 'balance' column to 'points_balance' if present
     await this.safeQuery(`
@@ -82,6 +89,10 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS name VARCHAR(200);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS nickname VARCHAR(100);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS vest_number VARCHAR(10);`);
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(50);`);
+    // The same person's passenger account, once both were proven (role-switch.service.ts).
+    await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS linked_passenger_id UUID;`);
+    await this.safeQuery(`CREATE UNIQUE INDEX IF NOT EXISTS ${DRIVER_REFERRAL_CODE_INDEX} ON drivers(referral_code);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS plate VARCHAR(50) DEFAULT '';`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS line_id VARCHAR(100);`);
     await this.safeQuery(`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS profile_pic_url TEXT;`);
@@ -938,6 +949,42 @@ export class DatabaseMigrationService implements OnModuleInit {
       `CREATE INDEX IF NOT EXISTS idx_driver_wallet_txn_driver ON driver_wallet_transactions(driver_id, created_at DESC);`,
     );
 
+    // Rewards that admins create and drivers exchange points for.
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_rewards (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        name VARCHAR(80) NOT NULL,
+        description VARCHAR(300),
+        points INTEGER NOT NULL CHECK (points > 0),
+        quantity INTEGER CHECK (quantity >= 0),
+        per_driver_limit INTEGER CHECK (per_driver_limit > 0),
+        active BOOLEAN NOT NULL,
+        ends_on DATE,
+        updated_by VARCHAR(100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // code: the voucher, AES-256-GCM encrypted.
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS driver_reward_claims (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        request_id UUID UNIQUE NOT NULL,
+        driver_id UUID NOT NULL,
+        reward_id UUID NOT NULL REFERENCES driver_rewards(id),
+        reward_name VARCHAR(80) NOT NULL,
+        points INTEGER NOT NULL CHECK (points > 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'DELIVERED', 'REFUNDED')),
+        code JSONB,
+        note VARCHAR(300),
+        decided_by VARCHAR(100),
+        decided_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_reward_claims_driver ON driver_reward_claims(driver_id, created_at DESC);`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_driver_reward_claims_reward ON driver_reward_claims(reward_id, status);`);
+
     // GOZIPP Pass: passengers buy days of use instead of paying points per ride.
     await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_package_id VARCHAR(20);`);
     await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_days INTEGER;`);
@@ -1021,6 +1068,24 @@ export class DatabaseMigrationService implements OnModuleInit {
       );
     `);
     await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_ride_access_passenger ON passenger_ride_access(passenger_id, created_at DESC);`);
+  }
+
+  /**
+   * One invite code, one passenger. If older data has a repeated code the oldest account keeps it;
+   * the others are cleared and get a new code the next time they open their profile.
+   */
+  private async ensureUniqueReferralCodes() {
+    await this.safeQuery(`
+      UPDATE passengers p SET referral_code = NULL
+       WHERE referral_code = '' OR EXISTS (
+         SELECT 1 FROM passengers o WHERE o.referral_code = p.referral_code AND (o.created_at, o.id) < (p.created_at, p.id));
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_passengers_referred_by ON passengers(referred_by_id) WHERE referred_by_id IS NOT NULL;`);
+    try {
+      await this.dataSource.query(`CREATE UNIQUE INDEX IF NOT EXISTS ${REFERRAL_CODE_INDEX} ON passengers(referral_code);`);
+    } catch (err: any) {
+      this.logger.error(`Referral codes are NOT guaranteed unique: ${err?.message || err}`);
+    }
   }
 
   private async safeQuery(sql: string) {

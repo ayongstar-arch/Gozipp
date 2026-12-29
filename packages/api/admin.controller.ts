@@ -692,14 +692,16 @@ export class AdminController {
       referralPoints,
       referralDays: await this.adminService.getReferralDays(),
       referralBonusPoints: await this.adminService.getReferralBonusPoints(),
+      driverReferralPoints: await this.adminService.getDriverReferralPoints(),
     };
   }
 
   @Post('config/referral')
   @Roles('ADMIN', 'FINANCE', 'MARKETING', 'OPERATIONS', 'SUPER_ADMIN')
-  async setReferralReward(@Body() body: { points?: number; days?: number; bonusPoints?: number }, @Req() req: any) {
+  async setReferralReward(@Body() body: { points?: number; days?: number; bonusPoints?: number; driverPoints?: number }, @Req() req: any) {
     const inDays = body.days !== undefined;
     if (body.bonusPoints !== undefined) await this.adminService.setReferralBonusPoints(body.bonusPoints);
+    if (body.driverPoints !== undefined) await this.adminService.setDriverReferralPoints(body.driverPoints);
     if (inDays) await this.adminService.setReferralDays(body.days);
     else await this.adminService.setReferralReward(body.points);
 
@@ -709,7 +711,7 @@ export class AdminController {
       action: AdminAction.CONFIG_CHANGED,
       resourceType: 'CONFIG',
       resourceId: inDays ? 'referral_days' : 'referral_points',
-      metadata: { newValue: inDays ? body.days : body.points, bonusPoints: body.bonusPoints },
+      metadata: { newValue: inDays ? body.days : body.points, bonusPoints: body.bonusPoints, driverPoints: body.driverPoints },
       ipAddress: req.ip,
     });
 

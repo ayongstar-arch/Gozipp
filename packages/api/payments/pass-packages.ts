@@ -38,6 +38,11 @@ export async function readReferralBonusPoints(redis: { get(key: string): Promise
   return Math.max(0, parseInt((await redis.get('config:referral_bonus_points')) ?? '0', 10) || 0);
 }
 
+/** Points a driver earns per new passenger they brought. Off until an admin sets it. */
+export async function readDriverReferralPoints(redis: { get(key: string): Promise<string | null> }): Promise<number> {
+  return Math.max(0, parseInt((await redis.get('config:driver_referral_points')) ?? '0', 10) || 0);
+}
+
 /** How points are exchanged: every `points` points give `days` days. */
 export interface PointRate {
   points: number;

@@ -308,6 +308,35 @@ export class DriverService implements OnModuleInit {
     return { status: 'OFFLINE' };
   }
 
+  /** An unfinished ride, now or due soon, that this phone number booked as a passenger. */
+  async hasOpenRideAsPassenger(phone: string): Promise<boolean> {
+    const [row] = await this.passengerRepo.query(
+      `SELECT 1 FROM trips t JOIN passengers p ON p.id = t.passenger_id
+        WHERE p.phone = $1 AND t.status IN ('SEARCHING', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS')
+          AND COALESCE(t.scheduled_at, t.requested_at) > NOW() - INTERVAL '12 hours' LIMIT 1`, [phone]);
+    return !!row;
+  }
+
+  /** Nobody drives while riding, and nobody takes the ride they booked themselves. */
+  async assertNotRiding(driverId: string): Promise<void> {
+    const [driver] = await this.driverRepo.query(`SELECT phone FROM drivers WHERE id = $1`, [driverId]);
+    if (driver?.phone && (await this.hasOpenRideAsPassenger(driver.phone))) {
+      throw new ConflictException('คุณกำลังเรียกรถในฐานะผู้โดยสาร จบเที่ยวนั้นก่อนจึงจะรับงานได้');
+    }
+  }
+
+  /** A driver who books a ride as a passenger stops working first. */
+  async stopWorkForOwnRide(passengerId: string, ride: { scheduledAt?: string; preferredDriverId?: string }): Promise<void> {
+    const [driver] = await this.driverRepo.query(
+      `SELECT d.id FROM drivers d JOIN passengers p ON p.phone = d.phone WHERE p.id::text = $1`, [passengerId]);
+    if (!driver) return;
+    if (ride.preferredDriverId === driver.id) throw new BadRequestException('เลือกตัวเองเป็นคนขับไม่ได้');
+    if (ride.scheduledAt) return;
+    if ((await this.goOffline(driver.id)).status === 'BUSY') {
+      throw new ConflictException('คุณมีงานขับอยู่ กรุณาส่งผู้โดยสารให้เสร็จก่อนเรียกรถ');
+    }
+  }
+
   async updateLiveLocation(driverId: string, lat: number, lng: number) {
     if (!driverId || typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
       return;
@@ -790,9 +819,10 @@ export class DriverService implements OnModuleInit {
       await this.passengerRepo.increment({ id: trip.passenger_id }, 'total_rides', 1);
       
       // A ride without GPS proof pays nothing yet; the friend's next proven ride does.
-      if (passenger.referred_by_id && !passenger.referral_rewarded_at && (await this.isRideProven(trip.id))) {
+      const invited = passenger.referred_by_id || passenger.referred_by_driver_id;
+      if (invited && !passenger.referral_rewarded_at && !passenger.referral_rejected_at && (await this.isRideProven(trip.id))) {
         // Never throws and pays once per friend, so it cannot block or repeat a completed trip.
-        await this.moduleRef?.get(PassengerService, { strict: false }).rewardInviterOf(passenger.id);
+        await this.moduleRef?.get(PassengerService, { strict: false }).rewardInviterOf(passenger.id, dto.driverId);
       }
     }
 

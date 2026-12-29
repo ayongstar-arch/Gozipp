@@ -25,7 +25,7 @@ export async function enableJobPush(): Promise<'enabled' | 'denied' | 'unsupport
   const auth = useAuthStore.getState().token || localStorage.getItem('gozipp_access_token');
   const res = await fetch(`${API_BASE_URL}/api/v1/driver/push-token`, {
     method: 'POST',
-    credentials: 'include',
+    credentials: 'omit',
     headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
     body: JSON.stringify({ token }),
   });

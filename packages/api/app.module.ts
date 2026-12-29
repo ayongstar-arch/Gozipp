@@ -52,6 +52,12 @@ import { TopupReconcileWorker } from './payments/topup-reconcile.worker';
 import { PassengerPushService, PassengerPushTokenController } from './passenger-push.service';
 import { PassengerPassService } from './passenger-pass.service';
 import { AdminPassController, PassengerPassController, PublicPassController } from './passenger-pass.controller';
+import { ReferralService } from './referral.service';
+import { RoleSwitchService } from './role-switch.service';
+import { RoleSwitchController } from './role-switch.controller';
+import { DriverRewardService } from './driver-reward.service';
+import { AdminDriverRewardController, DriverRewardController } from './driver-reward.controller';
+import { AdminReferralController, DriverReferralController, ReferralCodeController } from './referral.controller';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -206,6 +212,12 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     CreditController,
     PassengerPushTokenController,
     PassengerPassController,
+    ReferralCodeController,
+    DriverReferralController,
+    AdminReferralController,
+    DriverRewardController,
+    AdminDriverRewardController,
+    RoleSwitchController,
     PublicPassController,
     PublicQrController,
     AdminPassController,
@@ -230,6 +242,9 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     PassengerService,
     PassengerPushService,
     PassengerPassService,
+    ReferralService,
+    DriverRewardService,
+    RoleSwitchService,
     AdminService,
     AiService,
     CreditService,

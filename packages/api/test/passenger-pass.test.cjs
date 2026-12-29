@@ -230,6 +230,99 @@ db('one exchange cannot exceed 365 days', async () => {
   assert.equal((await redeem(p, 3 * 365, 365)).daysAdded, 365);
 });
 
+db('invite codes: unique in the database, repeats get a new code, old repeats are cleaned up', async () => {
+  const { withNewReferralCode } = require('../dist/common/referral-code.js');
+  const [a, b, c] = [await newPassenger(3), await newPassenger(2), await newPassenger(1)];
+  const set = (id, code) => ds.query(`UPDATE passengers SET referral_code = $2 WHERE id = $1`, [id, code]);
+  await set(a, 'P-AAAAAA');
+  await assert.rejects(set(b, 'P-AAAAAA'), /uq_passengers_referral_code/);
+  const codes = ['P-AAAAAA', 'P-AAAAAA', 'P-BBBBBB'];
+  assert.equal(await withNewReferralCode(async (code) => { await set(b, code); return code; }, () => codes.shift()), 'P-BBBBBB');
+  await assert.rejects(withNewReferralCode((code) => set(b, code), () => 'P-AAAAAA')); // gives up, never loops
+  let other = 0;
+  await assert.rejects(withNewReferralCode(async () => { other++; throw Object.assign(new Error('phone'), { code: '23505', constraint: 'passengers_phone_key' }); }));
+  assert.equal(other, 1, 'other errors are not retried');
+
+  await ds.query(`DROP INDEX uq_passengers_referral_code`);
+  await set(c, 'P-AAAAAA');
+  const errors = [];
+  const m = Object.assign(Object.create(DatabaseMigrationService.prototype), { dataSource: ds, logger: { ...quiet, debug() {}, error: (e) => errors.push(e) } });
+  await m.ensureUniqueReferralCodes();
+  const code = async (id) => (await ds.query(`SELECT referral_code FROM passengers WHERE id = $1`, [id]))[0].referral_code;
+  assert.deepEqual([await code(a), await code(b), await code(c)], ['P-AAAAAA', 'P-BBBBBB', null]);
+  assert.deepEqual(errors, []);
+  await assert.rejects(set(c, 'P-BBBBBB'), /uq_passengers_referral_code/);
+});
+
+db('admin referral report: who invited whom, status, and what the ledgers really paid', async () => {
+  const { ReferralService } = require('../dist/referral.service.js');
+  const svc = new ReferralService(ds);
+  const inviter = await newPassenger(40);
+  await ds.query(`UPDATE passengers SET name = 'Somchai 100%', phone = '0811112222', referral_code = 'P-1A2B3C' WHERE id = $1`, [inviter]);
+  const friend = async (name, phone, extra) => {
+    const id = await newPassenger(1);
+    await ds.query(`UPDATE passengers SET name = $2, phone = $3, referred_by_id = $4, ${extra} WHERE id = $1`, [id, name, phone, inviter]);
+    return id;
+  };
+  await friend('Waiting', '0820000001', 'total_rides = 0');
+  await friend('Unproven', '0820000002', 'total_rides = 1');
+  const paid = await friend('Paid', '0820000003', 'total_rides = 2, referral_rewarded_at = NOW()');
+  await passes.reward(inviter, 3, 'REFERRAL', `REF-${paid}`, 'x');
+  await credits.addBonusPoints(inviter, 5, 'x', `REFP-${paid}`);
+
+  const all = await svc.report({});
+  assert.deepEqual({ ...all.summary }, { invited: 3, inviters: 1, rewarded: 1, waiting: 1, unproven: 1, review: 0, days: 3, points: 5 });
+  assert.equal(all.topInviters[0].id, inviter);
+  assert.equal(all.topInviters[0].days, 3);
+  const row = all.items.find((r) => r.id === paid);
+  assert.deepEqual([row.status, row.days, row.points, row.friend.phone, row.inviter.code], ['REWARDED', 3, 5, '082-xxx-0003', 'P-1A2B3C']);
+  assert.ok(!JSON.stringify(all).includes('0811112222'), 'full phone numbers stay on the server');
+
+  assert.equal((await svc.report({ status: 'WAITING' })).total, 1);
+  assert.equal((await svc.report({ search: '1a2b3c' })).total, 3, 'by code');
+  assert.equal((await svc.report({ search: '082-000-0002' })).total, 1, 'by phone');
+  assert.equal((await svc.report({ search: '100%' })).total, 3, 'percent is text, not a wildcard');
+  assert.equal((await svc.report({ search: '%' , status: 'WAITING' })).total, 1);
+  assert.equal((await svc.report({ search: "x' OR 1=1 --" })).total, 0);
+  assert.equal((await svc.report({ page: 9 })).items.length, 0);
+
+  assert.deepEqual(await svc.checkCode(' p1a2b3c '), { valid: true, inviter: 'PASSENGER' });
+  for (const bad of ['P-FFFFFF', '', undefined, ['P-1A2B3C'], 'x'.repeat(99)]) assert.deepEqual(await svc.checkCode(bad), { valid: false });
+});
+
+db('driver invites: own short code, points once per passenger, shown in the admin report', async () => {
+  const { ReferralService } = require('../dist/referral.service.js');
+  const svc = Object.assign(new ReferralService(ds), { redis: { get: async (k) => (k === 'config:driver_referral_points' ? '7' : null) } });
+  const driver = randomUUID();
+  await ds.query(`INSERT INTO drivers (id, phone, name, plate) VALUES ($1, '0891112222', 'Win', '1กก 1234')`, [driver]);
+  const [first, second] = await Promise.all([svc.forDriver(driver), svc.forDriver(driver)]);
+  assert.match(first.code, /^D-[0-9A-F]{6}$/);
+  assert.equal(second.code, first.code, 'two opens at once still give one code');
+  assert.deepEqual([first.invited, first.pointsPerPassenger, first.pointsBalance], [0, 7, 0]);
+  assert.deepEqual(await svc.checkCode(first.code.toLowerCase().replace('-', '')), { valid: true, inviter: 'DRIVER' });
+
+  const add = async (extra) => {
+    const id = await newPassenger(1);
+    await ds.query(`UPDATE passengers SET name = 'New', referred_by_driver_id = $2, ${extra} WHERE id = $1`, [id, driver]);
+    return id;
+  };
+  const paid = await add('total_rides = 1, referral_review_at = NOW(), referral_rewarded_at = NOW()');
+  await add('total_rides = 1, referral_review_at = NOW()');
+  await add('total_rides = 1, referral_review_at = NOW(), referral_rejected_at = NOW()');
+  const pay = () => credits.addDriverBonusPoints(driver, 7, 'x', `REFD-${paid}`, 'REFERRAL');
+  await Promise.all([pay(), pay()]);
+  await pay();
+  const mine = await svc.forDriver(driver);
+  assert.deepEqual([mine.invited, mine.completed, mine.reviewing, mine.pointsBalance], [3, 1, 1, 7]);
+
+  const report = await svc.report({ inviterType: 'DRIVER' });
+  assert.equal(report.total, 3);
+  assert.deepEqual(report.items.map((r) => r.status).sort(), ['REJECTED', 'REVIEW', 'REWARDED']);
+  const row = report.items.find((r) => r.id === paid);
+  assert.deepEqual([row.points, row.days, row.inviter.type, row.inviter.plate, row.inviter.code], [7, 0, 'DRIVER', '1กก 1234', first.code]);
+  assert.equal((await svc.report({ search: first.code, status: 'REVIEW' })).total, 1);
+});
+
 db('referral points are paid once per new passenger, next to the days', async () => {
   const inviter = await newPassenger(40);
   const friend = randomUUID();

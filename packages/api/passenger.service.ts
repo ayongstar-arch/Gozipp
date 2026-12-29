@@ -1,9 +1,9 @@
 import { PassengerPassService } from './passenger-pass.service';
-import { passengerPassEnabled, readReferralBonusPoints, readReferralDays, PASS_RULES } from './payments/pass-packages';
+import { passengerPassEnabled, readReferralBonusPoints, readDriverReferralPoints, readReferralDays, PASS_RULES } from './payments/pass-packages';
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, OnModuleInit, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, IsNull } from 'typeorm';
-import { newReferralCode } from './common/referral-code';
+import { Repository, In, IsNull, Not } from 'typeorm';
+import { findInviter, isDriverReferralCode, normalizeReferralCode, withNewReferralCode } from './common/referral-code';
 import Redis from 'ioredis';
 import * as argon2 from 'argon2';
 import * as fs from 'fs';
@@ -272,28 +272,23 @@ export class PassengerService implements OnModuleInit {
       this.logger.warn(`OTP bypass used for passenger registration ${dto.phoneNumber}`);
     }
 
-    let inviterId: string | null = null;
-    if (dto.referralCode) {
-      const inviter = await this.passengerRepo.findOne({ where: { referral_code: dto.referralCode.trim().toUpperCase() } });
-      if (inviter) {
-        inviterId = inviter.id;
-      }
-    }
+    const inviter = dto.referralCode
+      ? await findInviter(dto.referralCode, dto.phoneNumber, this.passengerRepo, this.driverRepo)
+      : {};
 
     let passenger = existing;
     if (passenger) {
       passenger.name = dto.name || passenger.name;
       await this.passengerRepo.save(passenger);
     } else {
-      passenger = this.passengerRepo.create({
+      passenger = await withNewReferralCode((code) => this.passengerRepo.save(this.passengerRepo.create({
         phone: dto.phoneNumber,
         name: dto.name,
         points_balance: 0,
         free_rides_remaining: 3,
-        referral_code: newReferralCode(),
-        referred_by_id: inviterId || undefined,
-      });
-      await this.passengerRepo.save(passenger);
+        referral_code: code,
+        ...inviter,
+      })));
     }
 
     const tokens = await this.authService.issueTokens(passenger.id, 'PASSENGER', deviceMeta);
@@ -314,20 +309,30 @@ export class PassengerService implements OnModuleInit {
    * Rewards whoever invited this passenger, once their first real ride is completed (never at sign-up,
    * so fake accounts earn nothing). referral_rewarded_at is claimed first so only one ride pays; if
    * paying fails the claim is given back and the next ride tries again (references stop a double pay).
+   * A ride driven by the inviting driver pays nothing by itself: it waits for an admin, because a
+   * driver could sign up a second phone and drive it around. A ride with anybody else still pays.
    */
-  async rewardInviterOf(newPassengerId: string): Promise<void> {
+  async rewardInviterOf(newPassengerId: string, rideDriverId?: string): Promise<void> {
     let claimed = false;
     try {
       const passenger = await this.passengerRepo.findOne({ where: { id: newPassengerId } });
-      const inviterId = passenger?.referred_by_id;
+      const driverId = passenger?.referred_by_driver_id;
+      const inviterId = driverId || passenger?.referred_by_id;
       if (!inviterId || inviterId === newPassengerId) return;
-      const claim = await this.passengerRepo.update(
-        { id: newPassengerId, referral_rewarded_at: IsNull() },
-        { referral_rewarded_at: new Date() },
-      );
+      const open = { id: newPassengerId, referral_rewarded_at: IsNull(), referral_rejected_at: IsNull() };
+      if (driverId && rideDriverId === driverId) {
+        await this.passengerRepo.update({ ...open, referral_review_at: IsNull() }, { referral_review_at: new Date() });
+        return;
+      }
+      const claim = await this.passengerRepo.update(open, { referral_rewarded_at: new Date() });
       if (!claim.affected) return;
       claimed = true;
-      if (passengerPassEnabled()) {
+      if (driverId) {
+        const points = await readDriverReferralPoints(this.redis);
+        if (points > 0) {
+          await this.creditService.addDriverBonusPoints(driverId, points, 'ผู้โดยสารที่ชวนนั่งเที่ยวแรก', `REFD-${newPassengerId}`, 'REFERRAL');
+        }
+      } else if (passengerPassEnabled()) {
         await this.rewardReferral(inviterId, newPassengerId);
       } else {
         const referralPoints = parseInt(await this.redis.get('config:referral_points') || '50');
@@ -343,13 +348,31 @@ export class PassengerService implements OnModuleInit {
     }
   }
 
+  /** An admin's decision on a first ride that was driven by the inviting driver. Decided once. */
+  async decideReferral(newPassengerId: string, approve: boolean): Promise<void> {
+    const waiting = {
+      id: newPassengerId, referral_review_at: Not(IsNull()), referral_rewarded_at: IsNull(), referral_rejected_at: IsNull(),
+    };
+    if (!(await this.passengerRepo.findOne({ where: waiting }))) throw new BadRequestException('รายการนี้ไม่ได้รอตรวจ หรือตัดสินไปแล้ว');
+    if (!approve) {
+      const res = await this.passengerRepo.update(waiting, { referral_rejected_at: new Date() });
+      if (!res.affected) throw new BadRequestException('รายการนี้ตัดสินไปแล้ว');
+      return;
+    }
+    await this.rewardInviterOf(newPassengerId);
+    const after = await this.passengerRepo.findOne({ where: { id: newPassengerId } });
+    if (!after?.referral_rewarded_at) throw new BadRequestException('จ่ายแต้มไม่สำเร็จ กรุณาลองใหม่');
+  }
+
   /** Accounts made by social login or older versions have no code yet; give them one on first use. */
   private async ensureReferralCode(passenger: PassengerEntity): Promise<string | null> {
     if (passenger.referral_code) return passenger.referral_code;
     try {
-      const code = newReferralCode();
-      const res = await this.passengerRepo.update({ id: passenger.id, referral_code: IsNull() }, { referral_code: code });
-      if (res.affected) return code;
+      const saved = await withNewReferralCode(async (code) => {
+        const res = await this.passengerRepo.update({ id: passenger.id, referral_code: IsNull() }, { referral_code: code });
+        return res.affected ? code : null;
+      });
+      if (saved) return saved;
       return (await this.passengerRepo.findOne({ where: { id: passenger.id } }))?.referral_code ?? null;
     } catch (err: any) {
       this.logger.warn(`Referral code creation failed for ${passenger.id}: ${err?.message || err}`);
@@ -1469,6 +1492,8 @@ export class PassengerService implements OnModuleInit {
 
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)) {
       qb.andWhere('driver.id = :id', { id: clean });
+    } else if (isDriverReferralCode(normalizeReferralCode(clean))) {
+      qb.andWhere('driver.referral_code = :code', { code: normalizeReferralCode(clean) });
     } else {
       // "เบอร์ 12" / "วินเบอร์ 12" / "12" all find vest number 12, listed before partial matches.
       const vest = clean.replace(/^(วิน\s*)?เบอร์(\s*เสื้อ)?\s*/, '').toUpperCase();

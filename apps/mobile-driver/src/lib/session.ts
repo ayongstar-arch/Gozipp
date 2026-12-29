@@ -23,7 +23,7 @@ function renewSession(send: typeof fetch): Promise<string | null> {
     try {
       const res = await send(`${API_BASE_URL}/api/v1/auth/refresh`, {
         method: 'POST',
-        credentials: 'include',
+        credentials: 'omit',
         headers: { 'Content-Type': 'application/json', 'X-Device-Id': getDeviceId() || '' },
         body: JSON.stringify({ refreshToken }),
       });
@@ -53,7 +53,10 @@ export async function freshAccessToken(refused: string | null): Promise<string |
   return renewSession(window.fetch.bind(window));
 }
 
-/** Adds the device id and cookies to every API call, and renews an expired session behind the scenes. */
+/**
+ * Adds the device id and the driver's token to every API call, and renews an expired session behind the
+ * scenes. Cookies are never sent or stored: on this domain they belong to the passenger app.
+ */
 export function withSession(send: typeof fetch): typeof fetch {
   return async (resource, config: RequestInit = {}) => {
     const url = typeof resource === 'string' ? resource : resource instanceof URL ? resource.href : resource.url;
@@ -62,7 +65,9 @@ export function withSession(send: typeof fetch): typeof fetch {
     const headers = new Headers(config.headers || (resource instanceof Request ? resource.headers : undefined));
     const deviceId = getDeviceId();
     if (deviceId) headers.set('X-Device-Id', deviceId);
-    const init: RequestInit = { ...config, headers, credentials: 'include' };
+    const stored = useAuthStore.getState().token || localStorage.getItem('gozipp_access_token');
+    if (stored && !headers.has('Authorization') && !SIGN_IN.test(url)) headers.set('Authorization', `Bearer ${stored}`);
+    const init: RequestInit = { ...config, headers, credentials: 'omit' };
 
     const res = await send(resource, init);
     const sent = headers.get('Authorization');

@@ -21,6 +21,10 @@ import { useDriverWellbeing } from '../hooks/useDriverWellbeing';
 import FeedbackHost, { askConfirm, notify } from './driver/feedback';
 import PinInput, { PIN_LENGTH } from './driver/PinInput';
 import AccountSheet from './driver/AccountSheet';
+import InviteSheet from './driver/InviteSheet';
+import RewardsSheet from './driver/RewardsSheet';
+import SwitchGate from './driver/SwitchGate';
+import { finishLink, takeSwitchCode } from '@/lib/roleSwitch';
 import { SESSION_EXPIRED } from '@/lib/session';
 import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import { OfflineHome, OnlineHome } from './driver/DriverHome';
@@ -180,6 +184,21 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             .catch(() => {});
     }, []);
 
+    // Handed over from the passenger app, on a fresh page or one that is already open.
+    const [switchCode, setSwitchCode] = useState<string | null>(null);
+    useEffect(() => {
+        const check = () => {
+            const code = takeSwitchCode();
+            if (code) setSwitchCode(code);
+        };
+        check();
+        window.addEventListener('hashchange', check);
+        return () => window.removeEventListener('hashchange', check);
+    }, []);
+    useEffect(() => {
+        if (authStep === 'DASHBOARD') finishLink();
+    }, [authStep]);
+
     // Auto-detect returning driver with saved phone and PIN
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -211,6 +230,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
 
     // QR Share Modal
     const [showQrModal, setShowQrModal] = useState(false);
+    const [showRewards, setShowRewards] = useState(false);
 
     // Chat Modal
     const [showChatModal, setShowChatModal] = useState(false);
@@ -437,7 +457,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 const statusRes = await fetch(`${API_BASE_URL}/api/v1/auth/check-status`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
+                    credentials: 'omit',
                     body: JSON.stringify({ phoneNumber: phone, role: 'DRIVER' })
                 });
                 const statusData = await statusRes.json().catch(() => ({}));
@@ -471,7 +491,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             const statusRes = await fetch(`${API_BASE_URL}/api/v1/auth/check-status`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
+                credentials: 'omit',
                 body: JSON.stringify({ phoneNumber: phone, role: 'DRIVER' })
             });
             const statusData = await statusRes.json().catch(() => ({}));
@@ -541,7 +561,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         }
         if (user?.id) {
             localStorage.setItem('gozipp_driver_id', user.id);
-            localStorage.setItem('gozipp_saved_phone', phoneNumber);
+            localStorage.setItem('gozipp_saved_phone', user.phone || phoneNumber);
             localStorage.setItem('gozipp_has_pin', 'true');
             sessionStorage.removeItem('gozipp_explicit_switch');
             useAuthStore.getState().setUser(user);
@@ -581,7 +601,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             const res = await fetch(`${API_BASE_URL}/api/v1/auth/verify-otp`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
+                credentials: 'omit',
                 body: JSON.stringify({
                     phoneNumber,
                     purpose: otpPurpose,
@@ -633,7 +653,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 const res = await fetch(`${API_BASE_URL}/api/v1/auth/firebase-verify`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
+                    credentials: 'omit',
                     body: JSON.stringify({
                         idToken,
                         phoneNumber,
@@ -651,7 +671,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 const res = await fetch(`${API_BASE_URL}/api/v1/auth/verify-otp`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
+                    credentials: 'omit',
                     body: JSON.stringify({
                         phoneNumber,
                         otp,
@@ -735,7 +755,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             const uploadToken = useAuthStore.getState().token || (typeof window !== 'undefined' ? localStorage.getItem('gozipp_access_token') : null);
             const res = await fetch(`${API_BASE_URL}/api/v1/upload/onboarding`, {
                 method: 'POST',
-                credentials: 'include',
+                credentials: 'omit',
                 headers: uploadToken ? { Authorization: `Bearer ${uploadToken}` } : undefined,
                 body: formData
             });
@@ -771,7 +791,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             const res = await fetch(`${API_BASE_URL}/api/v1/auth/driver-register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...(regToken ? { Authorization: `Bearer ${regToken}` } : {}) },
-                credentials: 'include',
+                credentials: 'omit',
                 body: JSON.stringify({
                     phoneNumber,
                     fullName: regForm.name,
@@ -1392,29 +1412,35 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         setDriverData(prev => prev ? { ...prev, status: 'IDLE' } : undefined);
     };
 
-    const handleShareQR = async () => {
-        const passengerBase = typeof window !== 'undefined' && window.location.hostname.includes('localhost') 
-            ? `${window.location.origin}/#passenger` 
-            : 'https://gozipp.app/passenger';
-        const url = `${passengerBase}?ref=${driverData?.id || ''}`;
-        if (navigator.share) {
-            try {
-                await navigator.share({
-                    title: 'GOZIPP – แอปเรียกวินคนไทย',
-                    text: 'เรียกวินง่ายๆ รวดเร็ว ปลอดภัย สแกนเลย!',
-                    url: url
-                });
-            } catch (err) {
-                console.log('Share canceled');
-            }
-        } else {
-            // Fallback: Copy to clipboard
-            navigator.clipboard.writeText(url);
-            notify('คัดลอกลิงก์แล้ว');
-        }
-    };
-
     // --- VIEWS ---
+
+    if (switchCode) {
+        return (
+            <SwitchGate
+                code={switchCode}
+                onCancel={() => setSwitchCode(null)}
+                onPin={(phone) => {
+                    sessionStorage.removeItem('gozipp_explicit_switch');
+                    localStorage.setItem('gozipp_saved_phone', phone);
+                    localStorage.setItem('gozipp_has_pin', 'true');
+                    setPhoneNumber(phone);
+                    setPinCode('');
+                    setAuthStep('LOGIN_PIN');
+                    setSwitchCode(null);
+                }}
+                onSession={(data) => {
+                    setPhoneNumber(data.user.phone);
+                    openDashboard(data);
+                    if (!data.hasPin) {
+                        localStorage.removeItem('gozipp_has_pin');
+                        setRegistrationToken(data.user.id);
+                        setAuthStep('SETUP_PIN');
+                    }
+                    setSwitchCode(null);
+                }}
+            />
+        );
+    }
 
     if (authStep === 'ONBOARDING') {
         return (
@@ -2104,7 +2130,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 const res = await fetch(`${API_BASE_URL}/api/v1/auth/login-pin`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
+                    credentials: 'omit',
                     body: JSON.stringify({ phoneNumber, pin, role: 'DRIVER' })
                 });
                 const data = await res.json().catch(() => ({}));
@@ -2199,7 +2225,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                                         const res = await fetch(`${API_BASE_URL}/api/v1/auth/pin-recovery/redeem`, {
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
-                                            credentials: 'include',
+                                            credentials: 'omit',
                                             body: JSON.stringify({ phoneNumber, role: 'DRIVER', ticket: recoveryTicket, newPin })
                                         });
                                         const data = await res.json();
@@ -2256,7 +2282,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                         'Content-Type': 'application/json',
                         ...(token ? { Authorization: `Bearer ${token}` } : {})
                     },
-                    credentials: 'include',
+                    credentials: 'omit',
                     body: JSON.stringify({
                         pin,
                         role: 'DRIVER',
@@ -2623,38 +2649,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     return (
         <div className="relative h-full bg-slate-950 text-white font-sans">
 
-            {/* QR Code Modal */}
-            {showQrModal && (
-                <div className="absolute inset-0 z-50 bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
-                    <div className="bg-white w-full max-w-sm rounded-3xl p-8 text-center relative shadow-2xl border border-slate-200">
-                        <button onClick={() => setShowQrModal(false)} aria-label="ปิด" className="absolute top-2 right-2 text-slate-600 hover:text-slate-600 text-2xl">✕</button>
-                        <h3 className="text-xl font-bold text-slate-900 mb-2">ชวนลูกค้าใช้งาน</h3>
-                        <p className="text-slate-500 text-xs mb-6">ให้ผู้โดยสารสแกนเพื่อเรียกวินผ่านแอป</p>
-
-                        <div className="bg-white p-2 rounded-xl border-2 border-slate-100 shadow-inner inline-block mb-4">
-                            {/* QR Code pointing to Passenger App with Referral ID */}
-                            <img
-                                src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                                    (typeof window !== 'undefined' && window.location.hostname.includes('localhost')
-                                        ? window.location.origin + '/#passenger'
-                                        : 'https://gozipp.app/passenger') + '?ref=' + (driverData?.id || '')
-                                )}`}
-                                className="w-48 h-48"
-                                alt="Passenger QR"
-                            />
-                        </div>
-
-                        <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mb-6">
-                            <div className="text-xs text-slate-600 font-bold">รหัสแนะนำของคุณ</div>
-                            <div className="text-2xl font-mono font-bold text-slate-800 tracking-widest">{driverData?.id || '—'}</div>
-                        </div>
-
-                        <button onClick={handleShareQR} className="w-full bg-[#06C755] text-slate-950 font-bold py-3 rounded-xl shadow-lg hover:bg-[#05b54d] transition-colors flex items-center justify-center gap-2">
-                            <span>📤</span> แชร์ลิงก์ (Share)
-                        </button>
-                    </div>
-                </div>
-            )}
+            {showQrModal && <InviteSheet onClose={() => setShowQrModal(false)} />}
+            {showRewards && <RewardsSheet onClose={() => setShowRewards(false)} />}
 
             <OfflineHome
                 {...homeHeader}
@@ -2664,6 +2660,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                 feeNote={offlineCommissionBanner}
                 onStats={() => setShowPerformance(true)}
                 onQr={() => setShowQrModal(true)}
+                onRewards={() => setShowRewards(true)}
                 onAccount={() => setIsAccountOpen(true)}
                 onStart={handleStartWork}
             />

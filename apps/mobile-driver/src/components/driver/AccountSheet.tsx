@@ -6,6 +6,7 @@ import { API_BASE_URL } from '../../constants';
 import { useAuthStore } from '../../stores/authStore';
 import { isWeakPin, WEAK_PIN_MESSAGE } from '../../lib/pinPolicy';
 import { notify } from './feedback';
+import { goToPassengerApp } from '../../lib/roleSwitch';
 import PinInput, { PIN_LENGTH } from './PinInput';
 
 type Step = 'MENU' | 'CURRENT' | 'NEW' | 'CONFIRM';
@@ -35,6 +36,17 @@ export default function AccountSheet({ name, phone, onClose, onLogout }: Account
     setPin('');
     setError(message);
     setStep(next);
+  };
+
+  const ride = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await goToPassengerApp();
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
   };
 
   const save = async (confirmed: string) => {
@@ -86,6 +98,8 @@ export default function AccountSheet({ name, phone, onClose, onLogout }: Account
           <>
             <p className="mt-1 text-base text-slate-300">{name} · {phone}</p>
             <button type="button" onClick={() => go('CURRENT')} className={`${row} mt-5 bg-slate-700`}>เปลี่ยน PIN</button>
+            <button type="button" onClick={() => void ride()} disabled={busy} className={`${row} mt-3 bg-slate-700`}>{busy ? 'กำลังสลับ...' : 'เรียกรถในฐานะผู้โดยสาร'}</button>
+            {error && <p role="alert" className="mt-2 text-center text-base text-red-300">{error}</p>}
             <div className="mt-3"><InstallPwaPrompt mode="row" /></div>
             <button type="button" onClick={onLogout} className={`${row} mt-3 border-2 border-red-500 text-red-300`}>ออกจากระบบ</button>
           </>

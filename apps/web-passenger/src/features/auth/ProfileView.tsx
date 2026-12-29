@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuthStore } from '../../stores/authStore';
+import { goToDriverApp } from '@/lib/roleSwitch';
 import ReferralView from '../passenger/ReferralView';
 import DevicesView from './DevicesView';
 import { useAuth } from '../../hooks/useAuth';
@@ -170,6 +171,13 @@ const ProfileView: React.FC = () => {
 
   // 100% Thai Menu Items
   const menuItems = [
+    {
+      label: t('สลับไปแอปคนขับ'),
+      desc: t('เข้าใช้งานเป็นคนขับ หรือสมัครขับกับ GOZIPP'),
+      icon: '🛵',
+      color: 'text-emerald-400',
+      onClick: () => void goToDriverApp().catch((err) => setToastMessage(err.message)),
+    },
     {
       label: t('ชวนเพื่อน รับรางวัลฟรี'),
       desc: t('แชร์รหัส เพื่อนนั่งเที่ยวแรกจบ คุณได้รางวัล'),

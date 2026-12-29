@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Gift, RotateCcw, HelpCircle, ChevronDown, ChevronUp, Loader2, Clock } from 'lucide-react';
+import { RotateCcw, HelpCircle, ChevronDown, ChevronUp, Loader2, Clock } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuth } from '../../hooks/useAuth';
@@ -9,6 +9,7 @@ import { otpExtras, rememberOtpRequest, otpRequestIdFor, getConsent, listenForSm
 import ConsentCheckboxes from '@/components/ConsentCheckboxes';
 import { useT } from '@/lib/i18n';
 import AuthShell from './AuthShell';
+import ReferralCodeField from './ReferralCodeField';
 
 const formatThaiPhone = (raw: string): string => {
   const digits = raw.replace(/\D/g, '').slice(0, 10);
@@ -85,7 +86,8 @@ const RegisterView: React.FC = () => {
     });
     if (typeof window !== 'undefined') {
       const storedRef = localStorage.getItem('gozipp_referrer_code');
-      if (storedRef) {
+      // A driver's QR carries the driver id (a long id), which is not an invite code.
+      if (storedRef && storedRef.length <= 20) {
         setReferralCode(storedRef);
       }
     }
@@ -272,6 +274,7 @@ const RegisterView: React.FC = () => {
 
     if ((data.passengerId || data.user?.id) && typeof window !== 'undefined') {
       localStorage.setItem('gozipp_passenger_id', data.passengerId || data.user?.id);
+      localStorage.removeItem('gozipp_referrer_code'); // used; must not fill in the next sign-up here
     }
 
     if (data.hasPin) {
@@ -449,33 +452,7 @@ const RegisterView: React.FC = () => {
               />
             </div>
 
-            {referralCode ? (
-              <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-zinc-900 border border-[#A3FF3F]/40 text-xs">
-                <div className="flex items-center gap-2 text-zinc-200">
-                  <Gift className="w-4 h-4 text-[#A3FF3F] shrink-0" aria-hidden="true" />
-                  <span>
-                    {t('รหัสแนะนำ:')} <strong className="text-white tracking-wider">{referralCode}</strong>
-                  </span>
-                </div>
-                <span className="bg-[#A3FF3F]/15 text-[#A3FF3F] px-2.5 py-1 rounded-full font-bold shrink-0">
-                  {t('ผูกสิทธิ์แล้ว')}
-                </span>
-              </div>
-            ) : (
-              <div>
-                <label htmlFor="register-referral" className="block text-sm font-semibold text-zinc-300 mb-2">
-                  {t('รหัสแนะนำเพื่อน (ถ้ามี)')}
-                </label>
-                <input
-                  id="register-referral"
-                  type="text"
-                  placeholder="เช่น P-XXXXXX หรือเว้นว่างไว้"
-                  value={referralCode}
-                  onChange={(e) => setReferralCode(e.target.value.toUpperCase().trim())}
-                  className="w-full bg-zinc-900 border border-zinc-600 focus:border-[#A3FF3F] focus:ring-2 focus:ring-[#A3FF3F]/25 px-4 py-3 rounded-2xl text-sm font-semibold text-white outline-none transition-colors placeholder:text-zinc-400 placeholder:font-normal tracking-wider caret-[#A3FF3F]"
-                />
-              </div>
-            )}
+            <ReferralCodeField value={referralCode} onChange={setReferralCode} />
 
             <div className="pt-2">
               <ConsentCheckboxes theme="dark" onChange={setAcceptTerms} />

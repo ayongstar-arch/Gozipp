@@ -56,7 +56,7 @@ async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
   const res = await fetch(`${API_BASE_URL}/api/v1${path}`, {
     ...init,
-    credentials: 'include',
+    credentials: 'omit',
     headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(init.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));

@@ -172,3 +172,76 @@ test('live GPS points are stored per trip and read back when the trip is complet
   await svc.recordRideProgress(trip, 13, 100); // must not throw
   assert.equal(await svc.isRideProven('t9'), false);
 });
+
+test('a code already taken is replaced during sign-up, and a code typed without P- still links the inviter', async () => {
+  const { rows, passengers, signUp } = setup();
+  const save = passengers.passengerRepo.save;
+  const tried = [];
+  passengers.passengerRepo.save = async (o) => {
+    tried.push(o.referral_code);
+    if (tried.length === 1) throw Object.assign(new Error('dup'), { code: '23505', constraint: 'uq_passengers_referral_code' });
+    return save(o);
+  };
+  await signUp('0833333333', 'abc123');
+  assert.equal(tried.length, 2);
+  assert.notEqual(tried[0], tried[1]);
+  assert.equal(rows[1].referral_code, tried[1]);
+  assert.equal(rows[1].referred_by_id, INVITER.id);
+});
+
+test('driver invites: another driver\'s ride pays, the inviter\'s own ride waits for an admin, decided once', async () => {
+  const { IsNull } = require('typeorm');
+  const DRIVER = { id: 'drv-1', phone: '0899999999', referral_code: 'D-7B2E4A' };
+  const fits = (row, where) => Object.entries(where).every(([k, v]) => {
+    if (v?.type === 'not') return row[k] != null;
+    if (v?.type === IsNull().type) return row[k] == null;
+    return row[k] === v;
+  });
+  const make = async (referredCode = 'd7b2e4a', phone = '0844444444') => {
+    const t = setup();
+    const awards = [];
+    const repo = t.passengers.passengerRepo;
+    repo.findOne = async ({ where }) => { const r = t.rows.find((x) => fits(x, where)); return r ? { ...r } : null; };
+    repo.update = async (where, patch) => { const r = t.rows.find((x) => fits(x, where)); if (r) Object.assign(r, patch); return { affected: r ? 1 : 0 }; };
+    const { findInviter } = require('../dist/common/referral-code.js');
+    const inviter = await findInviter(referredCode, phone, repo, { findOne: async ({ where }) => (where.referral_code === DRIVER.referral_code ? DRIVER : null) });
+    const friend = { id: 'friend', phone, ...inviter };
+    t.rows.push(friend);
+    t.passengers.redis = { get: async (k) => (k === 'config:driver_referral_points' ? '7' : null) };
+    t.passengers.creditService = { addDriverBonusPoints: async (...a) => { awards.push(a); } };
+    return { svc: t.passengers, friend, awards, passengerRewards: t.rewards };
+  };
+
+  const other = await make();
+  assert.equal(other.friend.referred_by_driver_id, DRIVER.id);
+  await other.svc.rewardInviterOf('friend', 'someone-else');
+  await other.svc.rewardInviterOf('friend', 'someone-else');
+  assert.equal(other.awards.length, 1);
+  assert.deepEqual([other.awards[0][0], other.awards[0][1], other.awards[0][3], other.awards[0][4]], [DRIVER.id, 7, 'REFD-friend', 'REFERRAL']);
+  assert.equal(other.passengerRewards.length, 0);
+
+  const own = await make();
+  await assert.rejects(own.svc.decideReferral('friend', true), 'nothing to decide yet');
+  await own.svc.rewardInviterOf('friend', DRIVER.id);
+  assert.equal(own.awards.length, 0);
+  assert.ok(own.friend.referral_review_at && !own.friend.referral_rewarded_at);
+  await own.svc.decideReferral('friend', true);
+  assert.equal(own.awards.length, 1);
+  await assert.rejects(own.svc.decideReferral('friend', true));
+  await assert.rejects(own.svc.decideReferral('friend', false));
+
+  const refused = await make();
+  await refused.svc.rewardInviterOf('friend', DRIVER.id);
+  await refused.svc.decideReferral('friend', false);
+  await refused.svc.rewardInviterOf('friend', 'someone-else');
+  await assert.rejects(refused.svc.decideReferral('friend', true));
+  assert.equal(refused.awards.length, 0, 'a refused invite never pays');
+
+  const failing = await make();
+  await failing.svc.rewardInviterOf('friend', DRIVER.id);
+  failing.svc.creditService.addDriverBonusPoints = async () => { throw new Error('busy'); };
+  await assert.rejects(failing.svc.decideReferral('friend', true), 'the admin is told when paying failed');
+  assert.equal(failing.friend.referral_rewarded_at, null);
+
+  assert.equal((await make('D-7B2E4A', DRIVER.phone)).friend.referred_by_driver_id, undefined, 'own phone does not count');
+});

@@ -42,7 +42,6 @@ class DriverSocketService extends EventEmitter implements ISocketService {
     this.socket = io(SOCKET_URL || API_BASE_URL, {
       transports: ['websocket', 'polling'],
       autoConnect: false,
-      withCredentials: true,
       reconnectionDelay: 1_000,
       reconnectionDelayMax: RETRY_MS,
       // Read at every attempt, so a renewed token is used without rebuilding the socket.

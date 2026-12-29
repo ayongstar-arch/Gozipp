@@ -713,7 +713,7 @@ export default function HomeView() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const refDriverId = params.get('ref') || params.get('driverId');
-      if (refDriverId) {
+      if (refDriverId && !/^P-/i.test(refDriverId)) { // P- codes are passengers' invite codes
         apiFetch(`/api/v1/passenger/drivers/search?q=${encodeURIComponent(refDriverId)}`)
           .then((drivers: FavoriteDriver[]) => {
             if (drivers && drivers.length > 0) {
