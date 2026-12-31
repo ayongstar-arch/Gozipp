@@ -13,13 +13,14 @@ import { SupportGovernanceService } from './support-governance.service';
 import {
   RideRequestDto, PassengerRequestOtpDto,
   PassengerVerifyOtpDto, PassengerRegisterDto,
-  FareEstimateDto
+  FareEstimateDto, ChangePickupDto
 } from './dtos';
 import { AuthGuard, RolesGuard } from './common/guards';
 import { otpContextFrom } from './common/otp-guard';
 import { Roles } from './common/decorators';
 import { setAuthCookies } from './common/cookie.util';
 import { DriverService } from './driver.service';
+import { PassengerLocationService } from './passenger-location.service';
 
 // ===== PASSENGER AUTH & PROFILE =====
 @Controller('passenger')
@@ -245,6 +246,7 @@ export class RideController {
     @Optional() private readonly broadcastService?: BroadcastService,
     @Optional() private readonly supportService?: SupportGovernanceService,
     @Optional() private readonly driverService?: DriverService,
+    @Optional() private readonly locationService?: PassengerLocationService,
   ) { }
 
   /** POST /api/v1/passenger/ride/fare-estimate (Stage 4) */
@@ -295,6 +297,45 @@ export class RideController {
       if (err instanceof BadRequestException) throw err;
       throw new BadRequestException(err?.message || 'ไม่สามารถดำเนินการเรียกรถได้ กรุณาลองใหม่อีกครั้ง');
     }
+  }
+
+  /** GET /api/v1/passenger/ride/active — the ride to return to when the app is opened again */
+  @Get('active')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('PASSENGER')
+  async getActiveRide(@Req() req: any) {
+    const { trip } = await this.passengerService.getActiveRide(req.user.sub);
+    if (!trip) return { trip: null };
+    const driver = await this.driverService?.getPublicDriver(trip.driverId, trip.vehicleId, trip.serviceType as 'MOTO' | 'TAXI');
+    return { trip, driver: driver || null };
+  }
+
+  /** GET /api/v1/passenger/ride/live-location — is live sharing available, and has this passenger agreed to it */
+  @Get('live-location')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('PASSENGER')
+  async liveLocationOptions(@Req() req: any) {
+    return this.locationService?.liveOptions(req.user.sub) ?? { enabled: false, consented: false };
+  }
+
+  /** POST /api/v1/passenger/ride/live-location/withdraw — takes the consent back and stops a running share */
+  @Post('live-location/withdraw')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('PASSENGER')
+  @HttpCode(HttpStatus.OK)
+  async withdrawLiveLocation(@Req() req: any) {
+    await this.locationService?.withdrawConsent(req.user.sub);
+    return { success: true };
+  }
+
+  /** POST /api/v1/passenger/ride/:tripId/pickup — moves the pickup a short way after a driver accepted */
+  @Post(':tripId/pickup')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('PASSENGER')
+  @HttpCode(HttpStatus.OK)
+  async changePickup(@Param('tripId') tripId: string, @Body() dto: ChangePickupDto, @Req() req: any) {
+    if (!this.locationService) throw new BadRequestException('เปลี่ยนจุดรับไม่ได้ในขณะนี้');
+    return this.locationService.changePickup(tripId, req.user.sub, dto);
   }
 
   /** GET /api/v1/passenger/ride/:tripId/status */

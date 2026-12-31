@@ -14,6 +14,7 @@ import { TripActionDto } from './dtos';
 import { FairQueueService } from './fair-queue.service';
 import { TaxiMatchingService } from './taxi-matching.service';
 import { RouteDeviationService } from './route-deviation.service';
+import { LiveEnded, LiveEndReason, LiveResult, LiveUpdate, PassengerLocationService } from './passenger-location.service';
 import { assertDriverMayWork } from './common/driver-eligibility';
 import { normalizeRole } from './common/role-normalize';
 import { corsOriginValidator } from './common/cors.util';
@@ -28,6 +29,9 @@ export function tripIdFromMessage(raw: string): string | null {
   const id = typeof value === 'object' && value ? value.tripId ?? value.id : value;
   return typeof id === 'string' && UUID.test(id) ? id : null;
 }
+
+/** While a trip is in one of these, its two sides may hear each other. */
+const LIVE_TRIP_STATUSES = ['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
 
 @WebSocketGateway({
   cors: {
@@ -55,10 +59,12 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     private readonly routeDeviationService: RouteDeviationService,
     @Optional()
     private readonly taxiMatchingService?: TaxiMatchingService,
+    @Optional()
+    private readonly passengerLocation?: PassengerLocationService,
   ) { }
 
   async onModuleInit() {
-    await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'ride:accepted', 'ride:driver-arriving', 'ride:trip-completed', 'ride:trip-cancelled', 'admin:trip:intervention', 'admin:broadcast');
+    await this.subscriber.subscribe('ride:requested', 'ride:scheduled', 'ride:accepted', 'ride:driver-arriving', 'ride:trip-completed', 'ride:trip-cancelled', 'admin:trip:intervention', 'admin:broadcast', 'ride:pickup-changed', 'ride:live-ended');
     this.subscriber.on('message', (channel, data) => {
       if (channel === 'ride:requested') {
         const tripId = tripIdFromMessage(data);
@@ -119,6 +125,9 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         try {
           const evt = JSON.parse(data);
           this.server.to('admin').emit('ADMIN_TRIP_UPDATED', evt);
+          // Before anything else is sent: the driver who lost the job must not hear the trip any more.
+          if (evt.type === 'TRIP_REASSIGNED') this.moveTripRoom(evt.tripId, evt.previousDriverId, evt.driverId);
+          if (evt.type === 'TRIP_REASSIGNED') void this.endLive(evt.tripId, 'REASSIGNED');
           if (evt.tripId) {
             this.server.to(`trip:${evt.tripId}`).emit('TRIP_STATUS_UPDATE', evt);
           }
@@ -138,7 +147,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
             }
             if (evt.driverId) {
               this.server.to(`user:${evt.driverId}`).emit('ADMIN_MANUAL_ASSIGNMENT', evt);
-              this.server.to(`user:${evt.driverId}`).emit('RIDE_OFFER', { trip: evt.trip, autoAssigned: true });
+              void this.sendAssignedJob(evt.driverId, evt.tripId);
             }
             if (evt.passengerId) {
               this.server.to(`user:${evt.passengerId}`).emit('TRIP_ACCEPT', {
@@ -147,7 +156,22 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
               });
             }
           }
-        } catch {}
+          if (evt.type === 'TRIP_CANCELLED' || evt.type === 'TRIP_COMPLETED') {
+            void this.endLive(evt.tripId, evt.type === 'TRIP_COMPLETED' ? 'COMPLETED' : 'CANCELLED');
+            this.closeTripRoom(evt.tripId);
+          }
+        } catch (err: any) {
+          this.logger.error(`Trip change was not fully relayed: ${err?.message || err}`);
+        }
+      } else if (channel === 'ride:pickup-changed') {
+        try {
+          const { driverId, tripId, revision, pickup } = JSON.parse(data);
+          if (driverId) this.server.to(`user:${driverId}`).emit('TRIP_PICKUP_CHANGED', { tripId, revision, pickup });
+        } catch (err: any) {
+          this.logger.error(`Pickup change was not relayed: ${err?.message || err}`);
+        }
+      } else if (channel === 'ride:live-ended') {
+        try { this.tellLiveEnded(JSON.parse(data)); } catch {}
       } else if (channel === 'admin:broadcast') {
         try {
           const msg = JSON.parse(data);
@@ -264,6 +288,44 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       this.logger.error(`Dispatch failed for ${tripId}: ${e?.message || e}`);
     } finally {
       await this.redis.del(lockKey);
+    }
+  }
+
+  /** Chat, status and live positions go to the trip room, so its members must follow the assignment. */
+  private moveTripRoom(tripId: string, previousDriverId: string | null, driverId: string) {
+    const room = `trip:${tripId}`;
+    if (previousDriverId && previousDriverId !== driverId) this.server.in(`user:${previousDriverId}`).socketsLeave(room);
+    if (driverId) this.server.in(`user:${driverId}`).socketsJoin(room);
+  }
+
+  /** The trip is over: nobody keeps hearing the other side. Call after the last message to the room. */
+  private closeTripRoom(tripId: string) {
+    if (tripId) this.server.in(`trip:${tripId}`).socketsLeave(`trip:${tripId}`);
+  }
+
+  /** Joins the room of a live trip the user belongs to. A trip that is over only answers how it ended. */
+  private async joinTripRoom(client: Socket, tripId: string, errorEvent: string) {
+    const user = this.getUser(client);
+    const status = user && (await this.passengerService.getTripStatusFor(tripId, user.userId));
+    if (!status) {
+      client.emit(errorEvent, { message: 'Trip access denied' });
+    } else if (LIVE_TRIP_STATUSES.includes(status)) {
+      client.join(`trip:${tripId}`);
+    } else if (status === 'COMPLETED' || status === 'CANCELLED') {
+      client.emit('TRIP_STATUS_UPDATE', { tripId, status });
+    }
+  }
+
+  /**
+   * An accepted job is opened as the current job, not as an offer. This is also where the driver first
+   * receives the passenger's landmark note, which offers leave out.
+   */
+  private async sendAssignedJob(driverId: string, tripId: string) {
+    try {
+      const trip = await this.driverService.getActiveTripForDriver(driverId);
+      if (trip?.id === tripId) this.server.to(`user:${driverId}`).emit('STATE_RESTORED', { type: 'ACTIVE_TRIP', trip });
+    } catch (err: any) {
+      this.logger.error(`Assigned job ${tripId} was not sent to driver ${driverId}: ${err?.message || err}`);
     }
   }
 
@@ -506,6 +568,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
         driver: result.driver,
       });
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', { tripId: data.tripId, status: 'ACCEPTED', driver: result.driver });
+      void this.sendAssignedJob(user.userId, data.tripId);
     } catch (e) {
       client.emit('TRIP_ERROR', { message: e.message });
     }
@@ -552,6 +615,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', {
         tripId: data.tripId,
         status: 'DRIVER_ARRIVED',
+        boardingCode: result.boardingCode,
         arrivalVerified: result.arrivalVerified,
         verificationStatus: result.verificationStatus,
         distanceToPickupMeters: result.distanceToPickupMeters,
@@ -563,11 +627,12 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   }
 
   @SubscribeMessage('TRIP_START')
-  async handleTripStart(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
+  async handleTripStart(@MessageBody() data: { tripId: string; codeConfirmed?: boolean }, @ConnectedSocket() client: Socket) {
     const user = this.getUser(client);
     if (!user || user.role !== 'DRIVER') return;
     try {
-      await this.driverService.startTrip(user.userId, data.tripId);
+      await this.driverService.startTrip(user.userId, data.tripId, data.codeConfirmed === true);
+      void this.endLive(data.tripId, 'BOARDED');
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', { tripId: data.tripId, status: 'IN_PROGRESS' });
     } catch (e) {
       client.emit('TRIP_ERROR', { message: e.message });
@@ -585,19 +650,72 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       await this.redis.publish('ride:trip-completed', JSON.stringify({ tripId: data.tripId }));
       this.server.to(`trip:${data.tripId}`).emit('TRIP_STATUS_UPDATE', { tripId: data.tripId, status: 'COMPLETED' });
       this.server.to(`trip:${data.tripId}`).emit('TRIP_COMPLETE', { tripId: data.tripId });
+      this.closeTripRoom(data.tripId);
+      void this.endLive(data.tripId, 'COMPLETED');
     } catch (e) {
       client.emit('TRIP_ERROR', { message: e.message });
     }
   }
 
+  /** The driver saw the moved pickup; only now does the passenger read "driver knows". */
+  @SubscribeMessage('TRIP_PICKUP_ACK')
+  async handlePickupAck(@MessageBody() data: { tripId: string; revision: number }, @ConnectedSocket() client: Socket) {
+    const user = this.getUser(client);
+    if (!user || user.role !== 'DRIVER') return;
+    const passengerId = await this.passengerLocation?.acknowledgePickup(data?.tripId, user.userId, data?.revision);
+    if (passengerId) this.server.to(`user:${passengerId}`).emit('TRIP_PICKUP_ACK', { tripId: data.tripId, revision: data.revision });
+  }
+
+  // --- PASSENGER: LIVE SHARING WHILE WAITING (docs/gpls) ---
+
+  @SubscribeMessage('PASSENGER_LIVE_START')
+  async handleLiveStart(@MessageBody() data: { tripId: string; acceptConsent?: boolean }, @ConnectedSocket() client: Socket) {
+    return this.live(client, (svc, userId) => svc.start(data?.tripId, userId, data?.acceptConsent === true));
+  }
+
+  @SubscribeMessage('PASSENGER_LIVE_UPDATE')
+  async handleLiveUpdate(@MessageBody() data: LiveUpdate, @ConnectedSocket() client: Socket) {
+    return this.live(client, (svc, userId) => svc.update(data, userId));
+  }
+
+  @SubscribeMessage('PASSENGER_LIVE_PAUSE')
+  async handleLivePause(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
+    return this.live(client, (svc, userId) => svc.pause(data?.tripId, userId));
+  }
+
+  @SubscribeMessage('PASSENGER_LIVE_STOP')
+  async handleLiveStop(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
+    return this.live(client, (svc, userId) => svc.stop(data?.tripId, userId));
+  }
+
+  /** Sends the result to the assigned driver's own room, never to the trip room. The caller learns only ok or why not. */
+  private async live(client: Socket, act: (svc: PassengerLocationService, userId: string) => Promise<LiveResult>) {
+    const user = this.getUser(client);
+    if (!user || user.role !== 'PASSENGER') return { ok: false, code: 'NOT_ALLOWED' };
+    if (!this.passengerLocation) return { ok: false, code: 'DISABLED' };
+    const result = await act(this.passengerLocation, user.userId);
+    if (result.ended) this.tellLiveEnded(result.ended);
+    if (result.ok && result.view) this.server.to(`user:${result.driverId}`).emit('PASSENGER_LIVE', result.view);
+    return result.ok ? { ok: true } : { ok: false, code: result.code };
+  }
+
+  private async endLive(tripId: string, reason: LiveEndReason) {
+    try {
+      const ended = await this.passengerLocation?.end(tripId, reason);
+      if (ended) this.tellLiveEnded(ended);
+    } catch (err: any) {
+      // Still safe: the next update is refused and the key expires by itself.
+      this.logger.warn(`Live sharing of ${tripId} not ended at once: ${err?.message || err}`);
+    }
+  }
+
+  private tellLiveEnded({ tripId, reason, driverId, passengerId }: LiveEnded) {
+    for (const id of [driverId, passengerId]) this.server.to(`user:${id}`).emit('PASSENGER_LIVE_ENDED', { tripId, reason });
+  }
+
   @SubscribeMessage('TRIP_JOIN_ROOM')
   async handleTripJoinRoom(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
-    const user = this.getUser(client);
-    if (!user || !(await this.passengerService.canAccessTrip(data.tripId, user.userId))) {
-      client.emit('TRIP_ERROR', { message: 'Trip access denied' });
-      return;
-    }
-    client.join(`trip:${data.tripId}`);
+    await this.joinTripRoom(client, data?.tripId, 'TRIP_ERROR');
   }
 
   // --- PASSENGER: CANCEL ---
@@ -613,12 +731,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
 
   @SubscribeMessage('CHAT_JOIN_ROOM')
   async handleChatJoinRoom(@MessageBody() data: { tripId: string }, @ConnectedSocket() client: Socket) {
-    const user = this.getUser(client);
-    if (!user || !(await this.passengerService.canAccessTrip(data.tripId, user.userId))) {
-      client.emit('CHAT_ERROR', { message: 'Trip access denied' });
-      return;
-    }
-    client.join(`trip:${data.tripId}`);
+    await this.joinTripRoom(client, data?.tripId, 'CHAT_ERROR');
   }
 
   @SubscribeMessage('CHAT_LEAVE_ROOM')
@@ -629,8 +742,9 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
   @SubscribeMessage('CHAT_SEND')
   async handleChatSend(@MessageBody() data: { tripId: string; content: string }, @ConnectedSocket() client: Socket) {
     const user = this.getUser(client);
-    if (!user || !(await this.passengerService.canAccessTrip(data.tripId, user.userId))) {
-      client.emit('CHAT_ERROR', { message: 'Trip access denied' });
+    const status = user && (await this.passengerService.getTripStatusFor(data.tripId, user.userId));
+    if (!status || !LIVE_TRIP_STATUSES.includes(status)) {
+      client.emit('CHAT_ERROR', { message: status ? 'การเดินทางนี้จบแล้ว ส่งข้อความไม่ได้' : 'Trip access denied' });
       return;
     }
     try {
@@ -757,6 +871,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       status: 'ACCEPTED',
       driver,
     });
+    void this.sendAssignedJob(user.userId, result.tripId);
     return result;
   }
 

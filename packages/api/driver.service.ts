@@ -1,7 +1,8 @@
 import { parseVestNumber } from './common/vest-number';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, UnauthorizedException, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, Not } from 'typeorm';
+import { randomInt } from 'crypto';
+import { Repository, In, IsNull, Not } from 'typeorm';
 import Redis from 'ioredis';
 import { JwtService } from '@nestjs/jwt';
 import { FairQueueService } from './fair-queue.service';
@@ -617,8 +618,11 @@ export class DriverService implements OnModuleInit {
       }
     }
 
+    // A new code for every arrival, so a driver who was replaced does not hold the current one.
+    const boardingCode = String(randomInt(10_000)).padStart(4, '0');
     await this.tripRepo.update(tripId, {
       status: 'DRIVER_ARRIVED',
+      boarding_code: boardingCode,
       arrived_at: new Date(),
       arrival_verified: arrivalVerified,
       arrival_gps_accuracy: accuracyMeters || undefined,
@@ -636,18 +640,25 @@ export class DriverService implements OnModuleInit {
     return {
       success: true,
       status: 'DRIVER_ARRIVED',
+      boardingCode,
       arrivalVerified,
       distanceToPickupMeters: Math.round(distanceMeters),
       verificationStatus,
     };
   }
 
-  async startTrip(driverId: string, tripId: string) {
+  /** `codeConfirmed`: the driver pressed "code matches". Older apps do not send it. */
+  async startTrip(driverId: string, tripId: string, codeConfirmed = false) {
     const trip = await this.tripRepo.findOne({ where: { id: tripId, driver_id: driverId } });
     if (!trip || trip.status !== 'DRIVER_ARRIVED') {
       throw new BadRequestException('ต้องแจ้งถึงจุดรับก่อนเริ่มเดินทาง');
     }
-    await this.tripRepo.update(tripId, { status: 'IN_PROGRESS', started_at: new Date() });
+    const now = new Date();
+    await this.tripRepo.update(tripId, {
+      status: 'IN_PROGRESS',
+      started_at: now,
+      ...(codeConfirmed && trip.boarding_code ? { boarding_confirmed_at: now } : {}),
+    });
     await this.redis.hset(`trip:${tripId}`, 'status', 'IN_PROGRESS');
     if (this.assignmentRepo) {
       await this.assignmentRepo.update({ trip_id: tripId }, { state: 'IN_PROGRESS' });
@@ -949,11 +960,17 @@ export class DriverService implements OnModuleInit {
     if (!trip) return null;
 
     const passenger = await this.passengerRepo.findOne({ where: { id: trip.passenger_id } });
+    const pickupRevision = trip.pickup_revision || 0;
+    const acked = pickupRevision ? await this.redis.hget(`trip:${trip.id}`, 'pickupAcked').catch(() => null) : null;
 
     return {
       id: trip.id,
       tripId: trip.id,
+      pickupRevision,
+      /** The passenger moved the pickup and this driver has not confirmed seeing it. */
+      pickupUnseen: Number(acked || 0) < pickupRevision,
       status: trip.status,
+      boardingCode: trip.status === 'DRIVER_ARRIVED' ? trip.boarding_code || null : null,
       serviceType: trip.service_type,
       passengerId: trip.passenger_id,
       passengerName: passenger?.name || 'ผู้โดยสาร',
@@ -1004,6 +1021,9 @@ export class DriverService implements OnModuleInit {
       }
     }
 
+    // The stored rating starts at 5.00, which is not a score anybody gave.
+    const rated = await this.tripRepo.findOne({ where: { driver_id: driverId, passenger_rating: Not(IsNull()) } });
+
     const resolvedServiceType: 'MOTO' | 'TAXI' =
       serviceType ||
       (vehicle?.category && vehicle.category !== 'MOTORCYCLE' ? 'TAXI' : 'MOTO');
@@ -1019,7 +1039,9 @@ export class DriverService implements OnModuleInit {
       vehicleCategory: vehicle?.category || (resolvedServiceType === 'TAXI' ? 'PUBLIC_TAXI' : 'MOTORCYCLE'),
       serviceType: resolvedServiceType,
       phone: driver.phone,
-      rating: Number(driver.rating) || 5.0,
+      rating: rated ? Number(driver.rating) : null,
+      vestNumber: driver.vest_number || null,
+      approved: driver.approval_status === 'APPROVED',
       profilePicUrl: driver.profile_pic_url || undefined,
     };
   }

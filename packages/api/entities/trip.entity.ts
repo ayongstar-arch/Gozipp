@@ -46,6 +46,22 @@ export class TripEntity {
   @Column({ type: 'text', nullable: true })
   pickup_note: string;
 
+  /** Shown to both sides once the driver has arrived: the passenger says it, the driver compares it. */
+  @Column({ type: 'varchar', length: 4, nullable: true })
+  boarding_code: string | null;
+
+  /** When the driver confirmed that the code matched. */
+  @Column({ type: 'timestamptz', nullable: true })
+  boarding_confirmed_at: Date | null;
+
+  /** How many times the passenger moved the pickup after a driver accepted. */
+  @Column({ type: 'int', default: 0 })
+  pickup_revision: number;
+
+  /** The first pickup, kept once it has been moved. */
+  @Column({ type: 'jsonb', nullable: true })
+  pickup_original: { lat: number; lng: number } | null;
+
   // Destination
   @Column({ type: 'float' })
   dest_lat: number;

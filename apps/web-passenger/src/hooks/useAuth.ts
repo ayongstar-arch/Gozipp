@@ -5,7 +5,8 @@
 import { useState, useCallback } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
-import { apiFetch, ApiError } from '../services/api';
+import { apiFetch, ApiError, refreshSession } from '../services/api';
+import { socket } from '../services/socket';
 import { otpExtras, rememberOtpRequest, otpRequestIdFor } from '@/lib/otpClient';
 
 export const useAuth = () => {
@@ -345,15 +346,9 @@ export const useAuth = () => {
 
   // --- Refresh Access Token ---
   const refreshAccessToken = useCallback(async (): Promise<boolean> => {
-    try {
-      await apiFetch('/api/v1/auth/refresh', {
-        method: 'POST',
-      });
-      return true;
-    } catch {
-      storeLogout();
-      return false;
-    }
+    if ((await refreshSession()) === 'ok') return true;
+    storeLogout();
+    return false;
   }, [storeLogout]);
 
   // --- Restore Session ---
@@ -430,6 +425,7 @@ export const useAuth = () => {
     } catch {
       // Local logout must still complete if the network is unavailable.
     } finally {
+      socket.disconnect?.();
       storeLogout();
       setToastMessage('ออกจากระบบแล้ว');
       setIsLoading(false);

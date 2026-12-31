@@ -51,6 +51,7 @@ import { PassengerService } from './passenger.service';
 import { TopupReconcileWorker } from './payments/topup-reconcile.worker';
 import { PassengerPushService, PassengerPushTokenController } from './passenger-push.service';
 import { PassengerPassService } from './passenger-pass.service';
+import { PassengerLocationService } from './passenger-location.service';
 import { AdminPassController, PassengerPassController, PublicPassController } from './passenger-pass.controller';
 import { ReferralService } from './referral.service';
 import { RoleSwitchService } from './role-switch.service';
@@ -242,6 +243,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     PassengerService,
     PassengerPushService,
     PassengerPassService,
+    PassengerLocationService,
     ReferralService,
     DriverRewardService,
     RoleSwitchService,

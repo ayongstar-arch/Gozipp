@@ -331,6 +331,22 @@ export class DatabaseMigrationService implements OnModuleInit {
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS preferred_driver_id VARCHAR(50);`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS driver_note TEXT;`);
     await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_note TEXT;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_revision INT NOT NULL DEFAULT 0;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS boarding_code VARCHAR(4);`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS boarding_confirmed_at TIMESTAMPTZ;`);
+    await this.safeQuery(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_original JSONB;`);
+    // Location sharing and pickup changes, never with coordinates; kept 90 days (passenger-location.service.ts).
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS trip_location_events (
+        id BIGSERIAL PRIMARY KEY,
+        trip_id UUID NOT NULL,
+        actor_id UUID,
+        event VARCHAR(30) NOT NULL,
+        reason VARCHAR(30),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_trip_location_events_created ON trip_location_events (created_at);`);
     await this.safeQuery(`
       CREATE TABLE IF NOT EXISTS trip_route_events (
         id BIGSERIAL PRIMARY KEY,

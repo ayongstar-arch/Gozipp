@@ -4,6 +4,29 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Flag, MapPin, MessageCircle, Navigation, X } from 'lucide-react';
 import { googleMapsNavUrl } from '@/lib/geo';
 
+/** The passenger's distance from the pickup, as last told; `at` is when this phone received it. */
+export interface PassengerLive { state: 'ACTIVE' | 'PAUSED'; fromPickupM?: number; accuracyM?: number; at: number }
+
+const NEAR_M = 20;
+export function passengerLiveText(live: PassengerLive, now: number): string {
+  const age = Math.max(0, Math.round((now - live.at) / 1000));
+  if (live.state !== 'ACTIVE' || live.fromPickupM === undefined || age > 90) return 'ผู้โดยสารหยุดแชร์ตำแหน่งชั่วคราว';
+  const where = live.fromPickupM <= Math.max(NEAR_M, live.accuracyM || 0)
+    ? 'ผู้โดยสารอยู่ที่จุดรับ'
+    : `ผู้โดยสารอยู่ห่างจุดรับ ~${live.fromPickupM} ม.`;
+  return age <= 30 ? where : `${where} (เมื่อ ${age} วินาทีที่แล้ว)`;
+}
+
+function PassengerLiveLine({ live }: { live: PassengerLive }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [live]);
+  return <div role="status" className="rounded-2xl border border-sky-500/50 bg-sky-950 p-4 text-lg font-bold leading-snug text-sky-100">{passengerLiveText(live, now)}</div>;
+}
+
 export type TripPhase = 'TO_PICKUP' | 'AT_PICKUP' | 'TO_DEST';
 
 interface JobOfferProps {
@@ -110,6 +133,12 @@ interface ActiveTripProps {
   motorcycle: boolean;
   onCopied: (ok: boolean) => void;
   pickupNote?: string;
+  passengerLive?: PassengerLive | null;
+  /** The passenger moved the pickup and the driver has not confirmed it yet. */
+  pickupMoved?: boolean;
+  onPickupSeen: () => void;
+  /** The passenger says this code; the driver compares it before starting. */
+  boardingCode?: string;
   passengerName?: string;
   message?: string;
   offRoute?: string | null;
@@ -139,6 +168,7 @@ function StopCard({ label, address, note, active }: { label: string; address: st
 export function ActiveTrip(props: ActiveTripProps) {
   const phase = PHASES[props.phase];
   const toPickup = props.phase !== 'TO_DEST';
+  const code = props.phase === 'AT_PICKUP' ? props.boardingCode : undefined;
   const to = props.navigateTo;
   const copy = () => {
     if (to) navigator.clipboard.writeText(`${to.lat},${to.lng}`).then(() => props.onCopied(true), () => props.onCopied(false));
@@ -158,13 +188,39 @@ export function ActiveTrip(props: ActiveTripProps) {
 
       <div className="relative isolate min-h-0 flex-1">
         <div className={`h-full space-y-3 overflow-y-auto p-4 pb-24 ${props.offRoute ? 'pt-20' : ''}`}>
+          {code && (
+            <section aria-label="รหัสผู้โดยสาร" className="rounded-2xl bg-white p-4 text-center text-slate-950">
+              <div className="text-xl font-bold">ให้ผู้โดยสารบอกรหัส</div>
+              <div aria-label={code.split('').join(' ')} className="my-2 text-7xl font-black leading-none tracking-[0.15em] tabular-nums">{code}</div>
+              <div className="text-lg font-bold text-red-700">ถ้าไม่ตรง อย่าเพิ่งออกรถ</div>
+            </section>
+          )}
+          {props.pickupMoved && toPickup && (
+            <section role="alert" className="space-y-3 rounded-2xl bg-amber-400 p-4 text-slate-950">
+              <div className="text-2xl font-black leading-tight">ผู้โดยสารเปลี่ยนจุดรับ</div>
+              <div className="text-lg font-bold leading-snug">{props.pickupAddress || 'ดูพิกัดใหม่ใน Google Maps'}</div>
+              {to ? (
+                <a
+                  href={googleMapsNavUrl(to.lat, to.lng, props.motorcycle ? 'two-wheeler' : 'driving')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={props.onPickupSeen}
+                  className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-slate-950 px-3 text-xl font-black text-white active:scale-[0.98]"
+                >
+                  <Navigation aria-hidden="true" className="h-6 w-6 shrink-0" /> นำทางไปจุดรับใหม่
+                </a>
+              ) : null}
+              <button type="button" onClick={props.onPickupSeen} className="min-h-14 w-full rounded-2xl border-2 border-slate-950 text-lg font-black">รับทราบ</button>
+            </section>
+          )}
           {toPickup && props.pickupNote && (
             <section aria-label="จุดสังเกต" className="rounded-2xl border border-amber-400/60 bg-amber-400/10 p-4">
               <div className="text-base text-amber-200">จุดสังเกต</div>
               <div className="mt-1 text-2xl font-black leading-snug text-white">{props.pickupNote}</div>
             </section>
           )}
-          {to && (
+          {toPickup && props.passengerLive && <PassengerLiveLine live={props.passengerLive} />}
+          {to && !(props.pickupMoved && toPickup) && (
             <div className="flex gap-2">
               <a
                 href={googleMapsNavUrl(to.lat, to.lng, props.motorcycle ? 'two-wheeler' : 'driving')}
@@ -206,7 +262,7 @@ export function ActiveTrip(props: ActiveTripProps) {
             <button type="button" onClick={props.onCancel} className="min-h-12 rounded-2xl border border-slate-600 px-4 text-base font-bold text-red-300">ยกเลิก</button>
           )}
         </div>
-        <button type="button" onClick={props.onNext} className="min-h-16 w-full rounded-2xl bg-emerald-400 text-2xl font-black text-slate-950 active:scale-[0.98]">{phase.action}</button>
+        <button type="button" onClick={props.onNext} className="min-h-16 w-full rounded-2xl bg-emerald-400 text-2xl font-black text-slate-950 active:scale-[0.98]">{code ? 'รหัสตรงกัน เริ่มเดินทาง' : phase.action}</button>
       </div>
     </div>
   );

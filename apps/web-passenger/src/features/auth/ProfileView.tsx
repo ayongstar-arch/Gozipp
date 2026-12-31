@@ -34,6 +34,7 @@ import {
 import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import InstallPwaPrompt from '../../components/InstallPwaPrompt';
 import { useT } from '@/lib/i18n';
+import LiveConsentWithdraw from './LiveConsentWithdraw';
 import LanguageToggle from '@/components/LanguageToggle';
 
 const ProfileView: React.FC = () => {
@@ -718,6 +719,12 @@ const ProfileView: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            <div className="flex gap-6 text-sm font-bold text-emerald-300">
+              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center underline">{t('นโยบายความเป็นส่วนตัว')}</a>
+              <a href="/terms" target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center underline">{t('ข้อกำหนดการใช้งาน')}</a>
+            </div>
+            <LiveConsentWithdraw />
 
             <button
               onClick={() => setShowPrivacy(false)}

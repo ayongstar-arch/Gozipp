@@ -53,6 +53,7 @@ flowchart TD
 Location telemetry collected from passenger devices is strictly restricted to:
 1. Pickup area matching and route distance estimation.
 2. Driver arrival verification within the approved 100m geofence.
+3. Live sharing while waiting, only with the separate `LIVE_LOCATION` consent (section 3.5).
 Location data must **never** be used for unauthorized behavioral profiling, cross-site advertising, or unapproved commercial telemetry aggregation.
 
 ### 3.2 Trip-Based Access Control (RBAC & Room Isolation)
@@ -69,3 +70,13 @@ Upon trip completion (`TRIP_COMPLETED`) or cancellation (`CANCELLED`):
 ### 3.4 Data Masking
 - Passenger phone numbers and exact home address notes are masked in driver job offers prior to acceptance.
 - Driver license plate numbers are only displayed to the confirmed passenger of an active trip.
+
+### 3.5 Live sharing while waiting (amendment, approved by the owner on 2026-12-30)
+- Off by default (`PASSENGER_LIVE_LOCATION_ENABLED`). Starts only after the passenger taps share and has granted `LIVE_LOCATION` for the current privacy policy version. Refusing does not affect the ride.
+- Recipient: the driver assigned at that moment, checked in the database for each update. The driver receives the distance from the pickup point, never coordinates.
+- Only the latest point is kept, in Redis, for at most 120 seconds after the last update and 30 minutes per session. No history.
+- Ends on stop, boarding, completion, cancellation or reassignment.
+- `trip_location_events` keeps start, end, pickup change and denied access without coordinates for 90 days.
+
+### 3.6 Pickup changes
+`trips.pickup_original` keeps the first pickup point for dispute resolution, with the same access and retention as the trip.

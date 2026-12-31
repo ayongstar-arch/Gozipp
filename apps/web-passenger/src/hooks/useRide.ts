@@ -32,7 +32,7 @@ export const useRide = () => {
   const {
     setIsSearching, setActiveDriver, setCurrentTripId, resetRide, currentTripId,
     estimate, setEstimate, rideStatus, setRideStatus, setDriverLocation,
-    setOffRouteAlert,
+    setOffRouteAlert, setPickup, setBoardingCode,
   } = useRideStore();
   const { setToastMessage } = useUIStore();
 
@@ -61,7 +61,9 @@ export const useRide = () => {
           serviceType: d.serviceType,
           profilePicUrl: d.profilePicUrl,
           phone: d.phone || '',
-          rating: Number(d.rating || 5),
+          rating: Number(d.rating) || undefined,
+          vestNumber: d.vestNumber,
+          approved: d.approved,
         });
         setRideStatus('ACCEPTED');
         setIsSearching(false);
@@ -83,6 +85,7 @@ export const useRide = () => {
       console.log('[Socket] TRIP_STATUS_UPDATE received:', data);
       if (!data?.status) return;
       setRideStatus(data.status);
+      setBoardingCode(data.status === 'DRIVER_ARRIVED' ? data.boardingCode || useRideStore.getState().boardingCode : null);
 
       if (data.status === 'SEARCHING') {
         setIsSearching(true);
@@ -104,7 +107,9 @@ export const useRide = () => {
           serviceType: d.serviceType,
           profilePicUrl: d.profilePicUrl,
           phone: d.phone || '',
-          rating: Number(d.rating || 5),
+          rating: Number(d.rating) || undefined,
+          vestNumber: d.vestNumber,
+          approved: d.approved,
         });
       }
 
@@ -156,6 +161,32 @@ export const useRide = () => {
       }
     };
 
+    // After every reconnection the server sends the trip as it is now; catch up on what was missed.
+    const handleStateRestored = (data: any) => {
+      if (data?.trip?.id !== currentTripId || data.trip.status === 'SEARCHING') return;
+      const { pickup: known } = useRideStore.getState();
+      const revision = Number(data.trip.pickup_revision) || 0;
+      if (known && revision !== known.revision) {
+        setPickup({
+          lat: data.trip.pickup_lat, lng: data.trip.pickup_lng, address: data.trip.pickup_address, note: data.trip.pickup_note,
+          revision, original: data.trip.pickup_original || undefined, acked: false,
+        });
+      }
+      handleStatusUpdate({ status: data.trip.status, driver: data.trip.driver, boardingCode: data.trip.boarding_code });
+    };
+    // Our trip is no longer the active one: joining again makes the server say how it ended.
+    const handleSessionReady = (data: any) => {
+      if (data?.activeTripId !== currentTripId) socket.emit('TRIP_JOIN_ROOM', { tripId: currentTripId });
+    };
+
+    const handlePickupAck = (data: any) => {
+      const { pickup: known } = useRideStore.getState();
+      if (data?.tripId === currentTripId && known && data.revision === known.revision) setPickup({ ...known, acked: true });
+    };
+
+    socket.on('TRIP_PICKUP_ACK', handlePickupAck);
+    socket.on('STATE_RESTORED', handleStateRestored);
+    socket.on('SESSION_READY', handleSessionReady);
     socket.on('TRIP_ACCEPT', handleTripAccept);
     socket.on('TRIP_STATUS_UPDATE', handleStatusUpdate);
     socket.on('DRIVER_LOCATION_UPDATE', handleLocationUpdate);
@@ -163,13 +194,16 @@ export const useRide = () => {
     socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
     return () => {
+      socket.off('TRIP_PICKUP_ACK', handlePickupAck);
+      socket.off('STATE_RESTORED', handleStateRestored);
+      socket.off('SESSION_READY', handleSessionReady);
       socket.off('TRIP_ACCEPT', handleTripAccept);
       socket.off('TRIP_STATUS_UPDATE', handleStatusUpdate);
       socket.off('DRIVER_LOCATION_UPDATE', handleLocationUpdate);
       socket.off('TRIP_COMPLETE', handleTripComplete);
       socket.off('TRIP_OFF_ROUTE', handleOffRoute);
     };
-  }, [currentTripId, setActiveDriver, setIsSearching, setRideStatus, setDriverLocation, setOffRouteAlert, setToastMessage]);
+  }, [currentTripId, setActiveDriver, setIsSearching, setRideStatus, setDriverLocation, setOffRouteAlert, setPickup, setBoardingCode, setToastMessage]);
 
   // Setup Supabase Realtime subscriptions (Secondary Fallback)
   useEffect(() => {
@@ -214,7 +248,6 @@ export const useRide = () => {
                 name: driver.name,
                 plate: driver.plate,
                 phone: driver.phone || '',
-                rating: Number(driver.rating || 5),
               });
               setToastMessage('🛵 คนขับรับงานแล้ว! กำลังเดินทางมา...');
             }
@@ -338,6 +371,7 @@ export const useRide = () => {
         pricingSnapshot: data.pricingSnapshot,
       });
       setCurrentTripId(data.tripId);
+      setPickup({ lat: pickupLat, lng: pickupLng, address: pickupAddress, note: options?.pickupNote, revision: 0 });
       if (payload.promoCode) setPendingPromo(null); // coupon is used by this trip
       const isSched = data.status === 'SCHEDULED';
       setIsSearching(!isSched);
@@ -351,7 +385,7 @@ export const useRide = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [setCurrentTripId, setIsSearching, setEstimate, setRideStatus, setToastMessage]);
+  }, [setCurrentTripId, setIsSearching, setEstimate, setRideStatus, setPickup, setToastMessage]);
 
   // Cancel a ride
   const cancelRide = useCallback(async (): Promise<void> => {
@@ -394,13 +428,14 @@ export const useRide = () => {
       const res = await apiFetch(`/api/v1/passenger/ride/${currentTripId}/status`);
       if (res?.status) {
         setRideStatus(res.status);
-        if (res.driver) {
+        setBoardingCode(res.boardingCode || null);
+        // This answer has fewer details than the live one: do not replace the vest number, photo and colour.
+        if (res.driver && res.driver.id !== useRideStore.getState().activeDriver?.id) {
           setActiveDriver({
             id: res.driver.id,
             name: res.driver.name,
             plate: res.driver.plate,
             phone: res.driver.phone || '',
-            rating: Number(res.driver.rating || 5),
           });
         }
         if (['TIMEOUT_NO_DRIVER', 'CANCELLED'].includes(res.status)) {
@@ -431,7 +466,7 @@ export const useRide = () => {
         console.error('Failed to poll ride status:', err);
       }
     }
-  }, [currentTripId, resetRide, setIsSearching, setRideStatus, setActiveDriver, setToastMessage]);
+  }, [currentTripId, resetRide, setIsSearching, setRideStatus, setActiveDriver, setToastMessage, setBoardingCode]);
 
   // Setup periodic polling fallback
   useEffect(() => {

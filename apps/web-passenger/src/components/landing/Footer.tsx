@@ -51,9 +51,9 @@ export default function Footer() {
           <div>
             <h4 className="text-white font-bold font-kanit mb-6 text-lg">นโยบาย</h4>
             <ul className="space-y-3">
-              {['เงื่อนไขการใช้บริการ', 'นโยบายความเป็นส่วนตัว', 'นโยบายคุกกี้', 'ข้อกำหนดสำหรับคนขับ'].map((link, idx) => (
+              {[['ข้อกำหนดการใช้งาน', '/terms'], ['นโยบายความเป็นส่วนตัว', '/privacy'], ['นโยบายคุกกี้', '/privacy#cookies'], ['ข้อกำหนดสำหรับคนขับ', '/terms#drivers']].map(([link, href], idx) => (
                 <li key={idx}>
-                  <Link href="/" className="text-gray-400 hover:text-[#A3FF3F] font-kanit text-sm transition-colors">
+                  <Link href={href} className="text-gray-400 hover:text-[#A3FF3F] font-kanit text-sm transition-colors">
                     {link}
                   </Link>
                 </li>

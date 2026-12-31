@@ -1133,28 +1133,23 @@ export class AdminService {
       throw new BadRequestException('คนขับถูกระงับการใช้งานอยู่');
     }
 
-    const previousDriverId = trip.driver_id || null;
-    if (previousDriverId && previousDriverId !== driverId) {
-      await this.driverRepo.update(previousDriverId, { current_status: 'IDLE' });
-      try {
-        await this.redis.del(`driver:${previousDriverId}:active_assignment`);
-        await this.tripRepo.manager.query('DELETE FROM driver_active_assignments WHERE driver_id = $1', [previousDriverId]);
-      } catch {}
-    }
+    const vehicleId = await this.activeVehicleOf(driverId, trip.service_type || 'MOTO');
+    const previousDriverId = await this.moveTripToDriver(tripId, driverId, vehicleId);
 
-    await this.tripRepo.update(tripId, {
-      driver_id: driverId,
-      status: 'ACCEPTED',
-      accepted_at: new Date(),
-    });
-    await this.driverRepo.update(driverId, { current_status: 'BUSY' });
+    // The database has decided. Redis only mirrors it, so one failed command must not skip the rest.
+    const mirror = (work: Promise<unknown>) =>
+      work.catch((err) => this.logger.warn(`Assign ${tripId}: Redis update failed: ${err?.message || err}`));
+    if (previousDriverId) {
+      await mirror(this.redis.del(`driver:${previousDriverId}:active_assignment`));
+      await mirror(this.redis.hset(`driver:${previousDriverId}:stats`, 'status', 'IDLE'));
+    }
+    await mirror(this.redis.hset(`trip:${tripId}`, 'status', 'ACCEPTED', 'driverId', driverId));
+    await mirror(this.redis.set(`driver:${driverId}:active_assignment`, tripId, 'EX', 7200));
+    await mirror(this.redis.hset(`driver:${driverId}:stats`, 'status', 'BUSY'));
+    await mirror(this.leaveQueues(driverId, driver.station_id));
 
     try {
-      await this.redis.hset(`trip:${tripId}`, 'status', 'ACCEPTED', 'driverId', driverId);
-      if (driver.station_id) {
-        await this.redis.zrem(`win:${driver.station_id}:queue`, driverId);
-      }
-      await this.redis.publish(
+      await this.publishReliably(
         'admin:trip:intervention',
         JSON.stringify({
           type: 'TRIP_REASSIGNED',
@@ -1185,7 +1180,9 @@ export class AdminService {
           timestamp: new Date().toISOString(),
         }),
       );
-    } catch {}
+    } catch (err: any) {
+      this.logger.error(`Assign ${tripId}: drivers were not told live: ${err?.message || err}`);
+    }
 
     this.logger.log(`Trip ${tripId} manually assigned to driver ${driverId} by ${actorId}`);
     return {
@@ -1195,6 +1192,74 @@ export class AdminService {
       driverName: driver.name,
       message: `จ่ายงานทริป #${tripId.slice(0, 8)} ให้คนขับ "${driver.name}" (${driver.plate || '-'}) แบบ Real-Time สำเร็จ`,
     };
+  }
+
+  /** This message also takes the trip away from the previous driver's screen, so a short Redis hiccup must not lose it. */
+  private async publishReliably(channel: string, message: string, attempts = 5) {
+    for (let i = 1; ; i++) {
+      try {
+        return await this.redis.publish(channel, message);
+      } catch (err) {
+        if (i >= attempts) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 200 * i));
+      }
+    }
+  }
+
+  private async activeVehicleOf(driverId: string, serviceType: string): Promise<string | null> {
+    const profile = await this.serviceProfileRepo?.findOne({
+      where: { driver_id: driverId, service_type: serviceType as any },
+    });
+    if (profile?.active_vehicle_id) return profile.active_vehicle_id;
+    return (await this.vehicleRepo?.findOne({ where: { driver_id: driverId } }))?.id || null;
+  }
+
+  private async leaveQueues(driverId: string, stationId?: string | null) {
+    const currentWin = await this.redis.hget(`driver:${driverId}:stats`, 'currentWin');
+    for (const winId of new Set([currentWin, stationId].filter(Boolean))) {
+      await this.redis.zrem(`win:${winId}:queue`, driverId);
+    }
+    await this.redis.hdel(`driver:${driverId}:stats`, 'currentWin');
+  }
+
+  /**
+   * Gives the trip and its job lock to one driver, all or nothing. Returns the driver who had it.
+   * A driver accepting at the same moment holds the lock row first, so the unique keys refuse this call.
+   */
+  private async moveTripToDriver(tripId: string, driverId: string, vehicleId: string | null): Promise<string | null> {
+    try {
+      return await this.tripRepo.manager.transaction(async (tx) => {
+        const [current] = await tx.query('SELECT status, driver_id, service_type FROM trips WHERE id = $1 FOR UPDATE', [tripId]);
+        if (!current || ['COMPLETED', 'CANCELLED'].includes(current.status)) {
+          throw new BadRequestException('ทริปนี้จบหรือถูกยกเลิกไปแล้ว');
+        }
+        if (current.driver_id === driverId) throw new BadRequestException('คนขับคนนี้รับงานนี้อยู่แล้ว');
+        const [busy] = await tx.query(
+          `SELECT 1 FROM trips WHERE driver_id = $1 AND id <> $2 AND status IN ('ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS') LIMIT 1`,
+          [driverId, tripId],
+        );
+        if (busy) throw new ConflictException('คนขับที่เลือกมีงานที่กำลังทำอยู่');
+
+        if (current.driver_id) {
+          await tx.query('DELETE FROM driver_active_assignments WHERE trip_id = $1 AND driver_id = $2', [tripId, current.driver_id]);
+          await tx.query(`UPDATE drivers SET current_status = 'IDLE' WHERE id = $1`, [current.driver_id]);
+        }
+        await tx.query(
+          `INSERT INTO driver_active_assignments (driver_id, trip_id, service_type, vehicle_id, state)
+           VALUES ($1, $2, $3, $4, 'ACCEPTED')`,
+          [driverId, tripId, current.service_type || 'MOTO', vehicleId || driverId],
+        );
+        await tx.query(
+          `UPDATE trips SET driver_id = $2, vehicle_id = $3, status = 'ACCEPTED', accepted_at = NOW() WHERE id = $1`,
+          [tripId, driverId, vehicleId],
+        );
+        await tx.query(`UPDATE drivers SET current_status = 'BUSY' WHERE id = $1`, [driverId]);
+        return current.driver_id || null;
+      });
+    } catch (err: any) {
+      if (err?.code === '23505') throw new ConflictException('คนขับหรือทริปนี้เพิ่งถูกจับคู่ไปแล้ว กรุณารีเฟรชแล้วลองใหม่');
+      throw err;
+    }
   }
 
   // --- Fraud & Anomaly Detection ---

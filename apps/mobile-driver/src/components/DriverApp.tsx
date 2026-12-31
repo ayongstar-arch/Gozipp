@@ -29,7 +29,7 @@ import { calculateEstimatedDistanceKm } from '@/lib/geo';
 import { SESSION_EXPIRED } from '@/lib/session';
 import { isWeakPin, WEAK_PIN_MESSAGE } from '@/lib/pinPolicy';
 import { OfflineHome, OnlineHome } from './driver/DriverHome';
-import { ActiveTrip, JobOffer, type TripPhase } from './driver/JobScreens';
+import { ActiveTrip, JobOffer, type TripPhase, type PassengerLive } from './driver/JobScreens';
 
 const DemandHeatmapView = dynamic(() => import('./DemandHeatmapView'), { ssr: false });
 
@@ -54,6 +54,8 @@ interface DriverJob {
     distanceKm: number;
     fare: number;
     message?: string;
+    /** Given when the driver arrives; the passenger says it before getting on. */
+    boardingCode?: string;
 }
 
 /** Accepted a job and not finished it yet. */
@@ -244,6 +246,8 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     const lastGpsRef = useRef<EnhancedLocation | null>(null);
     /** Trip whose acceptance the server has not confirmed yet. */
     const acceptingTripRef = useRef<string | null>(null);
+    const [passengerLive, setPassengerLive] = useState<(PassengerLive & { tripId: string }) | null>(null);
+    const [pickupUnseen, setPickupUnseen] = useState<{ tripId: string; revision: number } | null>(null);
 
     // Poll real queue status periodically when online
     useEffect(() => {
@@ -1142,8 +1146,10 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     distanceKm: Number(trip.distanceKm || trip.distance_km) || 0,
                     fare: Number(trip.fare) || 0,
                     message: trip.message,
+                    boardingCode: trip.boardingCode || undefined,
                 };
                 setActiveJob(job);
+                setPickupUnseen(trip.pickupUnseen && trip.status === 'ACCEPTED' ? { tripId: job.tripId, revision: trip.pickupRevision } : null);
                 setMatchedRider({
                     id: job.tripId,
                     location: { lat: job.pickup.lat, lng: job.pickup.lng },
@@ -1179,6 +1185,29 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             notify('งานนี้จบหรือถูกยกเลิกแล้ว');
         };
 
+        // The control centre gave this driver a job; the job itself arrives as STATE_RESTORED.
+        const handleAssigned = () => {
+            driverSoundManager.stopDispatchAlert();
+            driverSoundManager.playVoicePrompt('ศูนย์ควบคุมมอบหมายงานใหม่ให้คุณ');
+            notify('ศูนย์ควบคุมมอบหมายงานใหม่ให้คุณ');
+        };
+
+        // The passenger moved the pickup. Google Maps still guides to the old point until the driver taps again.
+        const handlePickupChanged = (data: any) => {
+            if (!data?.tripId || !data.pickup) return;
+            const point = { lat: Number(data.pickup.lat), lng: Number(data.pickup.lng) };
+            setActiveJob(prev => prev?.tripId === data.tripId
+                ? { ...prev, pickup: { ...point, address: data.pickup.address || 'จุดรับใหม่ (ดูหมุดบนแผนที่)', note: data.pickup.note || undefined } }
+                : prev);
+            setPickupUnseen(prev => prev?.tripId === data.tripId && prev!.revision >= data.revision ? prev : { tripId: data.tripId, revision: data.revision });
+            if (window.navigator.vibrate) window.navigator.vibrate([300, 150, 300]);
+            driverSoundManager.playVoicePrompt('ผู้โดยสารเปลี่ยนจุดรับ กรุณาดูจุดรับใหม่');
+        };
+        const handlePassengerLive = (data: any) => {
+            if (data?.tripId) setPassengerLive({ tripId: data.tripId, state: data.state, fromPickupM: data.fromPickupM, accuracyM: data.accuracyM, at: Date.now() });
+        };
+        const handlePassengerLiveEnded = () => setPassengerLive(null);
+
         const handleOnlineDenied = (data: { message?: string }) => {
             setDriverData(prev => prev ? { ...prev, status: undefined } as unknown as Driver : undefined);
             notify(data?.message || 'ยังเปิดรับงานไม่ได้', 'error');
@@ -1188,6 +1217,9 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             acceptingTripRef.current = null;
             if (data?.status === 'DRIVER_ARRIVED') {
                 setTripPhase('AT_PICKUP');
+                if (data.boardingCode) {
+                    setActiveJob(prev => prev?.tripId === data.tripId ? { ...prev, boardingCode: data.boardingCode } : prev);
+                }
             } else if (data?.status === 'IN_PROGRESS') {
                 setTripPhase('TO_DEST');
             } else if (data?.status === 'COMPLETED' || data?.status === 'CANCELLED') {
@@ -1211,7 +1243,11 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
             }
         };
 
+        socket.on('TRIP_PICKUP_CHANGED', handlePickupChanged);
+        socket.on('PASSENGER_LIVE', handlePassengerLive);
+        socket.on('PASSENGER_LIVE_ENDED', handlePassengerLiveEnded);
         socket.on('SESSION_READY', handleSessionReady);
+        socket.on('ADMIN_MANUAL_ASSIGNMENT', handleAssigned);
         socket.on('DRIVER_ONLINE_DENIED', handleOnlineDenied);
         socket.on('RIDE_OFFER', handleRideOffer);
         socket.on('TAXI_RIDE_OFFER', handleTaxiRideOffer);
@@ -1232,7 +1268,11 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
         socket.on('TRIP_OFF_ROUTE', handleOffRoute);
 
         return () => {
+            socket.off('TRIP_PICKUP_CHANGED', handlePickupChanged);
+            socket.off('PASSENGER_LIVE', handlePassengerLive);
+            socket.off('PASSENGER_LIVE_ENDED', handlePassengerLiveEnded);
             socket.off('SESSION_READY', handleSessionReady);
+            socket.off('ADMIN_MANUAL_ASSIGNMENT', handleAssigned);
             socket.off('DRIVER_ONLINE_DENIED', handleOnlineDenied);
             socket.off('RIDE_OFFER', handleRideOffer);
             socket.off('TAXI_RIDE_OFFER', handleTaxiRideOffer);
@@ -1385,7 +1425,7 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
     };
 
     const handleStartTrip = () => {
-        if (activeTripId) socket.emit('TRIP_START', { tripId: activeTripId });
+        if (activeTripId) socket.emit('TRIP_START', { tripId: activeTripId, codeConfirmed: Boolean(activeJob?.boardingCode) });
         setTripPhase('TO_DEST');
     };
 
@@ -2413,6 +2453,13 @@ const DriverScreens: React.FC<DriverAppProps> = ({ driverData: initialDriverData
                     tripDistance={activeJob?.distanceKm && !destinationUnknown ? formatDist(activeJob.distanceKm) : undefined}
                     navigateTo={target && tripPhase !== 'AT_PICKUP' ? target : undefined}
                     motorcycle={activeJob?.serviceType !== 'TAXI'}
+                    boardingCode={activeJob?.boardingCode}
+                    passengerLive={passengerLive?.tripId === activeJob?.tripId ? passengerLive : null}
+                    pickupMoved={Boolean(pickupUnseen && pickupUnseen.tripId === activeJob?.tripId)}
+                    onPickupSeen={() => {
+                        if (pickupUnseen) socket.emit('TRIP_PICKUP_ACK', { tripId: pickupUnseen.tripId, revision: pickupUnseen.revision });
+                        setPickupUnseen(null);
+                    }}
                     onCopied={(ok) => notify(ok ? 'คัดลอกพิกัดแล้ว' : 'คัดลอกไม่สำเร็จ', ok ? 'info' : 'error')}
                     passengerName={activeJob?.passengerName}
                     message={activeJob?.message || matchedRider?.message}

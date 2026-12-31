@@ -28,10 +28,18 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     if (process.env.PUSH_ENABLED === 'false') return;
     try {
       this.sub = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', { lazyConnect: true, maxRetriesPerRequest: 1 });
-      await this.sub.subscribe('push:job-offer');
-      this.sub.on('message', (_ch, msg) => {
+      await this.sub.subscribe('push:job-offer', 'ride:pickup-changed');
+      this.sub.on('message', (channel, msg) => {
         try {
           const e = JSON.parse(msg);
+          if (channel === 'ride:pickup-changed') {
+            // Google Maps is likely in front and still guiding to the old point. The address stays inside the app.
+            void this.send(e.driverId, {
+              type: 'PICKUP_CHANGED', tripId: e.tripId, title: '📍 ผู้โดยสารเปลี่ยนจุดรับ',
+              body: 'แตะเพื่อดูจุดรับใหม่และเริ่มนำทางอีกครั้ง', tag: `pickup-${e.tripId}`, ttlSeconds: 600,
+            });
+            return;
+          }
           void this.notifyJobOffer(e.driverId, e.tripId, e.serviceType, e.pickupAddress, e.expiresInSeconds);
         } catch { /* ignore malformed */ }
       });
@@ -76,21 +84,29 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 
   /** Sends a high-priority job-offer push to every registered device of the driver. */
   async notifyJobOffer(driverId: string, tripId: string, serviceType = 'MOTO', pickupAddress?: string, expiresInSeconds = 15) {
+    const title = serviceType === 'TAXI' ? '🚕 มีงานแท็กซี่ใหม่' : '🛵 มีงานใหม่เข้ามา';
+    const body = `${pickupAddress ? `รับที่ ${pickupAddress.slice(0, 80)} · ` : ''}กดเพื่อเปิดแอปและรับงานภายใน ${expiresInSeconds} วินาที`;
+    return this.send(driverId, {
+      type: 'JOB_OFFER', tripId, title, body, tag: `offer-${tripId}`, ttlSeconds: Math.max(expiresInSeconds, 10), data: { serviceType },
+    });
+  }
+
+  private async send(driverId: string, push: {
+    type: string; tripId: string; title: string; body: string; tag: string; ttlSeconds: number; data?: Record<string, string>;
+  }) {
     if (!driverId || !this.ensureFirebase()) return { sent: 0 };
     const tokens = await this.redis.smembers(keyFor(driverId)).catch(() => [] as string[]);
     if (!tokens.length) return { sent: 0 };
-    const title = serviceType === 'TAXI' ? '🚕 มีงานแท็กซี่ใหม่' : '🛵 มีงานใหม่เข้ามา';
-    const body = `${pickupAddress ? `รับที่ ${pickupAddress.slice(0, 80)} · ` : ''}กดเพื่อเปิดแอปและรับงานภายใน ${expiresInSeconds} วินาที`;
     try {
       const res = await getMessaging().sendEachForMulticast({
         tokens,
-        data: { type: 'JOB_OFFER', tripId, serviceType },
+        data: { type: push.type, tripId: push.tripId, ...push.data },
         webpush: {
-          headers: { Urgency: 'high', TTL: String(Math.max(expiresInSeconds, 10)) },
-          notification: { title, body, tag: `offer-${tripId}`, renotify: true, requireInteraction: true, icon: '/icon-192.png' },
+          headers: { Urgency: 'high', TTL: String(push.ttlSeconds) },
+          notification: { title: push.title, body: push.body, tag: push.tag, renotify: true, requireInteraction: true, icon: '/icon-192.png' },
           fcmOptions: { link: '/driver' },
         },
-        android: { priority: 'high', ttl: Math.max(expiresInSeconds, 10) * 1000 },
+        android: { priority: 'high', ttl: push.ttlSeconds * 1000 },
       });
       // Drop tokens the browser has revoked.
       res.responses.forEach((r, i) => {

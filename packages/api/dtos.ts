@@ -314,6 +314,33 @@ export class FirebaseVerifyDto {
   purpose?: string;
 }
 
+export class ChangePickupDto {
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-90)
+  @Max(90)
+  lat: number;
+
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-180)
+  @Max(180)
+  lng: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+
+  /** The revision the passenger was looking at (0 before the first change). */
+  @IsInt()
+  @Min(0)
+  revision: number;
+}
+
 export class RideRequestDto {
   /** Optional coupon code; validated on the server before the fee is set. */
   @IsOptional()

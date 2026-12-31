@@ -11,6 +11,8 @@ import { useRide } from '../../hooks/useRide';
 import { apiFetch } from '../../services/api';
 import SOSButton from '@/components/SOSButton';
 import ChatModal from '@/components/ChatModal';
+import LiveShareCard from './LiveShareCard';
+import PickupChangeSheet, { PICKUP_MAX_CHANGES } from './PickupChangeSheet';
 import { MessageSquare, Phone, Star, CheckCircle2, ShieldCheck, Heart, Share2, Check, AlertTriangle, MapPin, Navigation } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 
@@ -37,13 +39,14 @@ const RATING_TAGS = [
 
 const TrackingView: React.FC = () => {
   const t = useT();
-  const { activeDriver, myLocation, driverLocation, rideStatus, currentTripId, resetRide, offRouteAlert } = useRideStore();
+  const { activeDriver, myLocation, driverLocation, rideStatus, currentTripId, resetRide, offRouteAlert, pickup, boardingCode } = useRideStore();
   const { user } = useAuthStore();
   const { setToastMessage } = useUIStore();
   useRide();
 
   // Chat State
   const [showChatModal, setShowChatModal] = useState(false);
+  const [showPickupChange, setShowPickupChange] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
 
@@ -183,9 +186,10 @@ const TrackingView: React.FC = () => {
   const phase = phaseConfig[rideStatus || 'ACCEPTED'] || phaseConfig.ACCEPTED;
   const stageIndex =
     rideStatus === 'COMPLETED' ? 3 : rideStatus === 'IN_PROGRESS' ? 3 : rideStatus === 'DRIVER_ARRIVED' ? 2 : 1;
+  const waitingAt = pickup || myLocation;
   const driverDistKm =
-    myLocation && driverLocation
-      ? haversineKm(driverLocation.lat, driverLocation.lng, myLocation.lat, myLocation.lng)
+    waitingAt && driverLocation
+      ? haversineKm(driverLocation.lat, driverLocation.lng, waitingAt.lat, waitingAt.lng)
       : null;
 
   return (
@@ -252,31 +256,58 @@ const TrackingView: React.FC = () => {
           </div>
         </div>
 
-        {/* Shared GPS Pickup Handoff Card */}
-        {myLocation && (
-          <div className="rounded-2xl bg-[#0e2433] border border-slate-700/70 p-4 text-slate-100 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#00e58b]">
-                <MapPin className="w-4 h-4 shrink-0" />
-                <span>พิกัด GPS จุดรับที่แชร์ให้คนขับแล้ว</span>
+        {rideStatus === 'DRIVER_ARRIVED' && boardingCode && (
+          <section aria-label={t('รหัสขึ้นรถ')} className="rounded-2xl bg-[#00e58b] p-4 text-center text-[#041a12]">
+            <div className="text-base font-bold">{t('บอกรหัสนี้กับคนขับ')}</div>
+            <div aria-label={boardingCode.split('').join(' ')} className="my-1 text-6xl font-black leading-none tracking-[0.15em] tabular-nums">{boardingCode}</div>
+            <p className="text-base font-bold">
+              {t('ก่อนบอก เช็กทะเบียน')} {activeDriver?.plate}
+              {activeDriver?.vestNumber ? ` ${t('และเบอร์เสื้อ')} ${activeDriver.vestNumber}` : ''} {t('ให้ตรงก่อน')}
+            </p>
+          </section>
+        )}
+
+        {/* The confirmed pickup: the only place the driver is guided to */}
+        {pickup && rideStatus !== 'IN_PROGRESS' && !isTripCompleted && (
+          <section aria-label={t('จุดรับ')} className="space-y-3 rounded-2xl border border-slate-700/70 bg-[#0e2433] p-4 text-slate-100">
+            <div className="flex items-start gap-2">
+              <MapPin aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#00e58b]" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm text-slate-300">{t('จุดรับ')}</div>
+                <div className="text-base font-bold leading-snug">{pickup.address || t('ตามหมุดที่เลือก')}</div>
+                {pickup.note && <div className="mt-0.5 text-base text-amber-200">{pickup.note}</div>}
               </div>
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${myLocation.lat},${myLocation.lng}`}
+                href={`https://www.google.com/maps/search/?api=1&query=${pickup.lat},${pickup.lng}`}
                 target="_blank"
-                rel="noreferrer"
-                className="text-xs font-bold text-sky-300 hover:text-sky-200 underline underline-offset-2 shrink-0"
+                rel="noopener noreferrer"
+                className="flex min-h-11 shrink-0 items-center text-sm font-bold text-sky-300 underline underline-offset-2"
               >
-                เปิดดูหมุด
+                {t('ดูหมุด')}
               </a>
             </div>
-            <div className="text-xs font-mono text-slate-300">
-              {myLocation.lat.toFixed(6)}, {myLocation.lng.toFixed(6)}
-            </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              ระบบส่งพิกัดนี้ให้คนขับเปิดนำทางมารับคุณโดยตรง (ไม่ต้องโหลดแผนที่ Realtime ประหยัดเน็ตและแบตเตอรี่)
-            </p>
-          </div>
+            {pickup.revision > 0 && (
+              <p role="status" className={`text-base font-bold ${pickup.acked ? 'text-[#00e58b]' : 'text-amber-200'}`}>
+                {pickup.acked ? t('คนขับเห็นจุดรับใหม่แล้ว') : t('แจ้งจุดรับใหม่แล้ว รอคนขับรับทราบ หากไม่ตอบ กรุณาโทรหาคนขับ')}
+              </p>
+            )}
+            {rideStatus === 'ACCEPTED' && pickup.revision < PICKUP_MAX_CHANGES && (
+              <button
+                type="button"
+                onClick={() => setShowPickupChange(true)}
+                className="min-h-12 w-full rounded-2xl border border-[#00e58b]/60 text-base font-bold text-[#00e58b] active:scale-[0.98]"
+              >
+                {t('เปลี่ยนจุดรับ')}
+              </button>
+            )}
+          </section>
         )}
+
+        <LiveShareCard
+          tripId={currentTripId}
+          waiting={rideStatus === 'ACCEPTED' || rideStatus === 'DRIVER_ARRIVED'}
+          near={rideStatus === 'DRIVER_ARRIVED' || (driverDistKm !== null && driverDistKm <= 0.5)}
+        />
       </div>
         <SOSButton
           userId={user?.id || 'unknown'}
@@ -315,16 +346,21 @@ const TrackingView: React.FC = () => {
                   <span className="text-xs text-slate-600 font-bold whitespace-nowrap">
                     {isTaxiRide ? t('พาร์ทเนอร์แท็กซี่') : t('พี่วินของคุณ')}
                   </span>
+                  {activeDriver.approved && (
                   <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded flex items-center gap-0.5 whitespace-nowrap">
                     <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                    {t('DLT ยืนยันแล้ว')}
+                    {t('อนุมัติแล้ว')}
                   </span>
+                  )}
                 </div>
                 <div className="text-lg font-black text-slate-900 truncate">{activeDriver.name}</div>
+                {activeDriver.vestNumber && (
+                  <div className="mt-0.5 inline-block rounded-lg bg-orange-500 px-2 py-0.5 text-base font-black text-slate-950">{t('เบอร์เสื้อ')} {activeDriver.vestNumber}</div>
+                )}
                 <div className="flex items-center gap-2 mt-0.5">
                   <span className="text-xs text-amber-700 font-bold flex items-center gap-0.5">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    {activeDriver.rating?.toFixed(1) || '5.0'}
+                    {activeDriver.rating ? activeDriver.rating.toFixed(1) : t('ยังไม่มีคะแนน')}
                   </span>
                   {(activeDriver.brand || activeDriver.model || activeDriver.color) && (
                     <span className="text-xs font-bold text-slate-600 truncate">
@@ -401,6 +437,18 @@ const TrackingView: React.FC = () => {
           </button>
 
         </div>
+      )}
+
+      {showPickupChange && currentTripId && pickup && rideStatus === 'ACCEPTED' && (
+        <PickupChangeSheet
+          tripId={currentTripId}
+          pickup={pickup}
+          onClose={() => setShowPickupChange(false)}
+          onChanged={() => {
+            setShowPickupChange(false);
+            setToastMessage(t('เปลี่ยนจุดรับแล้ว กำลังแจ้งคนขับ'));
+          }}
+        />
       )}
 
       {/* In-App Chat Modal */}

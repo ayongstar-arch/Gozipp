@@ -23,8 +23,8 @@ const logger = new Logger('Consent');
 let tableReady = false;
 
 export const consentRequired = () => process.env.CONSENT_REQUIRED !== 'false';
-const termsVersion = () => process.env.CONSENT_TERMS_VERSION || '2026-12-01';
-const privacyVersion = () => process.env.CONSENT_PRIVACY_VERSION || '2026-12-01';
+const termsVersion = () => process.env.CONSENT_TERMS_VERSION || '2026-12-30';
+const privacyVersion = () => process.env.CONSENT_PRIVACY_VERSION || '2026-12-30';
 
 export async function ensureConsentTable(query: QueryFn): Promise<void> {
   if (tableReady) return;
@@ -79,6 +79,41 @@ export async function recordConsent(query: QueryFn, phone: string, input: Consen
     logger.error(`Consent record failed for ${phone}: ${err?.message || err}`);
     throw new ServiceUnavailableException('ไม่สามารถบันทึกความยินยอมได้ กรุณาลองใหม่');
   }
+}
+
+/** Asked for on its own, at the moment of use, and can be withdrawn. Never part of registration. */
+export type OptionalConsent = 'LIVE_LOCATION';
+
+/** Records that a signed-in user gave or withdrew an optional consent. Fails closed, like registration. */
+export async function setOptionalConsent(
+  query: QueryFn,
+  phone: string,
+  type: OptionalConsent,
+  granted: boolean,
+  role: 'PASSENGER' | 'DRIVER' = 'PASSENGER',
+): Promise<void> {
+  await ensureConsentTable(query);
+  await query(
+    `INSERT INTO user_consents (phone, user_type, consent_type, document_version, granted, source, verified_at)
+     VALUES ($1, $2, $3, $4, $5, 'APP', NOW())`,
+    [phone, role, type, privacyVersion(), granted],
+  );
+}
+
+/** True when the latest answer is yes and it was given for the current privacy policy. */
+export async function hasOptionalConsent(
+  query: QueryFn,
+  phone: string,
+  type: OptionalConsent,
+  role: 'PASSENGER' | 'DRIVER' = 'PASSENGER',
+): Promise<boolean> {
+  await ensureConsentTable(query);
+  const [last] = await query(
+    `SELECT granted, document_version FROM user_consents
+      WHERE phone = $1 AND user_type = $2 AND consent_type = $3 ORDER BY id DESC LIMIT 1`,
+    [phone, role, type],
+  );
+  return last?.granted === true && last.document_version === privacyVersion();
 }
 
 /** Marks pending consent rows as proven by OTP. Never throws. */

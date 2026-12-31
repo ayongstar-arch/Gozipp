@@ -13,7 +13,11 @@ interface Driver {
   serviceType?: 'MOTO' | 'TAXI';
   profilePicUrl?: string;
   phone: string;
+  /** Missing until a passenger has rated this driver. */
   rating?: number;
+  vestNumber?: string | null;
+  /** GOZIPP staff approved this driver. */
+  approved?: boolean;
 }
 
 interface RideEstimate {
@@ -42,6 +46,19 @@ interface DriverLocation {
   heading?: number;
 }
 
+/** The confirmed pickup, the only place the driver is guided to. */
+export interface RidePickup {
+  lat: number;
+  lng: number;
+  address?: string | null;
+  note?: string | null;
+  /** How many times it was moved after the driver accepted. */
+  revision: number;
+  original?: { lat: number; lng: number };
+  /** The driver confirmed seeing the latest change. */
+  acked?: boolean;
+}
+
 export interface OffRouteAlert {
   active: boolean;
   distanceM?: number;
@@ -59,6 +76,9 @@ interface RideState {
   estimate: RideEstimate | null;
   driverLocation: DriverLocation | null;
   offRouteAlert: OffRouteAlert | null;
+  pickup: RidePickup | null;
+  /** Said to the driver before getting on; known only while the driver waits at the pickup. */
+  boardingCode: string | null;
 
   setIsSearching: (isSearching: boolean) => void;
   setActiveDriver: (driver: Driver | null) => void;
@@ -69,6 +89,8 @@ interface RideState {
   setEstimate: (estimate: RideEstimate | null) => void;
   setDriverLocation: (location: DriverLocation | null) => void;
   setOffRouteAlert: (alert: OffRouteAlert | null) => void;
+  setPickup: (pickup: RidePickup | null) => void;
+  setBoardingCode: (code: string | null) => void;
   resetRide: () => void;
 }
 
@@ -82,6 +104,8 @@ export const useRideStore = create<RideState>((set) => ({
   estimate: null,
   driverLocation: null,
   offRouteAlert: null,
+  pickup: null,
+  boardingCode: null,
 
   setIsSearching: (isSearching) => set({ isSearching }),
   setActiveDriver: (activeDriver) => set({ activeDriver }),
@@ -92,6 +116,8 @@ export const useRideStore = create<RideState>((set) => ({
   setEstimate: (estimate) => set({ estimate }),
   setDriverLocation: (driverLocation) => set({ driverLocation }),
   setOffRouteAlert: (offRouteAlert) => set({ offRouteAlert }),
+  setPickup: (pickup) => set({ pickup }),
+  setBoardingCode: (boardingCode) => set({ boardingCode }),
   resetRide: () =>
     set({
       isSearching: false,
@@ -101,5 +127,7 @@ export const useRideStore = create<RideState>((set) => ({
       estimate: null,
       driverLocation: null,
       offRouteAlert: null,
+      pickup: null,
+      boardingCode: null,
     }),
 }));

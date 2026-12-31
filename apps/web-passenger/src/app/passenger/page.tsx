@@ -23,6 +23,7 @@ import HistoryView from '@/features/history/HistoryView';
 import ProfileView from '@/features/auth/ProfileView';
 import TrackingView from '@/features/tracking/TrackingView';
 import { useRideStore } from '@/stores/rideStore';
+import { restoreActiveRide } from '@/lib/activeRide';
 import { useT } from '@/lib/i18n';
 import { finishLink, takeSwitchCode } from '@/lib/roleSwitch';
 
@@ -50,7 +51,9 @@ export default function PassengerPage() {
     return () => window.removeEventListener('hashchange', check);
   }, []);
   React.useEffect(() => {
-    if (authStep === 'APP_SHELL') finishLink();
+    if (authStep !== 'APP_SHELL') return;
+    finishLink();
+    void restoreActiveRide();
   }, [authStep]);
 
   React.useEffect(() => {

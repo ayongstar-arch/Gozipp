@@ -30,22 +30,45 @@ const request = (path: string, options: RequestInit, headers: Record<string, str
   });
 };
 
+export type RefreshResult = 'ok' | 'denied' | 'offline';
+
+let refreshing: Promise<RefreshResult> | null = null;
+
+/**
+ * Renews the session cookies, one call at a time. The server treats a second use of the same refresh
+ * token as theft and signs the user out everywhere, so every caller must share this one, also across tabs.
+ */
+export const refreshSession = (): Promise<RefreshResult> => {
+  const renew = async (): Promise<RefreshResult> => {
+    try {
+      const res = await request('/api/v1/auth/refresh', { method: 'POST', body: JSON.stringify({}) }, baseHeaders());
+      if (res.ok) return 'ok';
+      return res.status === 401 || res.status === 403 ? 'denied' : 'offline';
+    } catch {
+      return 'offline';
+    }
+  };
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  refreshing ??= Promise.resolve(locks ? locks.request('gozipp-refresh', renew) : renew())
+    .finally(() => { refreshing = null; });
+  return refreshing;
+};
+
+const baseHeaders = (): Record<string, string> => ({
+  'Content-Type': 'application/json',
+  'X-Device-Id': getDeviceId(),
+  ...(typeof window !== 'undefined' ? { 'x-client-platform': 'web' } : {}),
+});
+
 export const apiFetch = async <T = any>(path: string, options: RequestInit = {}): Promise<T> => {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Device-Id': getDeviceId(),
-    ...(typeof window !== 'undefined' ? { 'x-client-platform': 'web' } : {}),
+    ...baseHeaders(),
     ...((options.headers as Record<string, string>) || {}),
   };
 
   let response = await request(path, options, headers);
   if (response.status === 401 && !SIGN_IN_PATHS.some((p) => path.includes(p))) {
-    const refreshResponse = await request(
-      '/api/v1/auth/refresh',
-      { method: 'POST', body: JSON.stringify({}) },
-      headers,
-    );
-    if (refreshResponse.ok) {
+    if ((await refreshSession()) === 'ok') {
       response = await request(path, options, headers);
     }
   }

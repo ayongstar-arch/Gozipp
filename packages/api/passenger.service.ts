@@ -1147,14 +1147,45 @@ export class PassengerService implements OnModuleInit {
       status: status || trip.status,
       driverId: effectiveDriverId,
       driver: driverData,
+      ...(await this.pickupState(trip)),
       scheduledAt: trip.scheduled_at,
       preferredDriverId: trip.preferred_driver_id,
     };
   }
 
   async canAccessTrip(tripId: string, userId: string): Promise<boolean> {
+    return (await this.getTripStatusFor(tripId, userId)) !== null;
+  }
+
+  private async pickupState(trip: TripEntity) {
+    const revision = trip.pickup_revision || 0;
+    const acked = revision ? await this.redis.hget(`trip:${trip.id}`, 'pickupAcked').catch(() => null) : null;
+    return {
+      pickup: { lat: trip.pickup_lat, lng: trip.pickup_lng, address: trip.pickup_address, note: trip.pickup_note || null },
+      pickupOriginal: trip.pickup_original || { lat: trip.pickup_lat, lng: trip.pickup_lng },
+      pickupRevision: revision,
+      pickupAcked: Number(acked || 0) >= revision,
+      boardingCode: trip.status === 'DRIVER_ARRIVED' ? trip.boarding_code || null : null,
+    };
+  }
+
+  /** The ride going on now, so the app can return to it after being closed. Rides booked for later are not included. */
+  async getActiveRide(passengerId: string) {
+    const trip = await this.getActiveTripForPassenger(passengerId);
+    if (!trip || trip.status === 'SCHEDULED') return { trip: null };
+    return {
+      trip: {
+        id: trip.id, status: trip.status, serviceType: trip.service_type || 'MOTO',
+        driverId: trip.driver_id || null, vehicleId: trip.vehicle_id || null, ...(await this.pickupState(trip)),
+      },
+    };
+  }
+
+  /** The trip's status for its passenger or driver; null for anybody else. */
+  async getTripStatusFor(tripId: string, userId: string): Promise<string | null> {
+    if (!tripId || !userId) return null;
     const trip = await this.tripRepo.findOne({ where: { id: tripId } });
-    return !!trip && (trip.passenger_id === userId || trip.driver_id === userId);
+    return trip && (trip.passenger_id === userId || trip.driver_id === userId) ? trip.status : null;
   }
 
   // --- PUBLIC LIVE TRIP SHARING (family / friends, no login) ---
@@ -1247,6 +1278,7 @@ export class PassengerService implements OnModuleInit {
     };
   }
 
+  /** What a driver may see before accepting. The landmark note is private until then (STAGE_4_LOCATION_PRIVACY 3.4). */
   async getTripForDispatch(tripId: string) {
     const trip = await this.tripRepo.findOne({ where: { id: tripId } });
     if (!trip) return null;
@@ -1257,7 +1289,7 @@ export class PassengerService implements OnModuleInit {
       passengerName: passenger?.name || 'ผู้โดยสาร',
       status: trip.status,
       service_type: trip.service_type || 'MOTO',
-      pickup: { lat: trip.pickup_lat, lng: trip.pickup_lng, address: trip.pickup_address, note: trip.pickup_note || null },
+      pickup: { lat: trip.pickup_lat, lng: trip.pickup_lng, address: trip.pickup_address },
       destination: { lat: trip.dest_lat, lng: trip.dest_lng, address: trip.dest_address },
       fare: Number(trip.fare),
       distanceKm: Number(trip.distance_km),
@@ -1475,12 +1507,14 @@ export class PassengerService implements OnModuleInit {
   }
 
   async getActiveTripForPassenger(passengerId: string): Promise<TripEntity | null> {
-    return this.tripRepo.findOne({
+    const trips = await this.tripRepo.find({
       where: {
         passenger_id: passengerId,
         status: In(['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'])
       }
     });
+    // A ride going on now comes before one that is booked for later.
+    return trips.find((t) => t.status !== 'SCHEDULED') || trips[0] || null;
   }
 
   // --- DRIVER LOOKUP FOR REGULAR / FAVORITE DRIVERS ---
