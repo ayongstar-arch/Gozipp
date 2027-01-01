@@ -792,7 +792,7 @@ export class CreditService {
         `UPDATE ${TABLE_PAYMENT_TXN} SET status = $2, updated_at = NOW() WHERE payment_ref = $1 AND status = 'REFUNDING'`,
         [p.paymentRef, row.status === 'REFUND_FAILED' ? 'REFUND_FAILED' : 'CONFIRMED'],
       );
-      throw new BadRequestException('Stripe ไม่รับคำขอคืนเงินนี้ กรุณาตรวจสอบยอดเงินคงเหลือและรายการใน Stripe Dashboard');
+      throw new BadRequestException(`Stripe ไม่รับคำขอคืนเงินนี้ ยังไม่มีการคืนเงินหรือหักวัน เหตุผลจาก Stripe: ${err.reason || 'กรุณาตรวจสอบใน Stripe Dashboard'}`);
     }
     const status = await this.applyStripeRefund(refund);
     return {

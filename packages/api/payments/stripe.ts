@@ -33,7 +33,7 @@ export interface StripeRefund {
 
 /** `definite` means Stripe answered and refused, so nothing happened; otherwise the outcome is unknown. */
 export class StripeError extends Error {
-  constructor(message: string, readonly definite: boolean) {
+  constructor(message: string, readonly definite: boolean, readonly reason = '') {
     super(message);
   }
 }
@@ -76,7 +76,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, form?: Record<strin
     const e = data?.error;
     // 409 (same key still running), 429 and 5xx say nothing about whether the request took effect.
     const definite = res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429;
-    throw new StripeError(`Stripe ${method} ${path.split('?')[0]} failed: ${e?.code || e?.type || res.status} ${e?.message || ''}`.trim(), definite);
+    throw new StripeError(`Stripe ${method} ${path.split('?')[0]} failed: ${e?.code || e?.type || res.status} ${e?.message || ''}`.trim(), definite, e?.message || '');
   }
   return data as T;
 }
@@ -92,7 +92,7 @@ export async function createStripePromptPay(p: { amountBaht: number; paymentRef:
     amount: String(Math.round(p.amountBaht * 100)),
     currency: 'thb',
     confirm: 'true',
-    'payment_method_types[]': 'promptpay',
+    'allowed_payment_method_types[]': 'promptpay',
     'payment_method_data[type]': 'promptpay',
     // Required by Stripe. Passengers sign up by phone, so this is our mailbox; a refund uses the customer's own address.
     'payment_method_data[billing_details][email]': process.env.STRIPE_BILLING_EMAIL || '',

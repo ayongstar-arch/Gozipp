@@ -39,7 +39,8 @@ global.fetch = async (url, init) => {
   const run = () => {
     if (init.method === 'POST' && path === '/payment_intents') {
       assert.equal(form['payment_method_data[billing_details][email]'], 'billing@example.com');
-      assert.equal(form['payment_method_types[]'], 'promptpay');
+      assert.equal(form['allowed_payment_method_types[]'], 'promptpay');
+      assert.equal(form['payment_method_types[]'], undefined); // Stripe refuses the old name
       const i = {
         id: `pi_${randomUUID().replace(/-/g, '')}`, object: 'payment_intent', amount: +form.amount, amount_received: 0, currency: form.currency,
         status: 'requires_action', metadata: { payment_ref: form['metadata[payment_ref]'] },
@@ -260,7 +261,7 @@ db('answer lost: pressing again finishes the same refund; refused: nothing chang
   assert.deepEqual([refundsOf(b).length, await days(b.p)], [1, 0]);
 
   const c = await paid();
-  await assert.rejects(during((m, path) => (m === 'POST' && path === '/refunds' ? 400 : undefined), () => refund(c)), status(400, /ไม่รับคำขอ/));
+  await assert.rejects(during((m, path) => (m === 'POST' && path === '/refunds' ? 400 : undefined), () => refund(c)), status(400, /ไม่รับคำขอ.*refused/));
   assert.deepEqual([(await row(c.paymentRef)).status, await days(c.p)], ['CONFIRMED', 14]);
 });
 
