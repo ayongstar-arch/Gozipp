@@ -44,7 +44,7 @@ const PassModal: React.FC<{ onClose: () => void; initialPackageId?: string | nul
     void createQr(initialPackageId);
   });
 
-  // Days are added by the server only after the bank / Omise confirms; the app never adds them itself.
+  // Days are added by the server only after the payment provider confirms; the app never adds them itself.
   const check = useCallback(async (silent: boolean) => {
     if (!payment) return;
     if (!silent) setBusy(true);
@@ -126,7 +126,7 @@ const PassModal: React.FC<{ onClose: () => void; initialPackageId?: string | nul
           </>
         ) : (
           <div className="flex flex-col items-center text-center">
-            {/* Issued by the API: own-account PromptPay QR or Omise charge QR */}
+            {/* Issued by the API: own-account PromptPay QR or the payment gateway's QR */}
             <img src={payment.qrImageUrl} alt="PromptPay QR Code" className="w-56 h-56 object-contain border border-slate-200 rounded-2xl p-2" />
             <div className="mt-3 text-3xl font-black text-slate-900">
               {payment.amount.toFixed(2)} <span className="text-base text-slate-600">{t('บาท')}</span>
@@ -134,6 +134,17 @@ const PassModal: React.FC<{ onClose: () => void; initialPackageId?: string | nul
             <div className="text-xs text-emerald-700 font-bold mb-1">
               +{payment.passDays} {t('วัน')} {t('เมื่อยืนยันการโอนแล้ว')}
             </div>
+            {payment.payeeName && (
+              <p className="my-2 w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm leading-relaxed text-slate-700">
+                {t('ชื่อผู้รับเงินในแอปธนาคารคือ')}<br />
+                <b className="text-slate-900">{payment.payeeName}</b>
+              </p>
+            )}
+            {payment.expiresAt && (
+              <p className="text-sm text-slate-600">
+                {t('กรุณาชำระก่อนเวลา')} {new Date(payment.expiresAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+              </p>
+            )}
             <div className="text-xs font-mono text-slate-500 mb-4">{payment.paymentRef}</div>
             <button onClick={saveQr}
               className="w-full py-3 rounded-xl font-bold text-xs text-slate-800 bg-slate-100 border border-slate-300 flex items-center justify-center gap-2 mb-2">

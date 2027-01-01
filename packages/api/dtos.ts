@@ -1,6 +1,6 @@
 import { TOPUP_PACKAGE_IDS } from './payments/topup-packages';
 import { MAX_DAYS_PER_REDEEM, PASS_PACKAGE_LIMITS } from './payments/pass-packages';
-import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, MaxLength, IsIn, IsInt, IsUUID, NotEquals } from 'class-validator';
+import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, MaxLength, IsIn, IsInt, IsUUID, NotEquals, IsEmail } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
 
@@ -587,6 +587,18 @@ export class AdminRefundDto {
 
   @IsString()
   @IsNotEmpty()
+  reason: string;
+}
+
+export class AdminPaymentRefundDto {
+  /** The customer's own address: Stripe asks there for the bank account to pay back to. */
+  @IsEmail()
+  @MaxLength(254)
+  email: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
   reason: string;
 }
 

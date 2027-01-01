@@ -43,6 +43,9 @@ export interface TopupPayment {
   qrImageUrl: string;
   /** Set when the payment buys GOZIPP Pass days instead of points. */
   passDays?: number;
+  /** Receiver the banking app will show, when it is not GOZIPP itself. */
+  payeeName?: string | null;
+  expiresAt?: string | null;
 }
 
 export const createTopup = (packageId: string) =>
@@ -72,6 +75,8 @@ async function createPayment(path: string, body: Record<string, string | number>
     points: amount + (Number(data.bonusPoints) || 0),
     qrImageUrl: data.qrImageUrl,
     passDays: data.passDays,
+    payeeName: data.payeeName,
+    expiresAt: data.expiresAt,
   };
 }
 

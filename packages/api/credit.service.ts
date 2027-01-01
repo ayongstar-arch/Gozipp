@@ -8,10 +8,14 @@ import { PromotionService } from './promotion.service';
 import { signTransaction, verifyTransaction } from './common/utils/crypto';
 import { TOPUP_PACKAGES, findTopupPackage } from './payments/topup-packages';
 import { MAX_DAYS_PER_REDEEM, daysForPoints, passengerPassEnabled } from './payments/pass-packages';
-import { currentPointRate, grantPassDays, readPassPackages } from './passenger-pass.service';
+import { currentPointRate, grantPassDays, readPassPackages, takeBackPassDays } from './passenger-pass.service';
 import { PassengerPushService } from './passenger-push.service';
-import { normalizePromptPayId, promptPayQrDataUrl } from './payments/promptpay';
+import { normalizePromptPayId, promptPayQrDataUrl, qrDataUrl } from './payments/promptpay';
 import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
+import {
+  STRIPE_PAYEE_NAME, StripeError, StripePaymentIntent, StripeRefund, cancelStripeIntent, createStripePromptPay, refundStripeIntent,
+  retrieveStripeIntent, retrieveStripeRefund, stripeEnabled, stripeExpireMinutes, stripeKeyUsable, stripeSelected, verifyStripeWebhookSignature,
+} from './payments/stripe';
 
 const TABLE_WALLET = 'wallet';
 const TABLE_WALLET_TXN = 'wallet_transactions';
@@ -282,7 +286,7 @@ export class CreditService {
 
     if (idempotencyKey) {
       const existing = await this.dataSource.query(
-        `SELECT payment_ref, status, amount_baht, bonus_points, provider_name, payment_method, created_at
+        `SELECT payment_ref, status, amount_baht, bonus_points, provider_name, provider_payload, payment_method, created_at
          FROM ${TABLE_PAYMENT_TXN}
          WHERE passenger_id = $1 AND idempotency_key = $2
          LIMIT 1`,
@@ -291,11 +295,17 @@ export class CreditService {
       if (existing.length) {
         const row = existing[0];
         const payeeId = this.receivingPromptPayId();
-        const replayQr = row.status === 'PENDING' && row.provider_name === 'PROMPTPAY' && payeeId
-          ? await promptPayQrDataUrl(payeeId, Number(row.amount_baht))
-          : null;
+        const made = this.providerPayloadOf(row);
+        let replayQr: string | null = null;
+        if (row.status === 'PENDING') {
+          if (made.qrData) replayQr = await qrDataUrl(made.qrData);
+          else if (made.qrImageUrl) replayQr = made.qrImageUrl;
+          else if (row.provider_name === 'PROMPTPAY' && payeeId) replayQr = await promptPayQrDataUrl(payeeId, Number(row.amount_baht));
+        }
         return {
           qrImageUrl: replayQr,
+          payeeName: row.provider_name === 'STRIPE' ? STRIPE_PAYEE_NAME : null,
+          expiresAt: made.expiresAt ?? null,
           success: true,
           status: row.status,
           paymentRef: row.payment_ref,
@@ -313,8 +323,14 @@ export class CreditService {
 
     // Refuse before recording anything if we could not tell the passenger where to pay.
     const useOmise = omiseEnabled() && paymentMethod === 'PROMPTPAY';
+    const useStripe = stripeEnabled() && paymentMethod === 'PROMPTPAY';
+    // Stripe chosen but not usable (no key, or a test key in production): never fall back to another account silently.
+    if (stripeSelected() && !useStripe) {
+      this.logger.error('Payment refused: PAYMENT_PROVIDER=STRIPE but STRIPE_SECRET_KEY / STRIPE_BILLING_EMAIL are missing or not allowed here');
+      throw new ServiceUnavailableException('ระบบชำระเงินยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
+    }
     const promptpayId = this.receivingPromptPayId();
-    if (paymentMethod === 'PROMPTPAY' && !useOmise && !promptpayId) {
+    if (paymentMethod === 'PROMPTPAY' && !useOmise && !useStripe && !promptpayId) {
       this.logger.error('Top-up refused: PROMPTPAY_ID is missing or invalid and Omise is not enabled');
       throw new ServiceUnavailableException('ระบบเติมแต้มยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
     }
@@ -351,7 +367,7 @@ export class CreditService {
         if (!omise.qrImageUrl) throw new Error('Omise charge has no QR image');
         await this.dataSource.query(
           `UPDATE ${TABLE_PAYMENT_TXN} SET provider_name = 'OMISE', provider_payload = $2, updated_at = NOW() WHERE payment_ref = $1`,
-          [paymentRef, JSON.stringify({ chargeId: omise.chargeId })],
+          [paymentRef, JSON.stringify({ chargeId: omise.chargeId, qrImageUrl: omise.qrImageUrl, expiresAt: omise.expiresAt })],
         );
       } catch (err: any) {
         this.logger.error(`Omise charge creation failed for ${paymentRef}: ${err?.message || err}`);
@@ -360,8 +376,24 @@ export class CreditService {
       }
     }
 
-    let qrImageUrl = omise?.qrImageUrl ?? null;
-    if (!useOmise && paymentMethod === 'PROMPTPAY' && promptpayId) {
+    let stripe: Awaited<ReturnType<typeof createStripePromptPay>> | null = null;
+    if (useStripe) {
+      try {
+        stripe = await createStripePromptPay({ amountBaht: amount, paymentRef, passengerId });
+        if (!stripe.qrData) throw new Error('Stripe payment has no QR data');
+        await this.dataSource.query(
+          `UPDATE ${TABLE_PAYMENT_TXN} SET provider_name = 'STRIPE', provider_payload = $2, updated_at = NOW() WHERE payment_ref = $1`,
+          [paymentRef, JSON.stringify(stripe)],
+        );
+      } catch (err: any) {
+        this.logger.error(`Stripe payment creation failed for ${paymentRef}: ${err?.message || err}`);
+        await this.markPaymentFailed(paymentRef, 'stripe_create_failed');
+        throw new ServiceUnavailableException('ระบบชำระเงินขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง');
+      }
+    }
+
+    let qrImageUrl = omise?.qrImageUrl ?? (stripe?.qrData ? await qrDataUrl(stripe.qrData) : null);
+    if (!useOmise && !useStripe && paymentMethod === 'PROMPTPAY' && promptpayId) {
       qrImageUrl = await promptPayQrDataUrl(promptpayId, amount);
     }
 
@@ -374,6 +406,8 @@ export class CreditService {
       amount,
       bonusPoints: bonus,
       omise,
+      payeeName: stripe ? STRIPE_PAYEE_NAME : null,
+      expiresAt: stripe?.expiresAt ?? omise?.expiresAt ?? null,
       balance: await this.getBalance(passengerId),
       providerReady: this.isPaymentProviderReady(),
       providerConfiguredName: this.paymentProvider,
@@ -492,24 +526,24 @@ export class CreditService {
 
   /**
    * Passenger "I have paid" / status refresh. It NEVER credits points on the passenger's word.
-   * With Omise it asks Omise for the charge status and settles only a successful charge;
+   * With Omise / Stripe it asks the provider for the payment status and settles only a successful one;
    * otherwise the top-up stays PENDING until finance approves it in the admin console.
    */
   async confirmTopup(passengerId: string, paymentRef: string) {
     if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงการชำระเงิน');
     const rows = await this.dataSource.query(
-      `SELECT payment_ref, status, provider_name, provider_payload FROM ${TABLE_PAYMENT_TXN}
+      `SELECT payment_ref, status, provider_name, provider_payload, created_at FROM ${TABLE_PAYMENT_TXN}
         WHERE payment_ref = $1 AND passenger_id = $2 LIMIT 1`,
       [paymentRef, passengerId],
     );
     if (!rows.length) throw new BadRequestException('ไม่พบรหัสอ้างอิงการชำระเงินนี้');
     const row = rows[0];
 
-    if (row.status === 'PENDING' && row.provider_name === 'OMISE' && omiseEnabled()) {
+    if (row.status === 'PENDING' && this.checkableProviders().includes(row.provider_name)) {
       try {
-        await this.syncOmiseTopup(row);
+        await this.syncProviderPayment(row);
       } catch (err: any) {
-        this.logger.warn(`Omise status check failed for ${paymentRef}: ${err?.message || err}`);
+        this.logger.warn(`${row.provider_name} status check failed for ${paymentRef}: ${err?.message || err}`);
       }
     }
 
@@ -522,7 +556,7 @@ export class CreditService {
 
   /** Applies the charge state held by Omise to one pending top-up. Returns true when points were credited. */
   private async syncOmiseTopup(row: { payment_ref: string; provider_payload: any }): Promise<boolean> {
-    const chargeId = this.omiseChargeIdOf(row);
+    const chargeId = this.providerPayloadOf(row).chargeId;
     if (!chargeId) return false;
     const charge = await retrieveCharge(chargeId);
     if (charge.status === 'successful' && charge.paid) {
@@ -535,22 +569,55 @@ export class CreditService {
     return false;
   }
 
-  /** Recovers top-ups whose webhook never arrived. QR codes live 24 h at most, so 3 days is ample. */
-  async reconcilePendingOmiseTopups(limit = 50): Promise<{ checked: number; settled: number }> {
-    if (!omiseEnabled()) return { checked: 0, settled: 0 };
+  /** Same for Stripe. A QR past its time is cancelled at Stripe first, so it can no longer take money. */
+  private async syncStripePayment(row: { payment_ref: string; provider_payload: any; created_at?: any }): Promise<boolean> {
+    const { intentId } = this.providerPayloadOf(row);
+    if (!intentId) return false;
+    let intent = await retrieveStripeIntent(intentId);
+    const expired = row.created_at && Date.now() - new Date(row.created_at).getTime() > stripeExpireMinutes() * 60_000;
+    if (intent.status === 'requires_action' && expired) intent = await cancelStripeIntent(intentId);
+    return this.applyStripeIntent(intent, row.payment_ref);
+  }
+
+  /** Returns true when this call delivered the purchase. */
+  private async applyStripeIntent(intent: StripePaymentIntent, paymentRef: string): Promise<boolean> {
+    if (intent.status === 'succeeded') {
+      const result: any = await this.settleStripeIntent(intent);
+      return !result.alreadyConfirmed;
+    }
+    // A failed PromptPay attempt goes back to requires_payment_method; its QR is dead.
+    if (intent.status === 'canceled' || intent.status === 'requires_payment_method') {
+      await this.markPaymentFailed(paymentRef, intent.status);
+    }
+    return false;
+  }
+
+  /** Providers whose payments can be looked up now, even if new payments use another one. */
+  private checkableProviders(): string[] {
+    return [...(omiseEnabled() ? ['OMISE'] : []), ...(stripeKeyUsable() ? ['STRIPE'] : [])];
+  }
+
+  private syncProviderPayment(row: any): Promise<boolean> {
+    return row.provider_name === 'STRIPE' ? this.syncStripePayment(row) : this.syncOmiseTopup(row);
+  }
+
+  /** Recovers payments whose webhook never arrived. QR codes live 24 h at most, so 3 days is ample. */
+  async reconcilePendingPayments(limit = 50): Promise<{ checked: number; settled: number }> {
+    const providers = this.checkableProviders();
+    if (!providers.length) return { checked: 0, settled: 0 };
     const rows: any[] = await this.dataSource.query(
-      `SELECT payment_ref, provider_payload FROM ${TABLE_PAYMENT_TXN}
-        WHERE status = 'PENDING' AND provider_name = 'OMISE'
+      `SELECT payment_ref, provider_payload, provider_name, created_at FROM ${TABLE_PAYMENT_TXN}
+        WHERE status = 'PENDING' AND provider_name = ANY($2)
           AND created_at < NOW() - INTERVAL '2 minutes'
           AND created_at > NOW() - INTERVAL '3 days'
         ORDER BY updated_at ASC
         LIMIT $1`,
-      [limit],
+      [limit, providers],
     );
     let settled = 0;
     for (const row of rows) {
       try {
-        if (await this.syncOmiseTopup(row)) settled++;
+        if (await this.syncProviderPayment(row)) settled++;
       } catch (err: any) {
         this.logger.error(`Top-up ${row.payment_ref} could not be reconciled: ${err?.message || err}`);
       }
@@ -563,12 +630,12 @@ export class CreditService {
     return { checked: rows.length, settled };
   }
 
-  private omiseChargeIdOf(row: any): string | null {
+  private providerPayloadOf(row: any): Record<string, any> {
     try {
       const p = typeof row.provider_payload === 'string' ? JSON.parse(row.provider_payload) : row.provider_payload;
-      return p?.chargeId || null;
+      return p || {};
     } catch {
-      return null;
+      return {};
     }
   }
 
@@ -587,6 +654,24 @@ export class CreditService {
     if (!(charge.status === 'successful' && charge.paid) || (charge.currency || '').toLowerCase() !== 'thb') {
       throw new BadRequestException('Omise charge is not a successful THB payment');
     }
+    return this.settleProviderPayment({ provider: 'OMISE', idKey: 'chargeId', id: charge.id, paymentRef, satang: charge.amount });
+  }
+
+  /** Delivers a purchase for a PaymentIntent that Stripe itself reports as paid. */
+  async settleStripeIntent(intent: StripePaymentIntent) {
+    const paymentRef = intent.metadata?.payment_ref;
+    if (!paymentRef) throw new BadRequestException('Stripe payment has no payment_ref');
+    if (intent.status !== 'succeeded' || (intent.currency || '').toLowerCase() !== 'thb') {
+      throw new BadRequestException('Stripe payment is not a successful THB payment');
+    }
+    return this.settleProviderPayment({ provider: 'STRIPE', idKey: 'intentId', id: intent.id, paymentRef, satang: intent.amount_received });
+  }
+
+  /** Idempotent and amount-checked. A payment that arrives after its row was marked FAILED is still delivered. */
+  private async settleProviderPayment(p: {
+    provider: 'OMISE' | 'STRIPE'; idKey: 'chargeId' | 'intentId'; id: string; paymentRef: string; satang: number;
+  }) {
+    const { paymentRef } = p;
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -594,22 +679,22 @@ export class CreditService {
       const rows = await queryRunner.query(`SELECT * FROM ${TABLE_PAYMENT_TXN} WHERE payment_ref = $1 FOR UPDATE`, [paymentRef]);
       if (!rows.length) throw new BadRequestException(`Unknown payment_ref ${paymentRef}`);
       const payment = rows[0];
-      if (payment.status === 'CONFIRMED') {
+      if (payment.status !== 'PENDING' && payment.status !== 'FAILED') { // delivered already, possibly refunded since
         await queryRunner.commitTransaction();
         return { success: true, alreadyConfirmed: true, paymentRef };
       }
-      if (this.omiseChargeIdOf(payment) !== charge.id) {
-        throw new BadRequestException(`Charge ${charge.id} does not belong to ${paymentRef}`);
+      if (this.providerPayloadOf(payment)[p.idKey] !== p.id) {
+        throw new BadRequestException(`${p.provider} payment ${p.id} does not belong to ${paymentRef}`);
       }
       const amount = Number(payment.amount_baht);
-      if (Math.round(amount * 100) !== charge.amount) {
-        this.logger.error(`OMISE_AMOUNT_MISMATCH ${paymentRef} expected=${amount} got=${charge.amount / 100}`);
+      if (Math.round(amount * 100) !== p.satang) {
+        this.logger.error(`${p.provider}_AMOUNT_MISMATCH ${paymentRef} expected=${amount} got=${p.satang / 100}`);
         throw new BadRequestException('Paid amount does not match the top-up');
       }
       const bonus = Number(payment.bonus_points || 0);
       const totalPoints = await this.settlePayment(
         queryRunner, payment, amount, bonus, paymentRef, 'PROMPTPAY',
-        { provider: 'OMISE', chargeId: charge.id, settledAt: new Date().toISOString() }, null,
+        { provider: p.provider, [p.idKey]: p.id, settledAt: new Date().toISOString() }, null,
       );
       await queryRunner.query(
         `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'CONFIRMED', confirmed_at = NOW(), updated_at = NOW() WHERE payment_ref = $1`,
@@ -617,7 +702,7 @@ export class CreditService {
       );
       await queryRunner.commitTransaction();
       this.notifyPaymentConfirmed(payment, paymentRef, totalPoints);
-      this.logger.log(`Top-up ${paymentRef} settled via Omise ${charge.id} (+${totalPoints} pts)`);
+      this.logger.log(`Top-up ${paymentRef} settled via ${p.provider} ${p.id} (+${totalPoints} pts)`);
       return { success: true, paymentRef, totalPoints };
     } catch (err) {
       await queryRunner.rollbackTransaction();
@@ -649,6 +734,135 @@ export class CreditService {
       await this.markPaymentFailed(charge.metadata.payment_ref, charge.status);
     }
     return { received: true, status: charge.status };
+  }
+
+  /** POST /credit/webhook/stripe: signature-checked, then re-fetched from Stripe before acting. */
+  async handleStripeWebhook(rawBody: Buffer | undefined, signature?: string) {
+    if (!verifyStripeWebhookSignature(rawBody, signature)) throw new BadRequestException('Invalid Stripe webhook signature');
+    let event: any;
+    try {
+      event = JSON.parse((rawBody as Buffer).toString('utf8'));
+    } catch {
+      throw new BadRequestException('Invalid webhook body');
+    }
+    const object = event?.data?.object;
+    if (['payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled'].includes(event?.type)) {
+      // Other products on the same Stripe account have no payment_ref of ours.
+      if (!object?.metadata?.payment_ref) return { received: true, ignored: 'not_ours' };
+      const intent = await retrieveStripeIntent(String(object.id)); // authoritative state, not the webhook body
+      await this.applyStripeIntent(intent, intent.metadata?.payment_ref || object.metadata.payment_ref);
+      return { received: true, status: intent.status };
+    }
+    if (['refund.created', 'refund.updated', 'refund.failed'].includes(event?.type)) {
+      const refund = await retrieveStripeRefund(String(object?.id));
+      return { received: true, status: await this.applyStripeRefund(refund) };
+    }
+    return { received: true, ignored: event?.type || 'unknown' };
+  }
+
+  /**
+   * Finance refunds one Stripe pass purchase in full and its days are taken back. Money first, days second:
+   * if the answer from Stripe is lost the row stays REFUNDING, and pressing refund again cannot pay twice.
+   */
+  async adminRefundPayment(p: { paymentRef: string; email: string; reason: string; adminActor: string }) {
+    const row = await this.withPaymentLock(`payment_ref = $1`, p.paymentRef, async (runner, payment) => {
+      if (payment.provider_name !== 'STRIPE' || !payment.pass_days) {
+        throw new BadRequestException('คืนเงินผ่านระบบได้เฉพาะการซื้อ GOZIPP Pass ที่ชำระผ่าน Stripe');
+      }
+      if (!['CONFIRMED', 'REFUNDING', 'REFUND_FAILED'].includes(payment.status)) {
+        throw new BadRequestException(payment.status === 'REFUNDED' ? 'รายการนี้คืนเงินไปแล้ว' : 'รายการนี้ยังไม่ได้รับชำระเงิน จึงคืนเงินไม่ได้');
+      }
+      await runner.query(
+        `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'REFUNDING', provider_payload = provider_payload || $2::jsonb, updated_at = NOW() WHERE payment_ref = $1`,
+        [p.paymentRef, JSON.stringify({ refundRequest: { by: p.adminActor, reason: p.reason, at: new Date().toISOString() } })],
+      );
+      return payment;
+    });
+    if (!row) throw new BadRequestException('ไม่พบรายการชำระเงินนี้');
+
+    let refund: StripeRefund;
+    try {
+      refund = await refundStripeIntent({ intentId: String(this.providerPayloadOf(row).intentId || ''), paymentRef: p.paymentRef, email: p.email });
+    } catch (err: any) {
+      this.logger.error(`Refund of ${p.paymentRef} failed: ${err?.message || err}`);
+      if (!(err instanceof StripeError && err.definite)) {
+        throw new ServiceUnavailableException('ยังไม่ทราบผลจาก Stripe กรุณากดคืนเงินอีกครั้ง ระบบจะไม่คืนเงินซ้ำ');
+      }
+      await this.dataSource.query(
+        `UPDATE ${TABLE_PAYMENT_TXN} SET status = $2, updated_at = NOW() WHERE payment_ref = $1 AND status = 'REFUNDING'`,
+        [p.paymentRef, row.status === 'REFUND_FAILED' ? 'REFUND_FAILED' : 'CONFIRMED'],
+      );
+      throw new BadRequestException('Stripe ไม่รับคำขอคืนเงินนี้ กรุณาตรวจสอบยอดเงินคงเหลือและรายการใน Stripe Dashboard');
+    }
+    const status = await this.applyStripeRefund(refund);
+    return {
+      success: status === 'REFUNDED',
+      paymentRef: p.paymentRef,
+      status,
+      refundStatus: refund.status,
+      message: refund.status === 'succeeded'
+        ? `คืนเงิน ${p.paymentRef} สำเร็จ และหักวันใช้งานแล้ว`
+        : `ส่งคำขอคืนเงินแล้ว และหักวันใช้งานแล้ว Stripe จะส่งอีเมลขอเลขบัญชีจากลูกค้า`,
+    };
+  }
+
+  /** Applies a refund held by Stripe, whether it was made here or in the Stripe Dashboard. Safe to repeat. */
+  private async applyStripeRefund(refund: StripeRefund): Promise<string> {
+    if (!refund.payment_intent) return 'IGNORED';
+    const status = await this.withPaymentLock(
+      `provider_name = 'STRIPE' AND provider_payload->>'intentId' = $1`, refund.payment_intent,
+      async (runner, payment) => {
+        const save = async (next: string, extra: object) => {
+          await runner.query(
+            `UPDATE ${TABLE_PAYMENT_TXN} SET status = $2, provider_payload = provider_payload || $3::jsonb, updated_at = NOW() WHERE payment_ref = $1`,
+            [payment.payment_ref, next, JSON.stringify(extra)],
+          );
+          return next;
+        };
+        const entry = { id: refund.id, status: refund.status, amountBaht: refund.amount / 100 };
+        const ended = refund.status === 'failed' || refund.status === 'canceled';
+        if (refund.amount < Math.round(Number(payment.amount_baht) * 100)) {
+          this.logger.warn(`Partial Stripe refund on ${payment.payment_ref}: days are unchanged, staff must decide`);
+          return save(payment.status, { partialRefund: entry });
+        }
+        if (ended) {
+          // A late event about an earlier attempt must not undo a newer refund.
+          const current = this.providerPayloadOf(payment).refund?.id;
+          if (!['REFUNDING', 'REFUNDED', 'REFUND_FAILED'].includes(payment.status) || (current && current !== refund.id)) return payment.status;
+          this.logger.error(`Stripe refund ${refund.id} for ${payment.payment_ref} ended as ${refund.status}; the customer has not been paid back`);
+          return save('REFUND_FAILED', { refund: entry });
+        }
+        const delivered = !['PENDING', 'FAILED'].includes(payment.status);
+        if (delivered && payment.pass_days) {
+          await takeBackPassDays(runner, {
+            passengerId: payment.passenger_id,
+            days: Number(payment.pass_days),
+            referenceId: `REFUND-${payment.payment_ref}`, // once per purchase, however many attempts the refund needs
+            note: `คืนเงิน ${payment.payment_ref}`,
+            actor: this.providerPayloadOf(payment).refundRequest?.by || 'STRIPE',
+          });
+        }
+        return save('REFUNDED', { refund: entry });
+      });
+    return status ?? 'IGNORED';
+  }
+
+  /** Runs `work` in a transaction that holds one payment row. Null when there is no such row. */
+  private async withPaymentLock<T>(where: string, value: string, work: (runner: any, payment: any) => Promise<T>): Promise<T | null> {
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      const [payment] = await runner.query(`SELECT * FROM ${TABLE_PAYMENT_TXN} WHERE ${where} LIMIT 1 FOR UPDATE`, [value]);
+      const result = payment ? await work(runner, payment) : null;
+      await runner.commitTransaction();
+      return result;
+    } catch (err) {
+      await runner.rollbackTransaction();
+      throw err;
+    } finally {
+      await runner.release();
+    }
   }
 
   /** Delivers what was paid for: pass days when the payment row says so, otherwise wallet points. */
@@ -1078,7 +1292,7 @@ export class CreditService {
       const rows = await this.dataSource.query(
         `SELECT pt.payment_ref, pt.passenger_id, p.name AS passenger_name, p.phone AS passenger_phone,
                 pt.provider_name, pt.payment_method, pt.amount_baht, pt.bonus_points, pt.pass_package_id, pt.pass_days, pt.status,
-                pt.created_at, pt.confirmed_at
+                pt.created_at, pt.confirmed_at, pt.provider_payload->'refund'->>'status' AS refund_status
          FROM ${TABLE_PAYMENT_TXN} pt
          LEFT JOIN passengers p ON p.id = pt.passenger_id
          ${whereClause}
@@ -1099,6 +1313,7 @@ export class CreditService {
         passPackageId: r.pass_package_id ?? null,
         passDays: Number(r.pass_days) || 0,
         status: r.status,
+        refundStatus: r.refund_status ?? null,
         createdAt: r.created_at,
         confirmedAt: r.confirmed_at,
       }));
@@ -1109,6 +1324,22 @@ export class CreditService {
 
   async adminVerifyTopup(paymentRef: string, adminActor: string, note?: string) {
     if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงรายการเติมเงิน');
+    // Stripe money can be checked, so nobody approves it by hand: this button asks Stripe again instead.
+    const [known] = await this.dataSource.query(
+      `SELECT passenger_id, payment_ref, status, provider_name, provider_payload, created_at FROM ${TABLE_PAYMENT_TXN} WHERE payment_ref = $1`,
+      [paymentRef],
+    );
+    if (known?.provider_name === 'STRIPE') {
+      if (known.status === 'PENDING' || known.status === 'FAILED') {
+        await this.syncStripePayment(known).catch((err: any) => {
+          this.logger.error(`Stripe check of ${paymentRef} failed: ${err?.message || err}`);
+          throw new ServiceUnavailableException('ตรวจสอบกับ Stripe ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+        });
+      }
+      const { status } = await this.getTopupStatus(known.passenger_id, paymentRef);
+      if (status !== 'CONFIRMED') throw new BadRequestException('Stripe ยังไม่ได้รับเงินรายการนี้ จึงอนุมัติไม่ได้');
+      return { success: true, paymentRef, balance: await this.getBalance(known.passenger_id), message: `Stripe ยืนยันการชำระเงิน ${paymentRef} แล้ว` };
+    }
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();

@@ -150,6 +150,8 @@ export const EN: Record<string, string> = {
   'ชำระด้วยพร้อมเพย์': 'Pay with PromptPay',
   'วัน': 'days',
   'เมื่อยืนยันการโอนแล้ว': 'once the payment is confirmed',
+  'ชื่อผู้รับเงินในแอปธนาคารคือ': 'Your banking app will show the receiver as',
+  'กรุณาชำระก่อนเวลา': 'Please pay before',
   'ช่วงทดลองใช้ฟรี': 'Free trial',
   'ใช้ได้ถึง': 'Valid until',
   'ใกล้หมดแล้ว ซื้อเพิ่มได้เลย วันเดิมไม่หาย': 'Ending soon. Buy more now and keep your remaining days.',

@@ -39,5 +39,7 @@ export function promptPayPayload(rawId: string, amountBaht: number): string {
   return body + crc16(body);
 }
 
-export const promptPayQrDataUrl = (id: string, amountBaht: number): Promise<string> =>
-  QRCode.toDataURL(promptPayPayload(id, amountBaht), { width: 512, margin: 2, errorCorrectionLevel: 'M' });
+export const qrDataUrl = (text: string): Promise<string> =>
+  QRCode.toDataURL(text, { width: 512, margin: 2, errorCorrectionLevel: 'M' });
+
+export const promptPayQrDataUrl = (id: string, amountBaht: number): Promise<string> => qrDataUrl(promptPayPayload(id, amountBaht));

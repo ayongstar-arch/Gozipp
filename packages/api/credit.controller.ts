@@ -65,6 +65,16 @@ export class CreditController {
     return this.creditService.handleOmiseWebhook(req.rawBody, signature, timestamp);
   }
 
+  /**
+   * Stripe webhook. Register https://<api-host>/api/v1/credit/webhook/stripe in the Stripe Dashboard with the events
+   * payment_intent.succeeded / payment_failed / canceled and refund.created / updated / failed.
+   */
+  @Post('webhook/stripe')
+  @HttpCode(200)
+  async stripeWebhook(@Req() req: any, @Headers('stripe-signature') signature: string) {
+    return this.creditService.handleStripeWebhook(req.rawBody, signature);
+  }
+
   @Post('webhook')
   async paymentWebhook(@Body() payload: any, @Headers('x-signature') signature: string) {
     this.logger.log(`Received Payment Webhook: ${JSON.stringify(payload)}`);

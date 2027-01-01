@@ -16,6 +16,7 @@ import {
   DailyCloseDto,
   CreateInviteCodeDto,
   AdminRefundDto,
+  AdminPaymentRefundDto,
   AdminAdjustPointsDto,
   UpdatePassengerStatusDto,
   ResolveSupportTicketDto,
@@ -590,6 +591,32 @@ export class AdminController {
       metadata: { action: 'REJECT_TOPUP', reason: body?.reason },
       ipAddress: req.ip,
     });
+    return result;
+  }
+
+  @Post('finance/topups/:paymentRef/refund')
+  @Roles('ADMIN', 'FINANCE', 'SUPER_ADMIN')
+  async refundAdminPayment(
+    @Param('paymentRef') paymentRef: string,
+    @Body() body: AdminPaymentRefundDto,
+    @Req() req: any,
+  ) {
+    const actor = req.user?.username || req.user?.id || 'ADMIN';
+    const audit = (action: string) => this.auditLogService.log(
+      {
+        actorId: req.user?.id,
+        actorRole: this.actorRole(req),
+        action: AdminAction.WALLET_ADJUSTMENT,
+        resourceType: 'PAYMENT_TOPUP',
+        resourceId: paymentRef,
+        metadata: { action, reason: body.reason },
+        ipAddress: req.ip,
+      },
+      { failClosed: true },
+    );
+    await audit('REFUND_PAYMENT_REQUESTED'); // before any money moves
+    const result = await this.creditService.adminRefundPayment({ paymentRef, email: body.email, reason: body.reason, adminActor: actor });
+    await audit(`REFUND_PAYMENT_${result.status}`);
     return result;
   }
 

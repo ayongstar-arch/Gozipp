@@ -28,6 +28,7 @@ import PassOverviewPanel from './PassOverviewPanel';
 import PointOfferForm from './PointOfferForm';
 import ReferralReportPanel from './ReferralReportPanel';
 import DriverRewardsPanel from './DriverRewardsPanel';
+import RefundPaymentModal from './RefundPaymentModal';
 import { useAdminStore } from '@/stores/adminStore';
 
 interface LedgerEntry {
@@ -73,6 +74,8 @@ interface TopupItem {
   passPackageId?: string | null;
   passDays?: number;
   status: string;
+  /** What Stripe says about the refund; requires_action = waiting for the customer's bank account. */
+  refundStatus?: string | null;
   createdAt: string;
   confirmedAt?: string | null;
 }
@@ -112,7 +115,8 @@ export default function FinancePromotionsPanel() {
   const [driverReferralPoints, setDriverReferralPoints] = useState<number>(0);
   const [savingReferral, setSavingReferral] = useState(false);
 
-  const [topupStatusFilter, setTopupStatusFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED' | 'FAILED'>('ALL');
+  const [topupStatusFilter, setTopupStatusFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REFUND'>('ALL');
+  const [refundItem, setRefundItem] = useState<TopupItem | null>(null);
   const [topupSearch, setTopupSearch] = useState('');
   const [verifyModal, setVerifyModal] = useState<{ item: TopupItem; note: string; busy: boolean } | null>(null);
 
@@ -186,7 +190,7 @@ export default function FinancePromotionsPanel() {
   const filteredTopups = useMemo(() => {
     const q = topupSearch.trim().toLowerCase();
     return topups.filter((t) => {
-      if (topupStatusFilter !== 'ALL' && t.status !== topupStatusFilter) return false;
+      if (topupStatusFilter === 'REFUND' ? !t.status.startsWith('REFUND') : topupStatusFilter !== 'ALL' && t.status !== topupStatusFilter) return false;
       if (!q) return true;
       return (
         t.paymentRef.toLowerCase().includes(q) ||
@@ -593,7 +597,7 @@ export default function FinancePromotionsPanel() {
                 <span>{passOn ? 'รายการชำระเงินซื้อ GOZIPP Pass' : 'รายการแจ้งเติมแต้ม PromptPay'} ({filteredTopups.length})</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                รายการที่โอนผ่าน PromptPay / Omise — อนุมัติแล้วระบบจะเพิ่มวันใช้งานให้ผู้โดยสารอัตโนมัติ
+                รายการ Stripe / Omise ยืนยันอัตโนมัติ ส่วนการโอนเข้าบัญชีตรงต้องอนุมัติก่อน ระบบจึงจะเพิ่มวันใช้งาน
               </p>
             </div>
 
@@ -609,7 +613,7 @@ export default function FinancePromotionsPanel() {
                 />
               </div>
               <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-white/10 text-[11px] font-semibold">
-                {(['ALL', 'PENDING', 'CONFIRMED', 'FAILED'] as const).map((st) => (
+                {(['ALL', 'PENDING', 'CONFIRMED', 'FAILED', 'REFUND'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
@@ -620,7 +624,7 @@ export default function FinancePromotionsPanel() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    {st === 'ALL' ? 'ทั้งหมด' : st === 'PENDING' ? 'รอตรวจ' : st === 'CONFIRMED' ? 'สำเร็จ' : 'ล้มเหลว'}
+                    {st === 'ALL' ? 'ทั้งหมด' : st === 'PENDING' ? 'รอตรวจ' : st === 'CONFIRMED' ? 'สำเร็จ' : st === 'REFUND' ? 'คืนเงิน' : 'ล้มเหลว'}
                   </button>
                 ))}
               </div>
@@ -658,7 +662,9 @@ export default function FinancePromotionsPanel() {
                         <div className="font-semibold text-slate-200">{t.passengerName || 'ผู้โดยสาร GOZIPP'}</div>
                         <div className="text-[10px] font-mono text-slate-500">{t.passengerPhone || t.passengerId?.slice(0, 8)}</div>
                       </td>
-                      <td className="py-3 px-4 text-slate-300">{t.paymentMethod || t.providerName}</td>
+                      <td className="py-3 px-4 text-slate-300">
+                        {t.providerName === 'STRIPE' ? 'Stripe PromptPay' : t.paymentMethod || t.providerName}
+                      </td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400">
                         ฿{t.amountBaht.toLocaleString()}
                       </td>
@@ -683,11 +689,25 @@ export default function FinancePromotionsPanel() {
                               : 'bg-red-500/15 text-red-300'
                           }`}
                         >
-                          {t.status}
+                          {t.status === 'REFUNDED' ? (t.refundStatus === 'succeeded' ? 'คืนเงินแล้ว' : 'กำลังคืนเงิน') : t.status === 'REFUNDING' ? 'คืนเงินค้างอยู่' : t.status === 'REFUND_FAILED' ? 'คืนเงินไม่สำเร็จ' : t.status}
                         </span>
+                        {t.status === 'REFUNDED' && t.refundStatus && t.refundStatus !== 'succeeded' && (
+                          <div className="mt-1 text-[10px] text-amber-300">
+                            {t.refundStatus === 'requires_action' ? 'รอลูกค้าแจ้งเลขบัญชีทางอีเมล' : 'Stripe กำลังโอนคืน'}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {t.status === 'PENDING' ? (
+                        {t.providerName === 'STRIPE' && t.passPackageId && ['CONFIRMED', 'REFUNDING', 'REFUND_FAILED'].includes(t.status) ? (
+                          <button
+                            type="button"
+                            onClick={() => setRefundItem(t)}
+                            className="min-h-[34px] px-3 py-1.5 rounded-lg border border-rose-400/40 text-rose-300 hover:bg-rose-500/10 font-bold text-[11px] inline-flex items-center gap-1"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{t.status === 'CONFIRMED' ? 'คืนเงิน' : 'คืนเงินอีกครั้ง'}</span>
+                          </button>
+                        ) : t.status === 'PENDING' ? (
                           <button
                             type="button"
                             onClick={() =>
@@ -700,7 +720,7 @@ export default function FinancePromotionsPanel() {
                             className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{t.passPackageId ? 'อนุมัติเปิด Pass' : 'อนุมัติเติมเงิน'}</span>
+                            <span>{t.providerName === 'STRIPE' ? 'ตรวจกับ Stripe' : t.passPackageId ? 'อนุมัติเปิด Pass' : 'อนุมัติเติมเงิน'}</span>
                           </button>
                         ) : (
                           <span className="text-[11px] text-slate-500">เรียบร้อย</span>
@@ -1148,12 +1168,26 @@ export default function FinancePromotionsPanel() {
       )}
 
       {/* MODAL: Verify Pass Payment / Slip */}
+      {refundItem && (
+        <RefundPaymentModal
+          payment={refundItem}
+          onClose={() => setRefundItem(null)}
+          onDone={(message) => {
+            setRefundItem(null);
+            notify(message);
+            void loadData();
+          }}
+        />
+      )}
+
       {verifyModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-white">ยืนยันอนุมัติการชำระเงิน</h4>
+                <h4 className="text-base font-bold text-white">
+                  {verifyModal.item.providerName === 'STRIPE' ? 'ตรวจสอบการชำระเงินกับ Stripe' : 'ยืนยันอนุมัติการชำระเงิน'}
+                </h4>
                 <p className="text-xs font-mono text-emerald-400 mt-0.5">{verifyModal.item.paymentRef}</p>
               </div>
               <button
@@ -1185,6 +1219,9 @@ export default function FinancePromotionsPanel() {
               </div>
             </div>
 
+            {verifyModal.item.providerName === 'STRIPE' ? (
+              <p className="text-xs text-slate-300">ระบบจะเพิ่มวันใช้งานเฉพาะเมื่อ Stripe ยืนยันว่าได้รับเงินแล้ว</p>
+            ) : (
             <div>
               <label htmlFor="verify-slip-note" className="block text-xs font-semibold text-slate-300 mb-1.5">
                 หมายเหตุการตรวจสอบสลิป (ลง Audit Log)
@@ -1196,6 +1233,7 @@ export default function FinancePromotionsPanel() {
                 className="h-10 w-full rounded-xl border border-white/10 bg-slate-950 px-3 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
+            )}
 
             <div className="flex items-center gap-2 pt-1">
               <button
@@ -1204,7 +1242,9 @@ export default function FinancePromotionsPanel() {
                 onClick={() => void handleConfirmVerifyTopup()}
                 className="flex-1 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs disabled:opacity-50"
               >
-                {verifyModal.busy
+                {verifyModal.item.providerName === 'STRIPE'
+                  ? verifyModal.busy ? 'กำลังตรวจสอบ...' : 'ตรวจสอบตอนนี้'
+                  : verifyModal.busy
                   ? 'กำลังอนุมัติ...'
                   : verifyModal.item.passPackageId
                   ? `ยืนยันอนุมัติ (+${verifyModal.item.passDays} วัน)`

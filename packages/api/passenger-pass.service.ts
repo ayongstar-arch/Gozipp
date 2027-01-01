@@ -55,6 +55,34 @@ export async function grantPassDays(
   return true;
 }
 
+/**
+ * Takes days back from the end of the pass; the expiry never moves into the past. Runs in the caller's
+ * transaction. 'repeated' = this referenceId was already applied, 'none' = there were no days left to take.
+ */
+export async function takeBackPassDays(
+  runner: Runner,
+  t: { passengerId: string; days: number; referenceId: string; note: string; actor: string },
+): Promise<'taken' | 'repeated' | 'none'> {
+  if (!Number.isInteger(t.days) || t.days <= 0) throw new Error(`Invalid pass days for ${t.referenceId}`);
+  await lockPass(runner, t.passengerId);
+  const [done] = await runner.query(`SELECT 1 FROM passenger_pass_grants WHERE reference_id = $1`, [t.referenceId]);
+  if (done) return 'repeated';
+  const [state] = await runner.query(
+    `INSERT INTO passenger_pass_grants (passenger_id, source, days, reference_id, starts_at, ends_at, note, created_by)
+     SELECT passenger_id, 'ADMIN', $2::int, $3, expires_at,
+            GREATEST(NOW(), expires_at + make_interval(days => $2::int)), $4, $5
+       FROM passenger_pass_state WHERE passenger_id = $1 AND expires_at > NOW()
+     RETURNING ends_at`,
+    [t.passengerId, -t.days, t.referenceId, t.note, t.actor],
+  );
+  if (!state) return 'none';
+  await runner.query(
+    `UPDATE passenger_pass_state SET expires_at = $2, updated_at = NOW() WHERE passenger_id = $1`,
+    [t.passengerId, state.ends_at],
+  );
+  return 'taken';
+}
+
 export interface PassPackage {
   id: string;
   name: string;
@@ -173,23 +201,9 @@ export class PassengerPassService {
       if (!passenger) throw new BadRequestException('ไม่พบข้อมูลผู้โดยสาร');
       if (a.days > 0) return grantPassDays(runner, { ...a, source: 'ADMIN', note: a.reason });
 
-      await lockPass(runner, a.passengerId);
-      const [done] = await runner.query(`SELECT 1 FROM passenger_pass_grants WHERE reference_id = $1`, [a.referenceId]);
-      if (done) return false;
-      const [state] = await runner.query(
-        `INSERT INTO passenger_pass_grants (passenger_id, source, days, reference_id, starts_at, ends_at, note, created_by)
-         SELECT passenger_id, 'ADMIN', $2::int, $3, expires_at,
-                GREATEST(NOW(), expires_at + make_interval(days => $2::int)), $4, $5
-           FROM passenger_pass_state WHERE passenger_id = $1 AND expires_at > NOW()
-         RETURNING ends_at`,
-        [a.passengerId, a.days, a.referenceId, a.reason, a.actor],
-      );
-      if (!state) throw new BadRequestException('ผู้โดยสารไม่มีวันใช้งานที่หักได้ (วันทดลองใช้หักไม่ได้)');
-      await runner.query(
-        `UPDATE passenger_pass_state SET expires_at = $2, updated_at = NOW() WHERE passenger_id = $1`,
-        [a.passengerId, state.ends_at],
-      );
-      return true;
+      const result = await takeBackPassDays(runner, { ...a, days: -a.days, note: a.reason });
+      if (result === 'none') throw new BadRequestException('ผู้โดยสารไม่มีวันใช้งานที่หักได้ (วันทดลองใช้หักไม่ได้)');
+      return result === 'taken';
     });
     return { success: true, applied, pass: await this.getStatus(a.passengerId) };
   }

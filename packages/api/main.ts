@@ -60,7 +60,7 @@ function validateProductionEnvironment() {
 async function bootstrap() {
   validateProductionEnvironment();
   const logger = new Logger('Bootstrap');
-  // rawBody: needed to verify payment webhook signatures (Omise) over the exact bytes received.
+  // rawBody: needed to verify payment webhook signatures (Omise, Stripe) over the exact bytes received.
   const app = await NestFactory.create(AppModule, { rawBody: true });
 
   // 0. Trust Proxy (Cloudflare / NGINX / AWS ALB reverse proxy client IP resolution)

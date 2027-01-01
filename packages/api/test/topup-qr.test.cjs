@@ -109,7 +109,7 @@ test('reconcile credits a paid charge whose webhook was lost, fails an expired o
       return { ok: true, json: async () => ({ id: `chrg_${k}`, object: 'charge', amount: 10000, currency: 'thb', status: { paid: 'successful', expired: 'expired', open: 'pending' }[k], paid: k === 'paid', metadata: { payment_ref: `TP-${k}` } }) };
     };
     try {
-      assert.deepEqual(await s.reconcilePendingOmiseTopups(), { checked: 4, settled: 1 });
+      assert.deepEqual(await s.reconcilePendingPayments(), { checked: 4, settled: 1 });
       assert.deepEqual(credited, [['p1', 'TP-paid']]);
       assert.deepEqual(failed, ['TP-expired']);
       assert.deepEqual(pushed, [['p1', 'TP-paid', 110]]);
