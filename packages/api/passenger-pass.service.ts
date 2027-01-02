@@ -422,20 +422,25 @@ export class PassengerPassService {
   }
 
   /** Passengers whose bought days end soon; each expiry date is handed out once. */
-  async claimExpiryReminders(limit = 100): Promise<string[]> {
+  async claimExpiryReminders(limit = 100): Promise<{ passengerId: string; onTrial: boolean }[]> {
     if (!passengerPassEnabled()) return [];
+    // The trial lives on passengers.created_at, so a passenger who never got extra days may have no state row yet.
     const rows = await this.dataSource.query(
       `WITH due AS (
-         SELECT passenger_id FROM passenger_pass_state
-          WHERE expires_at > NOW() AND expires_at <= NOW() + make_interval(hours => ${PASS_RULES.remindHoursBefore})
-            AND reminded_for IS DISTINCT FROM expires_at
-          LIMIT $1 FOR UPDATE SKIP LOCKED
+         SELECT p.id, e.ends_at, COALESCE(s.expires_at <= NOW(), TRUE) AS on_trial
+           FROM passengers p
+           LEFT JOIN passenger_pass_state s ON s.passenger_id = p.id
+           CROSS JOIN LATERAL (SELECT GREATEST(s.expires_at, ${TRIAL_END}) AS ends_at) e
+          WHERE e.ends_at > NOW() AND e.ends_at <= NOW() + make_interval(hours => ${PASS_RULES.remindHoursBefore})
+            AND s.reminded_for IS DISTINCT FROM e.ends_at
+          ORDER BY e.ends_at LIMIT $1
        ), claimed AS (
-         UPDATE passenger_pass_state s SET reminded_for = s.expires_at FROM due
-          WHERE s.passenger_id = due.passenger_id RETURNING s.passenger_id
-       ) SELECT passenger_id FROM claimed`,
+         INSERT INTO passenger_pass_state (passenger_id, reminded_for) SELECT id, ends_at FROM due
+         ON CONFLICT (passenger_id) DO UPDATE SET reminded_for = EXCLUDED.reminded_for
+         RETURNING passenger_id
+       ) SELECT d.id, d.on_trial FROM due d JOIN claimed c ON c.passenger_id = d.id`,
       [limit],
     );
-    return rows.map((r: any) => r.passenger_id);
+    return rows.map((r: any) => ({ passengerId: r.id, onTrial: Boolean(r.on_trial) }));
   }
 }

@@ -118,7 +118,7 @@ export default function SlipReviewCenter() {
         <button type="button" onClick={() => void load()} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 px-4 font-bold text-white hover:bg-white/5"><RefreshCw className="h-4 w-4" /> รีเฟรช</button>
       </header>
 
-      {summary && !summary.salesOpen && !picked && <p className="rounded-xl border border-white/15 bg-white/5 p-3 text-slate-200">ตอนนี้ปิดขายอยู่ เปิดขายและตั้งบัญชีรับเงินได้ที่เมนู “บัญชี & GOZIPP Pass” แท็บ “อนุมัติเติมเงิน”</p>}
+      {summary && !summary.salesOpen && !picked && <p className="rounded-xl border border-white/15 bg-white/5 p-3 text-slate-200">ตอนนี้ปิดขายอยู่ เปิดขายและตั้งบัญชีรับเงินได้ที่เมนู “บัญชี & GOZIPP Pass” แท็บ “รายการชำระเงินซื้อ Pass”</p>}
       {error && <p role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-red-200"><AlertTriangle className="h-5 w-5 shrink-0" /> {error}</p>}
       <div role="status" aria-live="polite">{notice && <p className="flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3 font-semibold text-emerald-200"><CheckCircle2 className="h-5 w-5 shrink-0" /> {notice}</p>}</div>
 

@@ -40,7 +40,7 @@ export class TopupReconcileWorker implements OnModuleInit, OnModuleDestroy {
       const { checked, settled } = await this.creditService.reconcilePendingPayments();
       if (settled) this.logger.log(`Recovered ${settled} payment(s) out of ${checked} pending`);
       if (this.passes && this.push) {
-        for (const id of await this.passes.claimExpiryReminders()) await this.push.notifyPassExpiring(id);
+        for (const r of await this.passes.claimExpiryReminders()) await this.push.notifyPassExpiring(r.passengerId, r.onTrial);
       }
     } catch (err: any) {
       this.logger.warn(`Top-up reconcile failed: ${err?.message || err}`);

@@ -55,9 +55,12 @@ export class PassengerPushService implements OnModuleDestroy {
       'เปิดแอป GOZIPP เพื่อดูเหตุผล');
   }
 
-  notifyPassExpiring(passengerId: string) {
+  notifyPassExpiring(passengerId: string, onTrial: boolean) {
     return this.send(passengerId, { type: 'PASS_EXPIRING' }, 'pass-expiring',
-      'GOZIPP Pass ใกล้หมด', 'วันใช้งานจะหมดภายใน 2 วัน ซื้อเพิ่มได้เลย วันเดิมไม่หาย');
+      onTrial ? 'ช่วงทดลองใช้ฟรีใกล้หมด' : 'GOZIPP Pass ใกล้หมด',
+      onTrial
+        ? 'วันทดลองจะหมดภายใน 2 วัน เปิดแอปเพื่อดูแพ็กเกจ GOZIPP Pass'
+        : 'วันใช้งานจะหมดภายใน 2 วัน ซื้อเพิ่มได้เลย วันเดิมไม่หาย');
   }
 
   private async send(

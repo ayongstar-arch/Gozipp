@@ -537,13 +537,33 @@ db('a pass ride never takes or returns points, whatever the driver side asks for
   assert.equal(await credits.getBalance(p), 95);
 });
 
+const reminder = async (p) => (await passes.claimExpiryReminders()).find((r) => r.passengerId === p);
 db('expiry reminder is claimed once per expiry date', async () => {
   const p = await newPassenger(40);
   await credits.settleOmiseCharge(chargeFor(await buy(p, 'MINI')));
-  assert.ok(!(await passes.claimExpiryReminders()).includes(p));
+  assert.ok(!(await reminder(p)));
   await ds.query(`UPDATE passenger_pass_state SET expires_at = NOW() + INTERVAL '1 day' WHERE passenger_id = $1`, [p]);
-  assert.ok((await passes.claimExpiryReminders()).includes(p));
-  assert.ok(!(await passes.claimExpiryReminders()).includes(p));
+  assert.ok((await reminder(p)));
+  assert.ok(!(await reminder(p)));
+});
+
+db('the free trial ending is reminded once, also for a passenger who never got extra days', async () => {
+  const [fresh, ending, over] = [await newPassenger(5), await newPassenger(13), await newPassenger(15)];
+  const first = await passes.claimExpiryReminders();
+  const of = (p) => first.find((r) => r.passengerId === p);
+  assert.equal(of(fresh), undefined);
+  assert.equal(of(over), undefined);
+  assert.equal(of(ending).onTrial, true);
+  assert.equal(await reminder(ending), undefined);
+  assert.equal((await passes.getStatus(ending)).onTrial, true); // the reminder itself changes no days
+
+  // Buying during the trial adds days after it: no trial reminder, then one for the pass.
+  const buyer = await newPassenger(13);
+  await credits.settleOmiseCharge(chargeFor(await buy(buyer, 'MINI')));
+  assert.equal(await reminder(buyer), undefined);
+  await ds.query(`UPDATE passenger_pass_state SET expires_at = NOW() + INTERVAL '40 hours' WHERE passenger_id = $1`, [buyer]);
+  assert.equal((await reminder(buyer)).onTrial, false);
+  assert.equal(await reminder(buyer), undefined);
 });
 
 db('requestRide: no points needed with days left; refused and not saved without', async () => {
