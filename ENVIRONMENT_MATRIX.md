@@ -117,6 +117,7 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 - Port 80 only serves ACME challenges and redirects to HTTPS (except `/health`, which stays reachable for ALB target groups).
 - `ALERT_WEBHOOK_URL` (optional, secret) is the staff chat: Telegram `https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<ID>`, or a Discord / Slack / Google Chat webhook. Used by `scripts/aws/verify-deploy.sh --alert` (outage, disk, backup) and by the API (`common/ops-alert.ts`: staff lockout, reused session, role or receiving-account change, 10 server errors in 5 minutes).
 - `GATEWAY_BIND` (optional, default `127.0.0.1`) is where nginx publishes 80/443. Visitors come through the Cloudflare tunnel; `0.0.0.0` reopens the direct way in.
+- `BACKUP_CERT_FILE` (optional, recommended) is the certificate `scripts/aws/backup-db.sh` encrypts for; `make-backup-key.sh` sets it from the owner's computer, where the private key stays. Without it backups are uploaded unencrypted, with a warning. `.env.backup` (written by `setup-backup-bucket.sh`, never given to a container) names the separate backup bucket and its key.
 
 ## Container sizing (docker-compose.aws.yml)
 
