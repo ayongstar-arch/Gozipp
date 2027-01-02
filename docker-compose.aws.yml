@@ -206,8 +206,10 @@ services:
     container_name: gozipp-gateway
     restart: always
     ports:
-      - "80:80"
-      - "443:443"
+      # Visitors arrive through the Cloudflare tunnel, which reaches the apps directly. Published on the server
+      # itself only, so nobody can go around Cloudflare. GATEWAY_BIND=0.0.0.0 is the way back.
+      - "${GATEWAY_BIND:-127.0.0.1}:80:80"
+      - "${GATEWAY_BIND:-127.0.0.1}:443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro

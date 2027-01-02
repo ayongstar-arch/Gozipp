@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { noteServerError } from '../ops-alert';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -41,6 +42,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
 
     // Log the error
+    noteServerError(status);
     if (status >= 500) {
       this.logger.error(
         `${request.method} ${request.url} ${status} - ${JSON.stringify(exception)}`,

@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { createHmac } from 'crypto';
 import { AuditLogEntity } from '../entities/audit-log.entity';
+import { alertSecurityEvent } from './ops-alert';
 
 /**
  * Typed admin action constants for consistent audit trail.
@@ -94,6 +95,7 @@ export class AuditLogService {
       await this.auditRepo.save(entry);
 
       this.logger.log(`Audit Log: ${data.action} - ${data.actorId || 'System'}`);
+      alertSecurityEvent(data);
       if (HIGH_RISK_SIEM_ACTIONS.has(data.action) || data.metadata?.severity === 'CRITICAL' || data.metadata?.severity === 'HIGH') {
         void this.dispatchSecurityAlert(data);
       }
@@ -134,6 +136,7 @@ export class AuditLogService {
       this.logger.log(
         `Admin Action: ${params.action} by ${params.actorId} (${params.actorRole}) on ${params.resourceType}:${params.resourceId}`,
       );
+      alertSecurityEvent(params);
       if (HIGH_RISK_SIEM_ACTIONS.has(params.action)) {
         void this.dispatchSecurityAlert(params);
       }

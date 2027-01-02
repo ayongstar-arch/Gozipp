@@ -115,7 +115,8 @@ Next.js compiles server rewrites and every `NEXT_PUBLIC_*` value into the bundle
 - `scripts/aws/renew-tls.sh` runs `certbot renew` and reloads nginx; install it as a daily cron job.
 - `data/letsencrypt`, `data/certbot-webroot` and `data/nginx-tls` are gitignored host directories bind-mounted into the gateway container.
 - Port 80 only serves ACME challenges and redirects to HTTPS (except `/health`, which stays reachable for ALB target groups).
-- `ALERT_WEBHOOK_URL` (optional) receives a JSON `{"text": "..."}` POST from `scripts/aws/verify-deploy.sh --alert` when any check fails.
+- `ALERT_WEBHOOK_URL` (optional, secret) is the staff chat: Telegram `https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<ID>`, or a Discord / Slack / Google Chat webhook. Used by `scripts/aws/verify-deploy.sh --alert` (outage, disk, backup) and by the API (`common/ops-alert.ts`: staff lockout, reused session, role or receiving-account change, 10 server errors in 5 minutes).
+- `GATEWAY_BIND` (optional, default `127.0.0.1`) is where nginx publishes 80/443. Visitors come through the Cloudflare tunnel; `0.0.0.0` reopens the direct way in.
 
 ## Container sizing (docker-compose.aws.yml)
 
