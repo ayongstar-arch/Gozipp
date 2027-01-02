@@ -651,7 +651,7 @@ const ProfileView: React.FC = () => {
               </a>
 
               <a
-                href="mailto:support@gozipp.app"
+                href="mailto:gozippapp@gmail.com"
                 className="bg-slate-900/90 hover:bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-3">
@@ -660,7 +660,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('อีเมลสนับสนุน')}</span>
-                    <span className="text-xs text-slate-400">support@gozipp.app</span>
+                    <span className="text-xs text-slate-400">gozippapp@gmail.com</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />

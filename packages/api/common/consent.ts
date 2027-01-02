@@ -23,8 +23,8 @@ const logger = new Logger('Consent');
 let tableReady = false;
 
 export const consentRequired = () => process.env.CONSENT_REQUIRED !== 'false';
-const termsVersion = () => process.env.CONSENT_TERMS_VERSION || '2026-12-30';
-const privacyVersion = () => process.env.CONSENT_PRIVACY_VERSION || '2026-12-30';
+const termsVersion = () => process.env.CONSENT_TERMS_VERSION || '2027-01-02';
+const privacyVersion = () => process.env.CONSENT_PRIVACY_VERSION || '2027-01-02';
 
 export async function ensureConsentTable(query: QueryFn): Promise<void> {
   if (tableReady) return;

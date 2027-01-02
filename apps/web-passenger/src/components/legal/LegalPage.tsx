@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 
 /** Date of the published wording. The API records the same value with each consent (CONSENT_*_VERSION). */
-export const LEGAL_VERSION = '2026-12-30';
+export const LEGAL_VERSION = '2027-01-02';
 /** Change to true only once a lawyer has approved the text and every [ระบุ…] is filled in. */
 export const LEGAL_APPROVED: boolean = false;
 
@@ -37,7 +37,7 @@ export default function LegalPage({ title, other, children }: {
             </p>
           )}
           <h1 className="text-3xl font-bold leading-tight text-slate-900">{title}</h1>
-          <p>ฉบับวันที่ 30 ธันวาคม 2569 (เวอร์ชัน {LEGAL_VERSION})</p>
+          <p>ฉบับวันที่ 2 มกราคม 2570 (เวอร์ชัน {LEGAL_VERSION})</p>
         </header>
         {children}
         <footer className="border-t border-slate-200 pt-6">

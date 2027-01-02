@@ -71,7 +71,7 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-3 text-gray-400 font-kanit text-sm">
                 <Mail className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
-                <span>support@gozipp.app</span>
+                <span>gozippapp@gmail.com</span>
               </li>
             </ul>
           </div>
