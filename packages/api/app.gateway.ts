@@ -33,6 +33,8 @@ export function tripIdFromMessage(raw: string): string | null {
 /** While a trip is in one of these, its two sides may hear each other. */
 const LIVE_TRIP_STATUSES = ['SEARCHING', 'SCHEDULED', 'ACCEPTED', 'DRIVER_ARRIVED', 'IN_PROGRESS'];
 
+const passedKey = (tripId: string) => `trip:${tripId}:passed`;
+
 @WebSocketGateway({
   cors: {
     origin: corsOriginValidator,
@@ -252,16 +254,29 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
       let driverId: string | null = null;
       let stationId: string | null = null;
 
-      // Prioritize preferred driver if specified
-      if ((trip as any).preferredDriverId) {
-        driverId = (trip as any).preferredDriverId;
-      } else {
+      // Who already passed on this job: REJECTED is never asked again, MISSED only after everyone else.
+      const passed = await this.redis.hgetall(passedKey(tripId));
+      const rejected = new Set(Object.keys(passed).filter((id) => passed[id] === 'REJECTED'));
+      const nextInQueues = async (skip: ReadonlySet<string>) => {
         for (const candidateStation of this.fairQueueService.rankStationsByDistance(trip.pickup.lat, trip.pickup.lng)) {
-          driverId = await this.fairQueueService.popBestDriver(candidateStation);
+          driverId = await this.fairQueueService.popBestDriver(candidateStation, skip);
           if (driverId) {
             stationId = candidateStation;
             break;
           }
+        }
+      };
+
+      // Prioritize preferred driver if specified
+      const preferredDriverId = (trip as any).preferredDriverId;
+      if (preferredDriverId) {
+        driverId = rejected.has(preferredDriverId) ? null : preferredDriverId;
+      } else {
+        await nextInQueues(new Set(Object.keys(passed)));
+        const missed = Object.keys(passed).filter((id) => !rejected.has(id));
+        if (!driverId && missed.length) {
+          await this.redis.hdel(passedKey(tripId), ...missed);
+          await nextInQueues(rejected);
         }
       }
 
@@ -333,8 +348,14 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const [status, offeredDriverId] = await this.redis.hmget(`trip:${tripId}`, 'status', 'offeredDriverId');
     if (status !== 'SEARCHING' || offeredDriverId !== driverId) return;
     await this.redis.hdel(`trip:${tripId}`, 'offeredDriverId');
+    await this.markPassed(tripId, driverId, 'MISSED');
     if (stationId) await this.fairQueueService.handleTimeout(stationId, driverId);
     await this.offerTripToNextDriver(tripId);
+  }
+
+  private async markPassed(tripId: string, driverId: string, how: 'REJECTED' | 'MISSED') {
+    await this.redis.hset(passedKey(tripId), driverId, how);
+    await this.redis.expire(passedKey(tripId), 3600);
   }
 
   private async expireTaxiOffer(tripId: string, offerId: string, driverId: string) {
@@ -581,6 +602,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnM
     const [offeredDriverId, stationId] = await this.redis.hmget(`trip:${data.tripId}`, 'offeredDriverId', 'stationId');
     if (offeredDriverId !== user.userId) return;
     await this.redis.hdel(`trip:${data.tripId}`, 'offeredDriverId');
+    await this.markPassed(data.tripId, user.userId, 'REJECTED');
     // Publish ride cancelled event for passenger push notification
     await this.redis.publish('ride:trip-cancelled', JSON.stringify({ tripId: data.tripId }));
     if (stationId) await this.fairQueueService.handleTimeout(stationId, user.userId);

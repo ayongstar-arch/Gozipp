@@ -152,15 +152,14 @@ export class FairQueueService {
   /**
    * Dispatch: Pop the best driver
    */
-  async popBestDriver(winId: string): Promise<string | null> {
+  async popBestDriver(winId: string, skip: ReadonlySet<string> = new Set()): Promise<string | null> {
     const queueKey = `win:${winId}:queue`;
     
     // Get top driver (Highest Score)
-    const result = await this.redis.zrevrange(queueKey, 0, 0);
-    
-    if (!result || result.length === 0) return null;
-    
-    const bestDriverId = result[0];
+    // Skipped drivers keep their place and their score; only this job passes them by.
+    const result = await this.redis.zrevrange(queueKey, 0, skip.size ? -1 : 0);
+    const bestDriverId = result?.find((id) => !skip.has(id));
+    if (!bestDriverId) return null;
     
     // Atomic Pop: Verify they are still there and remove
     // (Prevent race condition where two requests pop same driver)
@@ -171,7 +170,7 @@ export class FairQueueService {
        return bestDriverId;
     } else {
        // Driver was stolen by another process in the ms between ZREVRANGE and ZREM
-       return this.popBestDriver(winId); // Retry
+       return this.popBestDriver(winId, skip); // Retry
     }
   }
 

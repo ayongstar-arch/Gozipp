@@ -22,6 +22,7 @@ function gateway({ activeTrip = null, profile = { approvalStatus: 'APPROVED' }, 
     redis: {
       set: async () => 'OK', del: async () => 1, publish: async () => 1,
       hmget: async (_k, ...f) => f.map((x) => hash[x] ?? null),
+      hgetall: async () => ({}),
       hset: async (_k, ...a) => { for (let i = 0; i < a.length; i += 2) hash[a[i]] = a[i + 1]; },
     },
     driverService: {
@@ -87,6 +88,47 @@ test('a trip on offer is not offered again until the offer ends, and errors neve
   await g.offerTripToNextDriver(TRIP);
   assert.equal(names(calls).filter((n) => n === 'pop').length, 2);
   await gateway({ dispatchError: new Error('db down') }).g.offerTripToNextDriver(TRIP);
+});
+
+test('a declined job goes to the next driver, and a missed one comes back only after everyone else', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { g, client, hash } = gateway();
+  const passed = {}; const offered = [];
+  hash.status = 'SEARCHING';
+  const isPassed = (k) => k.endsWith(':passed');
+  const drop = (o, f) => f.forEach((x) => delete o[x]);
+  Object.assign(g.redis, {
+    hgetall: async () => ({ ...passed }), expire: async () => 1,
+    hdel: async (k, ...f) => drop(isPassed(k) ? passed : hash, f),
+    hset: async (k, ...a) => { for (let i = 0; i < a.length; i += 2) (isPassed(k) ? passed : hash)[a[i]] = a[i + 1]; },
+  });
+  // The one who passes goes straight back to the top, which is what the real score did.
+  g.fairQueueService = {
+    rankStationsByDistance: () => ['W1'], handleTimeout: async () => {},
+    popBestDriver: async (_w, skip) => ['d1', 'd2', 'd3'].find((d) => !skip.has(d)) ?? null,
+  };
+  const room = { emit: (e) => { if (e === 'RIDE_OFFER') offered.push(hash.offeredDriverId); }, to: () => room };
+  g.server = { to: () => room };
+  await g.offerTripToNextDriver(TRIP);
+  await g.handleTripReject({ tripId: TRIP }, client); // d1 declines
+  assert.deepEqual(offered, ['d1', 'd2']);
+  await g.expireDriverOffer(TRIP, 'd2', 'W1');
+  await g.expireDriverOffer(TRIP, 'd3', 'W1');
+  await g.expireDriverOffer(TRIP, 'd2', 'W1');
+  assert.deepEqual(offered, ['d1', 'd2', 'd3', 'd2', 'd3'], 'd1 is never asked again, the others take turns');
+});
+
+test('popBestDriver passes over skipped drivers and leaves them in the queue', async () => {
+  const { FairQueueService } = require('../dist/fair-queue.service.js');
+  const queue = ['d1', 'd2', 'd3'];
+  const fq = Object.assign(Object.create(FairQueueService.prototype), { logger: quiet, redis: {
+    zrevrange: async (_k, a, b) => queue.slice(a, b === -1 ? undefined : b + 1),
+    zrem: async (_k, d) => queue.splice(queue.indexOf(d), 1).length,
+  } });
+  assert.equal(await fq.popBestDriver('W1', new Set(['d1'])), 'd2');
+  assert.deepEqual(queue, ['d1', 'd3']);
+  assert.equal(await fq.popBestDriver('W1'), 'd1');
+  assert.equal(await fq.popBestDriver('W1', new Set(['d3'])), null);
 });
 
 test('closing the chat keeps the trip room; giving up a job reaches the service', async () => {
