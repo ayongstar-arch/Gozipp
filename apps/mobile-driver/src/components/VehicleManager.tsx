@@ -24,6 +24,8 @@ const CATEGORY_LABEL: Record<Category, string> = {
   PUBLIC_TAXI: 'แท็กซี่ (ป้ายเหลือง/เขียว)',
   PRIVATE_CAR_FOR_HIRE: 'รถยนต์รับจ้างผ่านแอป',
 };
+/** Private cars (รย.18) are closed by the server (PRIVATE_CAR_ENABLED), so they are not offered here. */
+const OPEN_CATEGORIES: Category[] = ['MOTORCYCLE', 'PUBLIC_TAXI'];
 const DOC_LABEL: Record<string, string> = {
   VEHICLE_REGISTRATION: 'สำเนาทะเบียนรถ',
   COMPULSORY_INSURANCE: 'พ.ร.บ.',
@@ -224,7 +226,7 @@ export default function VehicleManager({ isOpen, onClose }: { isOpen: boolean; o
         {showAdd && (
           <div className="mb-4 space-y-2 rounded-2xl border border-slate-700 p-3">
             <select className={input} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Category })}>
-              {(Object.keys(CATEGORY_LABEL) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+              {OPEN_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
             </select>
             <div className="grid grid-cols-2 gap-2">
               <input className={input} placeholder="ทะเบียน เช่น 1กข 1234" value={form.plate} onChange={(e) => setForm({ ...form, plate: e.target.value })} />

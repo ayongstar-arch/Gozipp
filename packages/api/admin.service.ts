@@ -1,3 +1,4 @@
+import { assertVehicleCategoryOpen } from './common/private-car';
 import { parseVestNumber } from './common/vest-number';
 import { PassengerPassService } from './passenger-pass.service';
 import { passengerPassEnabled, readReferralBonusPoints, readDriverReferralPoints, readReferralDays } from './payments/pass-packages';
@@ -1134,6 +1135,10 @@ export class AdminService {
     }
 
     const vehicleId = await this.activeVehicleOf(driverId, trip.service_type || 'MOTO');
+    if (vehicleId && this.vehicleRepo) {
+      const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
+      assertVehicleCategoryOpen(vehicle?.category);
+    }
     const previousDriverId = await this.moveTripToDriver(tripId, driverId, vehicleId);
 
     // The database has decided. Redis only mirrors it, so one failed command must not skip the rest.
@@ -1756,6 +1761,8 @@ export class AdminService {
 
     const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
     if (!vehicle) throw new NotFoundException('ไม่พบข้อมูลยานพาหนะนี้');
+
+    assertVehicleCategoryOpen(vehicle.category);
 
     vehicle.verification_status = 'VERIFIED';
     vehicle.verified_at = new Date();

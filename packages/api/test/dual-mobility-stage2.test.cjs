@@ -1,4 +1,5 @@
 const test = require('node:test');
+process.env.PRIVATE_CAR_ENABLED = 'true'; // these suites also cover the private-car rules
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 
@@ -307,6 +308,28 @@ test('P0: Global Active Ride Lock blocks a driver from accepting multiple trips 
 // ----------------------------------------------------
 // TEST SUITE 2: GATE 2.6 VEHICLE MANAGEMENT & DLT RULES
 // ----------------------------------------------------
+
+test('private cars are closed unless PRIVATE_CAR_ENABLED is true', async () => {
+  const env = createMockDriverService();
+  const driverId = 'driver-closed-1';
+  const closed = /ยังไม่เปิดรับรถยนต์ส่วนบุคคล/;
+  const car = { category: 'PRIVATE_CAR_FOR_HIRE', plate: '9กก-9999', brand: 'Toyota', model: 'Yaris', color: 'White', passenger_capacity: 4 };
+  const old = await env.service.registerVehicle(driverId, car);
+  old.verification_status = 'VERIFIED';
+  try {
+    for (const value of [undefined, 'false', '1']) {
+      if (value === undefined) delete process.env.PRIVATE_CAR_ENABLED;
+      else process.env.PRIVATE_CAR_ENABLED = value;
+      await assert.rejects(env.service.registerVehicle(driverId, car), closed);
+      await assert.rejects(env.service.selectActiveVehicle(driverId, old.id), closed);
+    }
+    const taxi = await env.service.registerVehicle(driverId, { ...car, category: 'PUBLIC_TAXI' });
+    taxi.verification_status = 'VERIFIED';
+    assert.equal((await env.service.selectActiveVehicle(driverId, taxi.id)).success, true);
+  } finally {
+    process.env.PRIVATE_CAR_ENABLED = 'true';
+  }
+});
 
 test('GATE 2.6: DLT eligibility and vehicle verification constraints', async () => {
   const env = createMockDriverService();

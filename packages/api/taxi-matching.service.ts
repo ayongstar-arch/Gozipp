@@ -11,6 +11,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import Redis from 'ioredis';
+import { privateCarEnabled } from './common/private-car';
 import { DriverEntity } from './entities/driver.entity';
 import { TripEntity } from './entities/trip.entity';
 import { DriverVehicleEntity } from './entities/driver-vehicle.entity';
@@ -259,6 +260,10 @@ export class TaxiMatchingService implements OnModuleInit {
         continue;
       }
       if (!['PUBLIC_TAXI', 'PRIVATE_CAR_FOR_HIRE'].includes(vehicle.category)) {
+        continue;
+      }
+
+      if (vehicle.category === 'PRIVATE_CAR_FOR_HIRE' && !privateCarEnabled()) {
         continue;
       }
 

@@ -1,4 +1,5 @@
 const test = require('node:test');
+process.env.PRIVATE_CAR_ENABLED = 'true'; // these suites also cover the private-car rules
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 
@@ -471,6 +472,14 @@ test('GATE 3.2: Progressive Radius Expansion (1.5km -> 3.0km -> 5.0km without du
   const round3 = await env.taxiMatchingService.findCandidates(pickupLat, pickupLng, 5.0, 3, excluded);
   assert.equal(round3.length, 1);
   assert.equal(round3[0].driverId, 'd-4.2km');
+
+  // The same private car gets no work while the category is closed
+  process.env.PRIVATE_CAR_ENABLED = 'false';
+  try {
+    assert.equal((await env.taxiMatchingService.findCandidates(pickupLat, pickupLng, 5.0, 3, excluded)).length, 0);
+  } finally {
+    process.env.PRIVATE_CAR_ENABLED = 'true';
+  }
 
   // Round 4 (8.0 km) with Driver 1, 2, 3 excluded: No drivers within 8 km (Driver 4 is at 12km)
   excluded.add('d-4.2km');

@@ -132,6 +132,32 @@ test('ADMIN-03: Multi-Vehicle DLT KYC verify & reject automatically synchronizes
   assert.equal(profiles[0].is_enabled, false);
 });
 
+test('ADMIN-03b: staff cannot approve or dispatch a private car while the category is closed', async () => {
+  const before = process.env.PRIVATE_CAR_ENABLED;
+  delete process.env.PRIVATE_CAR_ENABLED;
+  try {
+    const car = { id: 'veh-car-1', driver_id: 'drv-1', category: 'PRIVATE_CAR_FOR_HIRE', plate: '1กก 1', verification_status: 'PENDING' };
+    let saves = 0;
+    const vehicleRepo = { findOne: async () => car, save: async (v) => { saves += 1; return v; } };
+    const profileRepo = { findOne: async () => ({ active_vehicle_id: car.id }) };
+    const svc = new AdminService({}, {}, {}, {}, vehicleRepo, {}, profileRepo, null, null, null);
+    const closed = /ยังไม่เปิดรับรถยนต์ส่วนบุคคล/;
+
+    await assert.rejects(svc.verifyVehicle(car.id, 'admin-01'), closed);
+    assert.equal(car.verification_status, 'PENDING');
+    assert.equal(saves, 0);
+
+    let moved = false;
+    svc.tripRepo = { findOne: async () => ({ id: 'trip-1', status: 'SEARCHING', service_type: 'TAXI' }) };
+    svc.driverRepo = { findOne: async () => ({ id: 'drv-1', approval_status: 'APPROVED', current_status: 'IDLE' }) };
+    svc.moveTripToDriver = async () => { moved = true; return null; };
+    await assert.rejects(svc.assignTripByAdmin('trip-1', 'drv-1'), closed);
+    assert.equal(moved, false);
+  } finally {
+    if (before !== undefined) process.env.PRIVATE_CAR_ENABLED = before;
+  }
+});
+
 test('ADMIN-04: Official DLT 6-Tier Taxi Meter Audit returns legal table and real engine simulation', async () => {
   const adminSvc = new AdminService({}, {}, {}, {}, null, null, null, null, new FareEstimationService(), null);
 

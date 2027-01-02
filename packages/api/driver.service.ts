@@ -22,6 +22,7 @@ import { DriverServiceProfileEntity } from './entities/driver-service-profile.en
 import { DriverActiveAssignmentEntity } from './entities/driver-active-assignment.entity';
 import { StationService } from './station.service';
 import { PassengerService } from './passenger.service';
+import { assertVehicleCategoryOpen } from './common/private-car';
 import { ProofTrip, RideProof, stepRideProof } from './common/ride-proof';
 import { ModuleRef } from '@nestjs/core';
 import {
@@ -1072,6 +1073,8 @@ export class DriverService implements OnModuleInit {
   async registerVehicle(driverId: string, dto: RegisterVehicleDto) {
     if (!this.vehicleRepo) throw new BadRequestException('Vehicle repository not initialized');
 
+    assertVehicleCategoryOpen(dto.category);
+
     // DLT Compliance checks
     if (dto.category === 'PRIVATE_CAR_FOR_HIRE') {
       if (dto.passenger_capacity && dto.passenger_capacity < 4) {
@@ -1157,6 +1160,8 @@ export class DriverService implements OnModuleInit {
     }
     const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId, driver_id: driverId } });
     if (!vehicle) throw new NotFoundException('ไม่พบข้อมูลยานพาหนะ');
+
+    assertVehicleCategoryOpen(vehicle.category);
 
     const serviceType: 'MOTO' | 'TAXI' = vehicle.category === 'MOTORCYCLE' ? 'MOTO' : 'TAXI';
 
