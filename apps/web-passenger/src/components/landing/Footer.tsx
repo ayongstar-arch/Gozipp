@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Facebook, Twitter, Instagram, MapPin, Mail } from 'lucide-react';
+import { Facebook, Twitter, Instagram, MapPin, Mail, Phone } from 'lucide-react';
 import { APP_STORE_URL, PLAY_STORE_URL, SOCIAL_LINKS } from '@/lib/links';
 
 export default function Footer() {
@@ -68,6 +68,12 @@ export default function Footer() {
               <li className="flex items-start gap-3 text-gray-400 font-kanit text-sm">
                 <MapPin className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
                 <span>98/139 ถนนศรีนครินทร์ ต.บางเมืองใหม่<br />อ.เมืองสมุทรปราการ จ.สมุทรปราการ 10270</span>
+              </li>
+              <li className="flex items-start gap-3 text-gray-400 font-kanit text-sm">
+                <Phone className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
+                <a href="tel:0952387891" className="-my-3 py-3 hover:text-white transition-colors">
+                  095-238-7891<br />เวลา 08:00–17:00 น.
+                </a>
               </li>
               <li className="flex items-center gap-3 text-gray-400 font-kanit text-sm">
                 <Mail className="w-5 h-5 text-[#A3FF3F] flex-shrink-0" />
