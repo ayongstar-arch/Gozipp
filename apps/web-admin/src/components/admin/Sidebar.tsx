@@ -16,6 +16,7 @@ import {
   LifeBuoy,
   Megaphone,
   UserCog,
+  ReceiptText,
   Siren,
   PanelLeftClose,
   PanelLeft,
@@ -67,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'ความปลอดภัย & การเงิน (GOVERNANCE)',
     items: [
       { id: 'safety', label: 'ศูนย์ SOS, Fraud & PIN', permission: 'manage_safety', icon: ShieldAlert },
+      { id: 'payments', label: 'ตรวจสลิป & อนุมัติแพ็กเกจ', permission: 'review_payments', icon: ReceiptText },
       { id: 'finance', label: 'บัญชี & GOZIPP Pass', permission: 'manage_finance', icon: Wallet },
       { id: 'staff', label: 'จัดการทีมงาน Admin & สิทธิ์', permission: 'manage_staff', icon: UserCog },
       { id: 'audit', label: 'บันทึกตรวจสอบ Audit', permission: 'view_audit', icon: Shield },
@@ -84,6 +86,7 @@ export default function Sidebar() {
     setMobileSidebarOpen,
     setActiveSection,
     hasPermission,
+    slipsWaiting,
   } = useAdminStore();
 
   useEffect(() => {
@@ -140,9 +143,13 @@ export default function Sidebar() {
                       <div className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-emerald-400" />
                     )}
                     <IconComp className="w-4 h-4 shrink-0" />
+                    {isCollapsed && navItem.id === 'payments' && !!slipsWaiting && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-amber-400" aria-label={`รอตรวจ ${slipsWaiting} รายการ`} />}
                     {!isCollapsed && (
                       <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
                         <span className="text-xs truncate">{navItem.label}</span>
+                        {navItem.id === 'payments' && !!slipsWaiting && (
+                          <span className="shrink-0 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold tabular-nums text-slate-950" aria-label={`รอตรวจ ${slipsWaiting} รายการ`}>{slipsWaiting}</span>
+                        )}
                         {navItem.badge && (
                           <span
                             className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${

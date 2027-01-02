@@ -602,6 +602,64 @@ export class AdminPaymentRefundDto {
   reason: string;
 }
 
+const trimmed = Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
+
+export class AdminBankAccountDto {
+  @IsString()
+  @MaxLength(30)
+  promptpayId: string;
+
+  @trimmed
+  @IsString()
+  @Length(2, 60)
+  bankName: string;
+
+  @trimmed
+  @IsString()
+  @Length(2, 120)
+  accountName: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  accountNo?: string;
+
+  @IsBoolean()
+  salesOpen: boolean;
+}
+
+export class AdminBankApproveDto {
+  @IsString()
+  @MaxLength(60)
+  bankRef: string;
+
+  /** Staff state that the money is in the account; a slip alone is not proof. */
+  @IsIn([true])
+  moneyReceived: boolean;
+}
+
+export class AdminBankRejectDto {
+  @trimmed
+  @IsString()
+  @Length(3, 300)
+  reason: string;
+
+  /** false = ask for another slip, true = close the purchase. */
+  @IsBoolean()
+  final: boolean;
+}
+
+export class AdminBankRefundDto {
+  @IsString()
+  @MaxLength(60)
+  bankRef: string;
+
+  @trimmed
+  @IsString()
+  @Length(3, 300)
+  reason: string;
+}
+
 export class AdminAdjustPointsDto {
   @IsString()
   @IsNotEmpty()

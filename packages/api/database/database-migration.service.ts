@@ -1005,6 +1005,44 @@ export class DatabaseMigrationService implements OnModuleInit {
     // GOZIPP Pass: passengers buy days of use instead of paying points per ride.
     await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_package_id VARCHAR(20);`);
     await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS pass_days INTEGER;`);
+
+    // Passes paid straight into GOZIPP's own bank account, checked by staff against the transfer slip.
+    await this.safeQuery(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS bank_ref VARCHAR(40);`);
+    await this.safeQuery(`CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_txn_bank_ref ON payment_transactions(bank_ref) WHERE bank_ref IS NOT NULL;`);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS bank_receiving_accounts (
+        id BIGSERIAL PRIMARY KEY,
+        promptpay_id VARCHAR(15) NOT NULL,
+        bank_name VARCHAR(60) NOT NULL,
+        account_name VARCHAR(120) NOT NULL,
+        account_no VARCHAR(15),
+        sales_open BOOLEAN NOT NULL DEFAULT FALSE,
+        created_by VARCHAR(100) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS payment_slips (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        payment_ref VARCHAR(100) NOT NULL REFERENCES payment_transactions(payment_ref),
+        passenger_id UUID NOT NULL,
+        file_key TEXT NOT NULL,
+        sha256 CHAR(64) NOT NULL,
+        qr_kind VARCHAR(10) NOT NULL DEFAULT 'NONE',
+        sending_bank VARCHAR(10),
+        trans_ref VARCHAR(60),
+        status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED' CHECK (status IN ('SUBMITTED', 'APPROVED', 'REJECTED')),
+        reject_reason VARCHAR(300),
+        decided_by VARCHAR(100),
+        decided_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_slips_ref ON payment_slips(payment_ref, created_at DESC);`);
+    await this.safeQuery(`CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_slips_image ON payment_slips(sha256) WHERE status <> 'REJECTED';`);
+    await this.safeQuery(`CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_slips_transfer ON payment_slips(sending_bank, UPPER(trans_ref)) WHERE status <> 'REJECTED' AND trans_ref IS NOT NULL;`);
+    await this.safeQuery(`CREATE INDEX IF NOT EXISTS idx_payment_slips_passenger ON payment_slips(passenger_id, created_at DESC);`);
+    await this.safeQuery(`CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_slips_waiting ON payment_slips(payment_ref) WHERE status = 'SUBMITTED';`);
     await this.safeQuery(`
       CREATE TABLE IF NOT EXISTS passenger_pass_state (
         passenger_id UUID PRIMARY KEY,

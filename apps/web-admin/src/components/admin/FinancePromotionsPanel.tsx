@@ -30,6 +30,7 @@ import ReferralReportPanel from './ReferralReportPanel';
 import DriverRewardsPanel from './DriverRewardsPanel';
 import RefundPaymentModal from './RefundPaymentModal';
 import StripeMoneyCard from './StripeMoneyCard';
+import BankTransferPanel from './BankTransferPanel';
 import { useAdminStore } from '@/stores/adminStore';
 
 interface LedgerEntry {
@@ -589,6 +590,7 @@ export default function FinancePromotionsPanel() {
       )}
 
       {/* TAB 2: PASS PURCHASES / TOPUP VERIFICATION */}
+      {activeTab === 'topups' && <BankTransferPanel refreshKey={refreshKey} onChanged={(message) => { notify(message); void loadData(); }} />}
       {activeTab === 'topups' && <StripeMoneyCard refreshKey={refreshKey} />}
       {activeTab === 'topups' && (
         <div className="admin-glass rounded-2xl p-4 sm:p-6 space-y-4">
@@ -709,6 +711,8 @@ export default function FinancePromotionsPanel() {
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>{t.status === 'CONFIRMED' ? 'คืนเงิน' : 'คืนเงินอีกครั้ง'}</span>
                           </button>
+                        ) : t.providerName === 'BANK' ? (
+                          <span className="text-[11px] text-slate-400">{t.status === 'PENDING' ? 'ตรวจในเมนูตรวจสลิป' : 'เรียบร้อย'}</span>
                         ) : t.status === 'PENDING' ? (
                           <button
                             type="button"

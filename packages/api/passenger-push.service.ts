@@ -49,6 +49,12 @@ export class PassengerPushService implements OnModuleDestroy {
       'ซื้อ GOZIPP Pass สำเร็จ', `เพิ่มวันใช้งาน ${days} วันแล้ว`);
   }
 
+  notifySlipRejected(passengerId: string, paymentRef: string, final: boolean) {
+    return this.send(passengerId, { type: 'SLIP_REJECTED', paymentRef }, `slip-${paymentRef}`,
+      final ? 'การซื้อ GOZIPP Pass ไม่ผ่านการตรวจสอบ' : 'กรุณาแนบสลิปใหม่',
+      'เปิดแอป GOZIPP เพื่อดูเหตุผล');
+  }
+
   notifyPassExpiring(passengerId: string) {
     return this.send(passengerId, { type: 'PASS_EXPIRING' }, 'pass-expiring',
       'GOZIPP Pass ใกล้หมด', 'วันใช้งานจะหมดภายใน 2 วัน ซื้อเพิ่มได้เลย วันเดิมไม่หาย');

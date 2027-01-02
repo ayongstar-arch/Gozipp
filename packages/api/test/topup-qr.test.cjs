@@ -50,7 +50,7 @@ for (const id of [undefined, '0812345678', 'oops']) {
     withEnv({ PAYMENT_PROVIDER: 'NONE' }, async () => {
       const s = service({ PROMPTPAY_ID: id });
       await assert.rejects(s.requestTopup('p1', { packageId: 'P100' }), (e) => e.getStatus() === 503);
-      assert.equal(s.queries.length, 0);
+      assert.deepEqual(s.queries.filter((q) => !/^\s*SELECT/i.test(q)), []); // it may look up the receiving account, never write
     }));
 }
 

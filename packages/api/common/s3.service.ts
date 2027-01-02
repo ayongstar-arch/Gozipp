@@ -1,8 +1,8 @@
-import { Injectable, Logger, InternalServerErrorException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, InternalServerErrorException, BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { writeFileSync, mkdirSync, existsSync } from 'fs';
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { safeStorageName } from './file-validation';
 
@@ -170,6 +170,19 @@ export class S3Service {
       this.logger.error(`Failed to generate presigned URL for ${key}: ${error.message}`);
       throw new InternalServerErrorException('Could not generate secure file access URL');
     }
+  }
+
+  /** Contents of a stored private file, for a route that has already checked who may see it. */
+  async readFile(storedKey: string): Promise<Buffer> {
+    const local = this.resolveLocalPath(storedKey);
+    if (local) {
+      if (!existsSync(local)) throw new NotFoundException('File not found');
+      return readFileSync(local);
+    }
+    const m = /^s3:\/\/([^/]+)\/(.+)$/.exec(storedKey);
+    if (!m || !this.s3Client || ![this.bucketName, this.privateBucketName].includes(m[1])) throw new NotFoundException('File not found');
+    const res = await this.s3Client.send(new GetObjectCommand({ Bucket: m[1], Key: m[2] }));
+    return Buffer.from(await res.Body!.transformToByteArray());
   }
 
   /** Absolute local path for the authenticated file-serving endpoint. Returns null for non-local (S3) keys. */

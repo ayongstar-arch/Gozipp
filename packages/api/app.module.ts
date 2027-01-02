@@ -65,6 +65,8 @@ import { AdminService } from './admin.service';
 import { HealthController } from './health.controller';
 import { UploadController } from './common/upload.controller';
 import { S3Service } from './common/s3.service';
+import { BankTransferService } from './bank-transfer.service';
+import { AdminBankTransferController, PassengerBankTransferController } from './bank-transfer.controller';
 import { AuditLogService } from './common/audit-log.service';
 
 import { CreditController } from './credit.controller';
@@ -212,6 +214,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     HealthController,
     CreditController,
     PassengerPushTokenController,
+    PassengerBankTransferController,
     PassengerPassController,
     ReferralCodeController,
     DriverReferralController,
@@ -222,6 +225,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     PublicPassController,
     PublicQrController,
     AdminPassController,
+    AdminBankTransferController,
     UploadController, // NEW
     ServicePricingController,
     DriverLocationController,
@@ -250,6 +254,7 @@ import { DisasterResponseModule } from './disaster-response/disaster-response.mo
     AdminService,
     AiService,
     CreditService,
+    BankTransferService,
     TopupReconcileWorker,
     PromotionService,
     ChatService,

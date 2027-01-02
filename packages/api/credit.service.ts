@@ -10,7 +10,8 @@ import { TOPUP_PACKAGES, findTopupPackage } from './payments/topup-packages';
 import { MAX_DAYS_PER_REDEEM, daysForPoints, passengerPassEnabled } from './payments/pass-packages';
 import { currentPointRate, grantPassDays, readPassPackages, takeBackPassDays } from './passenger-pass.service';
 import { PassengerPushService } from './passenger-push.service';
-import { normalizePromptPayId, promptPayQrDataUrl, qrDataUrl } from './payments/promptpay';
+import { normalizePromptPayId, promptPayPayload, promptPayQrDataUrl, qrDataUrl } from './payments/promptpay';
+import { BANK_PROVIDER, readBankAccounts } from './payments/bank-account';
 import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
 import {
   STRIPE_PAYEE_NAME, StripeError, StripePaymentIntent, StripeRefund, cancelStripeIntent, createStripePromptPay, refundStripeIntent,
@@ -21,6 +22,7 @@ const TABLE_WALLET = 'wallet';
 const TABLE_WALLET_TXN = 'wallet_transactions';
 const TABLE_PAYMENT_TXN = 'payment_transactions';
 const TABLE_DRIVER_WALLET = 'driver_wallet';
+const USE_BANK_REVIEW = 'รายการโอนเข้าบัญชีต้องตรวจในเมนู "ตรวจสลิป & อนุมัติแพ็กเกจ"';
 const TABLE_DRIVER_WALLET_TXN = 'driver_wallet_transactions';
 
 @Injectable()
@@ -305,6 +307,7 @@ export class CreditService {
         return {
           qrImageUrl: replayQr,
           payeeName: row.provider_name === 'STRIPE' ? STRIPE_PAYEE_NAME : null,
+          bank: made.bank ?? null,
           expiresAt: made.expiresAt ?? null,
           success: true,
           status: row.status,
@@ -329,8 +332,18 @@ export class CreditService {
       this.logger.error('Payment refused: PAYMENT_PROVIDER=STRIPE but STRIPE_SECRET_KEY / STRIPE_BILLING_EMAIL are missing or not allowed here');
       throw new ServiceUnavailableException('ระบบชำระเงินยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
     }
-    const promptpayId = this.receivingPromptPayId();
-    if (paymentMethod === 'PROMPTPAY' && !useOmise && !useStripe && !promptpayId) {
+    // GOZIPP's own account, set by the owner in the admin app. Once it exists it replaces PROMPTPAY_ID.
+    const [account] = paymentMethod === 'PROMPTPAY' && !useOmise && !useStripe ? await readBankAccounts(this.dataSource) : [];
+    if (account && !account.salesOpen) throw new ServiceUnavailableException('ระบบชำระเงินยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
+    // Kept with the payment, so a later change of account never alters a QR that was already handed out.
+    const bankQr = account
+      ? {
+          qrData: promptPayPayload(account.promptpayId, amount),
+          bank: { bankName: account.bankName, accountName: account.accountName, accountNo: account.accountNo },
+        }
+      : null;
+    const promptpayId = account ? null : this.receivingPromptPayId();
+    if (paymentMethod === 'PROMPTPAY' && !bankQr && !useOmise && !useStripe && !promptpayId) {
       this.logger.error('Top-up refused: PROMPTPAY_ID is missing or invalid and Omise is not enabled');
       throw new ServiceUnavailableException('ระบบเติมแต้มยังไม่เปิดให้บริการ กรุณาลองใหม่ภายหลัง');
     }
@@ -343,19 +356,20 @@ export class CreditService {
 
     await this.dataSource.query(
       `INSERT INTO ${TABLE_PAYMENT_TXN}
-        (passenger_id, payment_ref, idempotency_key, provider_name, payment_method, amount_baht, bonus_points, status, signature, pass_package_id, pass_days, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8, $9, $10, NOW(), NOW())`,
+        (passenger_id, payment_ref, idempotency_key, provider_name, payment_method, amount_baht, bonus_points, status, signature, pass_package_id, pass_days, provider_payload, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8, $9, $10, $11, NOW(), NOW())`,
       [
         passengerId,
         paymentRef,
         idempotencyKey || null,
-        paymentMethod,
+        bankQr ? BANK_PROVIDER : paymentMethod,
         paymentMethod,
         amount,
         bonus,
         paymentSignature,
         pass?.packageId ?? null,
         pass?.days ?? null,
+        bankQr ? JSON.stringify(bankQr) : null,
       ]
     );
 
@@ -392,7 +406,7 @@ export class CreditService {
       }
     }
 
-    let qrImageUrl = omise?.qrImageUrl ?? (stripe?.qrData ? await qrDataUrl(stripe.qrData) : null);
+    let qrImageUrl = omise?.qrImageUrl ?? (stripe?.qrData || bankQr ? await qrDataUrl(stripe?.qrData || bankQr!.qrData) : null);
     if (!useOmise && !useStripe && paymentMethod === 'PROMPTPAY' && promptpayId) {
       qrImageUrl = await promptPayQrDataUrl(promptpayId, amount);
     }
@@ -407,6 +421,8 @@ export class CreditService {
       bonusPoints: bonus,
       omise,
       payeeName: stripe ? STRIPE_PAYEE_NAME : null,
+      providerName: bankQr ? BANK_PROVIDER : undefined,
+      bank: bankQr?.bank ?? null,
       expiresAt: stripe?.expiresAt ?? omise?.expiresAt ?? null,
       balance: await this.getBalance(passengerId),
       providerReady: this.isPaymentProviderReady(),
@@ -848,7 +864,7 @@ export class CreditService {
   }
 
   /** Runs `work` in a transaction that holds one payment row. Null when there is no such row. */
-  private async withPaymentLock<T>(where: string, value: string, work: (runner: any, payment: any) => Promise<T>): Promise<T | null> {
+  async withPaymentLock<T>(where: string, value: string, work: (runner: any, payment: any) => Promise<T>): Promise<T | null> {
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     await runner.startTransaction();
@@ -1351,6 +1367,7 @@ export class CreditService {
       if (status !== 'CONFIRMED') throw new BadRequestException('Stripe ยังไม่ได้รับเงินรายการนี้ จึงอนุมัติไม่ได้');
       return { success: true, paymentRef, balance: await this.getBalance(known.passenger_id), message: `Stripe ยืนยันการชำระเงิน ${paymentRef} แล้ว` };
     }
+    if (known?.provider_name === BANK_PROVIDER) throw new BadRequestException(USE_BANK_REVIEW);
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -1414,14 +1431,83 @@ export class CreditService {
     }
   }
 
+  /**
+   * Staff have seen this money in GOZIPP's own bank account. `bankRef` is the bank's transfer number and is unique,
+   * so one transfer can never pay for two purchases.
+   */
+  async approveBankPayment(p: { paymentRef: string; bankRef: string; actor: string }) {
+    let points = 0;
+    let repeated = false;
+    const payment = await this.withPaymentLock('payment_ref = $1', p.paymentRef, async (runner, row) => {
+      if (row.provider_name !== BANK_PROVIDER) throw new BadRequestException('รายการนี้ไม่ใช่การโอนเข้าบัญชี GOZIPP');
+      if (row.status === 'CONFIRMED') {
+        repeated = true;
+        return row;
+      }
+      // A purchase rejected by mistake may still be approved; a refunded one may not.
+      if (!['PENDING', 'FAILED'].includes(row.status)) throw new BadRequestException('รายการนี้คืนเงินไปแล้ว จึงอนุมัติไม่ได้');
+      points = await this.settlePayment(
+        runner, row, Number(row.amount_baht), Number(row.bonus_points) || 0, p.paymentRef, row.payment_method,
+        { ...this.providerPayloadOf(row), approval: { by: p.actor, at: new Date().toISOString() } }, null,
+      );
+      await runner.query(
+        `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'CONFIRMED', bank_ref = $2, confirmed_at = NOW(), updated_at = NOW() WHERE payment_ref = $1`,
+        [p.paymentRef, p.bankRef],
+      );
+      await runner.query(
+        `UPDATE payment_slips SET status = 'APPROVED', decided_by = $2, decided_at = NOW() WHERE payment_ref = $1 AND status = 'SUBMITTED'`,
+        [p.paymentRef, p.actor],
+      );
+      return row;
+    }).catch((err: any) => {
+      if ((err?.code ?? err?.driverError?.code) === '23505') {
+        throw new BadRequestException('เลขอ้างอิงการโอนนี้ใช้อนุมัติรายการอื่นไปแล้ว');
+      }
+      throw err;
+    });
+    if (!payment) throw new BadRequestException('ไม่พบรายการชำระเงินนี้');
+    if (!repeated) this.notifyPaymentConfirmed(payment, p.paymentRef, points);
+    return {
+      success: true,
+      paymentRef: p.paymentRef,
+      message: repeated ? 'รายการนี้อนุมัติไปแล้วก่อนหน้านี้' : `อนุมัติแล้ว เพิ่มวันใช้งาน ${payment.pass_days || 0} วัน`,
+    };
+  }
+
+  /** The money was already sent back from GOZIPP's bank; this records it and takes the days back once. */
+  async recordBankRefund(p: { paymentRef: string; bankRef: string; reason: string; actor: string }) {
+    const payment = await this.withPaymentLock('payment_ref = $1', p.paymentRef, async (runner, row) => {
+      if (row.provider_name !== BANK_PROVIDER || !row.pass_days) throw new BadRequestException('รายการนี้ไม่ใช่การซื้อ GOZIPP Pass ด้วยการโอนเข้าบัญชี');
+      if (row.status !== 'CONFIRMED') {
+        throw new BadRequestException(row.status === 'REFUNDED' ? 'รายการนี้คืนเงินไปแล้ว' : 'รายการนี้ยังไม่ได้อนุมัติ จึงบันทึกคืนเงินไม่ได้');
+      }
+      if (row.bank_ref === p.bankRef) throw new BadRequestException('เลขนี้เป็นเลขโอนเข้า กรุณาใส่เลขอ้างอิงของการโอนคืน');
+      await takeBackPassDays(runner, {
+        passengerId: row.passenger_id, days: Number(row.pass_days), referenceId: `REFUND-${p.paymentRef}`,
+        note: `คืนเงิน ${p.paymentRef}`, actor: p.actor,
+      });
+      await runner.query(
+        `UPDATE ${TABLE_PAYMENT_TXN} SET status = 'REFUNDED', updated_at = NOW(),
+                provider_payload = COALESCE(provider_payload, '{}'::jsonb) || $2::jsonb WHERE payment_ref = $1`,
+        [p.paymentRef, JSON.stringify({
+          refund: { status: 'succeeded', bankRef: p.bankRef, amountBaht: Number(row.amount_baht), reason: p.reason, by: p.actor, at: new Date().toISOString() },
+        })],
+      );
+      return row;
+    });
+    if (!payment) throw new BadRequestException('ไม่พบรายการชำระเงินนี้');
+    return { success: true, paymentRef: p.paymentRef, message: `บันทึกการคืนเงินแล้ว และหักวันใช้งาน ${payment.pass_days} วัน` };
+  }
+
   async adminRejectTopup(paymentRef: string, adminActor: string, reason: string) {
     if (!paymentRef) throw new BadRequestException('กรุณาระบุรหัสอ้างอิงรายการเติมเงิน');
-    const rows = await this.dataSource.query(
+    // For UPDATE ... RETURNING the driver answers [rows, count].
+    const [rows] = await this.dataSource.query(
       `UPDATE ${TABLE_PAYMENT_TXN}
        SET status = 'FAILED',
            provider_payload = COALESCE(provider_payload, '{}'::jsonb) || $2::jsonb, -- keep chargeId: a late payment must still settle
            updated_at = NOW()
-       WHERE payment_ref = $1 AND status = 'PENDING'
+       WHERE payment_ref = $1 AND status = 'PENDING' AND provider_name <> '${BANK_PROVIDER}' -- those go through the slip review
        RETURNING payment_ref`,
       [paymentRef, JSON.stringify({ rejectedBy: adminActor, reason: reason || 'สลิปไม่ถูกต้อง', rejectedAt: new Date().toISOString() })],
     );

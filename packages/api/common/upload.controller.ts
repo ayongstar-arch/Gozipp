@@ -85,6 +85,7 @@ export class UploadController {
     @Roles(...KYC_VIEWER_ROLES)
     async getPresignedDocUrl(@Query('key') key: string) {
         if (!key) throw new BadRequestException('File key or URI is required');
+        if (/slips\//i.test(key)) throw new ForbiddenException('สลิปโอนเงินเปิดดูได้จากหน้าตรวจสลิปเท่านั้น');
         const presignedUrl = await this.s3Service.getPresignedUrl(key, 900);
         return {
             url: presignedUrl,
@@ -105,6 +106,8 @@ export class UploadController {
       @Req() req: any,
       @Res({ passthrough: true }) res: Response,
     ) {
+        // Transfer slips are for finance only and have their own route.
+        if (folder === 'slips') throw new ForbiddenException('สลิปโอนเงินเปิดดูได้จากหน้าตรวจสลิปเท่านั้น');
         if (folder !== 'profiles' && !KYC_VIEWER_ROLES.includes(req.user?.role)) {
             throw new ForbiddenException('ไม่มีสิทธิ์เข้าถึงเอกสาร KYC ส่วนบุคคล');
         }

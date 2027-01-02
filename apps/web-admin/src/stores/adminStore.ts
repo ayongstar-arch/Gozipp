@@ -15,6 +15,7 @@ export type AdminSection =
   | 'broadcast'
   | 'disaster'
   | 'staff'
+  | 'payments'
   | 'audit';
 
 export type AdminRole =
@@ -44,6 +45,8 @@ interface AdminState {
   permissions: string[];
   adminUser: AdminUser | null;
   sessionChecked: boolean;
+  /** Transfer slips waiting for a decision; null until known. */
+  slipsWaiting: number | null;
 
   toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
@@ -51,6 +54,7 @@ interface AdminState {
   setRole: (role: AdminRole) => void;
   setAdminUser: (user: AdminUser | null) => void;
   setSessionChecked: (checked: boolean) => void;
+  setSlipsWaiting: (count: number | null) => void;
   hasPermission: (action: string) => boolean;
 }
 
@@ -58,7 +62,7 @@ const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
   SUPER_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
     'manage_queue', 'manage_directory', 'manage_safety', 'manage_finance', 'manage_support',
-    'manage_broadcast', 'manage_disaster', 'manage_staff', 'view_audit',
+    'manage_broadcast', 'manage_disaster', 'manage_staff', 'view_audit', 'review_payments',
   ],
   ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_taxi', 'manage_pricing',
@@ -76,7 +80,7 @@ const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_safety', 'manage_support', 'manage_disaster', 'view_audit',
   ],
   FINANCE: [
-    'view_dashboard', 'manage_pricing', 'manage_finance', 'view_audit',
+    'view_dashboard', 'manage_pricing', 'manage_finance', 'view_audit', 'review_payments',
   ],
   REGIONAL_ADMIN: [
     'view_dashboard', 'view_warroom', 'manage_kyc', 'manage_queue', 'manage_directory',
@@ -106,6 +110,7 @@ export const useAdminStore = create<AdminState>((set, get) => ({
   permissions: ROLE_PERMISSIONS['AUDITOR'],
   adminUser: null,
   sessionChecked: false,
+  slipsWaiting: null,
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setMobileSidebarOpen: (mobileSidebarOpen) => set({ mobileSidebarOpen }),
@@ -120,6 +125,7 @@ export const useAdminStore = create<AdminState>((set, get) => ({
 
   setAdminUser: (adminUser) => set({ adminUser }),
   setSessionChecked: (sessionChecked) => set({ sessionChecked }),
+  setSlipsWaiting: (slipsWaiting) => set({ slipsWaiting }),
 
   hasPermission: (action) => {
     const { permissions } = get();

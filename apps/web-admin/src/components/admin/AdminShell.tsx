@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   LayoutDashboard,
   Radio,
   UserCheck,
   ShieldAlert,
   Shield,
+  ReceiptText,
   Menu,
 } from 'lucide-react';
 import Sidebar from './Sidebar';
@@ -26,6 +27,9 @@ import SupportDisputeCenter from './SupportDisputeCenter';
 import StaffManagementPanel from './StaffManagementPanel';
 import AuditLogViewer from './AuditLogViewer';
 import DisasterCenter from './DisasterCenter';
+import SlipReviewCenter from './SlipReviewCenter';
+import type { SlipSummary } from './slipReview';
+import { adminFetch } from '@/lib/adminApi';
 import { useAdminStore, type AdminSection } from '@/stores/adminStore';
 
 const MOBILE_QUICK_TABS: Array<{
@@ -38,13 +42,27 @@ const MOBILE_QUICK_TABS: Array<{
   { id: 'warroom', label: 'แผนที่', perm: 'view_warroom', icon: Radio },
   { id: 'kyc', label: 'อนุมัติรถ', perm: 'manage_kyc', icon: UserCheck },
   { id: 'safety', label: 'ศูนย์ SOS', perm: 'manage_safety', icon: ShieldAlert },
+  { id: 'payments', label: 'ตรวจสลิป', perm: 'review_payments', icon: ReceiptText },
   { id: 'audit', label: 'Audit', perm: 'view_audit', icon: Shield },
 ];
 
 export default function AdminShell() {
-  const { activeSection, setActiveSection, setMobileSidebarOpen, hasPermission } = useAdminStore();
+  const { activeSection, setActiveSection, setMobileSidebarOpen, hasPermission, slipsWaiting, setSlipsWaiting } = useAdminStore();
+  const reviewsPayments = hasPermission('review_payments');
 
-  const quickTabs = MOBILE_QUICK_TABS.filter((tab) => hasPermission(tab.perm)).slice(0, 4);
+  // Keeps the count in the menu fresh on every page; the review page refreshes it itself.
+  useEffect(() => {
+    if (!reviewsPayments || activeSection === 'payments') return;
+    const check = () => {
+      if (document.hidden) return;
+      adminFetch<SlipSummary>('/api/v1/admin/bank-transfer/summary').then((s) => setSlipsWaiting(s.waiting)).catch(() => undefined);
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    return () => clearInterval(timer);
+  }, [reviewsPayments, activeSection, setSlipsWaiting]);
+
+  const quickTabs = MOBILE_QUICK_TABS.filter((tab) => hasPermission(tab.perm)).slice(0, 5);
 
   const renderContent = () => {
     switch (activeSection) {
@@ -68,6 +86,8 @@ export default function AdminShell() {
         return <TrustSafetyCenter />;
       case 'finance':
         return <FinancePromotionsPanel />;
+      case 'payments':
+        return <SlipReviewCenter />;
       case 'broadcast':
         return <BroadcastCenterPanel />;
       case 'disaster':
@@ -110,7 +130,10 @@ export default function AdminShell() {
                       : 'text-slate-400 hover:text-white active:bg-white/5'
                   }`}
                 >
-                  <IconComp className="w-4 h-4 shrink-0" />
+                  <span className="relative">
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    {tab.id === 'payments' && !!slipsWaiting && <span className="absolute -right-3 -top-1.5 rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-slate-950">{slipsWaiting}</span>}
+                  </span>
                   <span className="truncate max-w-full">{tab.label}</span>
                 </button>
               );

@@ -46,6 +46,9 @@ export interface TopupPayment {
   /** Receiver the banking app will show, when it is not GOZIPP itself. */
   payeeName?: string | null;
   expiresAt?: string | null;
+  /** 'BANK' = paid into GOZIPP's own account: the passenger attaches a slip and staff check it. */
+  providerName?: string;
+  bank?: { bankName: string; accountName: string; accountNo: string | null } | null;
 }
 
 export const createTopup = (packageId: string) =>
@@ -77,11 +80,13 @@ async function createPayment(path: string, body: Record<string, string | number>
     passDays: data.passDays,
     payeeName: data.payeeName,
     expiresAt: data.expiresAt,
+    providerName: data.providerName,
+    bank: data.bank,
   };
 }
 
 /** Downloads the QR. Returns false when the image could only be opened in a new tab. */
-export async function saveTopupQr(payment: TopupPayment): Promise<boolean> {
+export async function saveTopupQr(payment: Pick<TopupPayment, 'qrImageUrl' | 'amount'>): Promise<boolean> {
   try {
     const res = await fetch(payment.qrImageUrl);
     if (!res.ok) throw new Error(`QR download failed: ${res.status}`);

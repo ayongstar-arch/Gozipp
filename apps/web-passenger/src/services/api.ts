@@ -65,6 +65,7 @@ export const apiFetch = async <T = any>(path: string, options: RequestInit = {})
     ...baseHeaders(),
     ...((options.headers as Record<string, string>) || {}),
   };
+  if (options.body instanceof FormData) delete headers['Content-Type']; // the browser adds it with the boundary
 
   let response = await request(path, options, headers);
   if (response.status === 401 && !SIGN_IN_PATHS.some((p) => path.includes(p))) {
