@@ -208,8 +208,8 @@ const ProfileView: React.FC = () => {
       onClick: () => useUIStore.getState().setActiveTab('WALLET'),
     },
     {
-      label: t('ศูนย์ช่วยเหลือและติดต่อเจ้าหน้าที่ (บริการ 24 ชม.)'),
-      desc: t('แจ้งปัญหาการใช้งาน ร้องเรียน หรือโทรสายด่วนบริการลูกค้า'),
+      label: t('ศูนย์ช่วยเหลือและติดต่อเจ้าหน้าที่'),
+      desc: t('แจ้งปัญหาการใช้งาน ร้องเรียน หรือโทรหาฝ่ายบริการลูกค้า'),
       icon: '💬',
       color: 'text-amber-400',
       onClick: () => setShowSupport(true),
@@ -604,7 +604,7 @@ const ProfileView: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-white">{t('ศูนย์ช่วยเหลือและบริการลูกค้า')}</h4>
-                  <p className="text-xs text-slate-400">{t('ติดต่อเจ้าหน้าที่ GoZipp ตลอด 24 ชั่วโมง')}</p>
+                  <p className="text-xs text-slate-400">{t('ติดต่อเจ้าหน้าที่ GoZipp')}</p>
                 </div>
               </div>
               <button
@@ -617,7 +617,7 @@ const ProfileView: React.FC = () => {
 
             <div className="space-y-2.5">
               <a
-                href="tel:021234567"
+                href="tel:0952387891"
                 className="bg-slate-900/90 hover:bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-3">
@@ -625,8 +625,8 @@ const ProfileView: React.FC = () => {
                     <Phone className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white block">{t('สายด่วนบริการลูกค้า')}</span>
-                    <span className="text-xs text-slate-400">{t('โทร: 02-123-4567 (โทรฟรี 24 ชม.)')}</span>
+                    <span className="text-xs font-bold text-white block">{t('ฝ่ายบริการลูกค้า')}</span>
+                    <span className="text-xs text-slate-400">{t('โทร: 095-238-7891')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
