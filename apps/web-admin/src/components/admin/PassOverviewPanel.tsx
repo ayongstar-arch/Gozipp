@@ -6,6 +6,7 @@ import { adminFetch } from '@/lib/adminApi';
 import { usePassCatalog, type PassOverview, type PassPackageRow } from '@/lib/passMode';
 import { useAdminStore } from '@/stores/adminStore';
 import PassPackageForm from './PassPackageForm';
+import TrialDaysForm from './TrialDaysForm';
 
 const EDITORS = ['ADMIN', 'FINANCE', 'SUPER_ADMIN'];
 
@@ -24,6 +25,7 @@ export default function PassOverviewPanel({ refreshKey = 0, embedded = false, on
   const [data, setData] = useState<PassOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PassPackageRow | 'new' | null>(null);
+  const [editingTrial, setEditingTrial] = useState(false);
   const [saved, setSaved] = useState<{ message: string; count: number }>({ message: '', count: 0 });
   const role = useAdminStore((s) => s.currentRole || s.adminUser?.role);
   const canEdit = Boolean(data) && EDITORS.includes(role ?? '');
@@ -57,7 +59,7 @@ export default function PassOverviewPanel({ refreshKey = 0, embedded = false, on
     ? [
         ['ยอดขายวันนี้', baht(data.salesBaht.today), `30 วันล่าสุด ${baht(data.salesBaht.last30Days)}`],
         ['ผู้โดยสารที่มี Pass', data.members.withPass.toLocaleString(), 'ซื้อ แลก หรือได้รับวันเพิ่ม'],
-        ['อยู่ในช่วงทดลอง', data.members.onTrial.toLocaleString(), `ฟรี ${rules.trialDays} วันหลังสมัคร`],
+        ['อยู่ในช่วงทดลอง', data.members.onTrial.toLocaleString(), `ผู้สมัครใหม่ได้ ${rules.trialDays} วัน`],
         ['หมดอายุแล้ว', data.members.expired.toLocaleString(), `เหลือเที่ยวฟรี ${rules.freeRidesPerMonth} เที่ยว/เดือน`],
       ]
     : [];
@@ -204,11 +206,37 @@ export default function PassOverviewPanel({ refreshKey = 0, embedded = false, on
           <Info className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           กติกาสิทธิ์ผู้โดยสาร:
         </span>
-        <span className="tabular-nums">ทดลองใช้ฟรี <strong className="text-emerald-300">{rules.trialDays} วัน</strong> หลังสมัคร</span>
+        <span className="inline-flex items-center gap-2 tabular-nums">
+          {rules.trialDays > 0
+            ? <span>ทดลองใช้ฟรี <strong className="text-emerald-300">{rules.trialDays} วัน</strong> หลังสมัคร</span>
+            : <span>ไม่มีช่วงทดลองฟรี</span>}
+          {canEdit && !editingTrial && (
+            <button
+              type="button"
+              aria-label="แก้ไขจำนวนวันทดลองฟรี"
+              onClick={() => setEditingTrial(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 px-3 font-semibold text-white hover:bg-white/5"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden /> แก้ไข
+            </button>
+          )}
+        </span>
         <span className="tabular-nums">ไม่มี Pass เรียกฟรี <strong className="text-sky-300">{rules.freeRidesPerMonth} เที่ยว/เดือน</strong></span>
         <span className="tabular-nums">นัดหมายล่วงหน้าสูงสุด <strong className="text-white">{rules.maxScheduledRides} เที่ยว</strong></span>
         <span className="tabular-nums">อัตราแลกแต้มปกติ <strong className="text-amber-300">{rules.pointsPerDay} แต้ม = 1 วัน</strong></span>
       </div>
+
+      {editingTrial && (
+        <TrialDaysForm
+          current={rules.trialDays}
+          onClose={() => setEditingTrial(false)}
+          onSaved={(message) => {
+            setEditingTrial(false);
+            setSaved((s) => ({ message, count: s.count + 1 }));
+            onChanged?.();
+          }}
+        />
+      )}
 
       {/* Compact Data Table for audit scanning */}
       <div className="overflow-x-auto rounded-2xl border border-white/10 bg-slate-950/60">

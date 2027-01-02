@@ -1100,6 +1100,15 @@ export class DatabaseMigrationService implements OnModuleInit {
          ON CONFLICT (id) DO NOTHING;`,
       );
     }
+    // Free-trial length over time. Empty = PASS_RULES.trialDays; each passenger uses the rule in force at sign-up.
+    await this.safeQuery(`
+      CREATE TABLE IF NOT EXISTS pass_trial_rules (
+        id SERIAL PRIMARY KEY,
+        days INTEGER NOT NULL CHECK (days BETWEEN 0 AND 365),
+        effective_from TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by VARCHAR(100)
+      );
+    `);
     // The admin's points -> days promotion: one row, absent until an admin saves it.
     await this.safeQuery(`
       CREATE TABLE IF NOT EXISTS pass_point_offer (

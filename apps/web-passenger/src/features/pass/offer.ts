@@ -1,7 +1,3 @@
-/** Marketing copy only; the API (PASS_RULES.trialDays) decides the real trial length. Keep them equal. */
-export const TRIAL_DAYS = 14;
-export const TRIAL_BADGE = `ใช้ฟรี ${TRIAL_DAYS} วัน`;
-
 const KEY = 'gozipp_selected_pass';
 
 /** Remembers the package picked on the landing page until the passenger has signed in. */

@@ -236,7 +236,7 @@ export default function OperationsDashboard() {
                 ยอดขายวันนี้ <strong className="text-emerald-400">฿{passOverview.salesBaht.today.toLocaleString()}</strong> •
                 30 วัน <strong className="text-white">฿{passOverview.salesBaht.last30Days.toLocaleString()}</strong> •
                 ผู้โดยสารมี Pass <strong className="text-white">{passOverview.members.withPass.toLocaleString()}</strong> คน •
-                ช่วงทดลองฟรี {passOverview.rules?.trialDays ?? 14} วัน <strong className="text-sky-300">{passOverview.members.onTrial.toLocaleString()}</strong> คน
+                อยู่ในช่วงทดลองฟรี <strong className="text-sky-300">{passOverview.members.onTrial.toLocaleString()}</strong> คน
               </p>
             </div>
           </div>

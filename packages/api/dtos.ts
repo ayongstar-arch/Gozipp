@@ -1,5 +1,5 @@
 import { TOPUP_PACKAGE_IDS } from './payments/topup-packages';
-import { MAX_DAYS_PER_REDEEM, PASS_PACKAGE_LIMITS } from './payments/pass-packages';
+import { MAX_DAYS_PER_REDEEM, MAX_TRIAL_DAYS, PASS_PACKAGE_LIMITS } from './payments/pass-packages';
 import { IsString, IsNumber, IsNotEmpty, IsOptional, IsEnum, Min, Max, IsBoolean, IsDateString, IsArray, Matches, Length, MaxLength, IsIn, IsInt, IsUUID, NotEquals, IsEmail } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { normalizeThaiMobileNumber } from './common/phone.util';
@@ -546,6 +546,13 @@ export class AdminPassPackageDto {
   @Min(0)
   @Max(9999)
   sortOrder: number;
+}
+
+export class AdminTrialDaysDto {
+  @IsInt({ message: 'จำนวนวันต้องเป็นจำนวนเต็ม' })
+  @Min(0)
+  @Max(MAX_TRIAL_DAYS, { message: `ทดลองฟรีได้ไม่เกิน ${MAX_TRIAL_DAYS} วัน` })
+  days: number;
 }
 
 export class AdminAdjustPassDto {

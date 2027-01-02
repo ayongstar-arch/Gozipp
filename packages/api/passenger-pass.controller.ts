@@ -3,7 +3,7 @@ import { AuthGuard, RolesGuard } from './common/guards';
 import { Roles } from './common/decorators';
 import { CreditService } from './credit.service';
 import { AuditLogService, AdminAction } from './common/audit-log.service';
-import { AdminAdjustPassDto, AdminPassPackageDto, AdminPointOfferDto, BuyPassDto, RedeemPointsDto } from './dtos';
+import { AdminAdjustPassDto, AdminPassPackageDto, AdminPointOfferDto, AdminTrialDaysDto, BuyPassDto, RedeemPointsDto } from './dtos';
 import { PassengerPassService } from './passenger-pass.service';
 
 @Controller('passenger/pass')
@@ -59,6 +59,25 @@ export class AdminPassController {
   @Roles('ADMIN', 'FINANCE', 'SUPER_ADMIN')
   updatePackage(@Param('id') id: string, @Body() body: AdminPassPackageDto, @Req() req: any) {
     return this.savePackage(id, body, req);
+  }
+
+  @Post('trial')
+  @Roles('ADMIN', 'FINANCE', 'SUPER_ADMIN')
+  async saveTrial(@Body() body: AdminTrialDaysDto, @Req() req: any) {
+    const { before, after } = await this.passes.saveTrialDays(body.days, req.user?.username || req.user?.id || 'ADMIN');
+    await this.audit.log(
+      {
+        actorId: req.user?.id,
+        actorRole: req.user?.role || req.user?.roles?.[0] || 'ADMIN',
+        action: AdminAction.CONFIG_CHANGED,
+        resourceType: 'PASS_TRIAL',
+        resourceId: 'trialDays',
+        metadata: { before, after },
+        ipAddress: req.ip,
+      },
+      { failClosed: true },
+    );
+    return { success: true, trialDays: after };
   }
 
   @Get('point-offer')

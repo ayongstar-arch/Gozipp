@@ -12,8 +12,11 @@ export const DEFAULT_PASS_PACKAGES = [
 /** Limits for admin edits. 20 baht is the smallest PromptPay charge Omise accepts. */
 export const PASS_PACKAGE_LIMITS = { minBaht: 20, maxBaht: 10000, maxDays: 365 };
 
+export const MAX_TRIAL_DAYS = 365;
+
 export const PASS_RULES = {
-  trialDays: 14, // counted from passengers.created_at, so it can never be claimed twice
+  // Until an admin sets another length (pass_trial_rules). Counted from passengers.created_at, so never claimed twice.
+  trialDays: 14,
   freeRidesPerMonth: 2, // without a pass, Bangkok calendar month; cancelled / unmatched rides do not count
   maxScheduledRides: 3,
   cancelLimit: 5,

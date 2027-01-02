@@ -538,6 +538,39 @@ db('a pass ride never takes or returns points, whatever the driver side asks for
 });
 
 const reminder = async (p) => (await passes.claimExpiryReminders()).find((r) => r.passengerId === p);
+db('admins change the trial length for later sign-ups only', async () => {
+  const { AdminTrialDaysDto } = require('../dist/dtos.js');
+  const errors = (d) => validateSync(plainToInstance(AdminTrialDaysDto, { days: d })).length;
+  assert.deepEqual([0, 14, 365].map(errors), [0, 0, 0]);
+  for (const bad of [-1, 366, 7.5, '7', null, undefined]) assert.ok(errors(bad), String(bad));
+
+  const [old, expired] = [await newPassenger(0), await newPassenger(20)];
+  try {
+    assert.deepEqual(await passes.saveTrialDays(30, 'fin'), { before: 14, after: 30 });
+    const long = await newPassenger(0);
+    assert.deepEqual([await days(long), await days(old), await days(expired)], [30, 14, 0]);
+    assert.equal((await passes.getCatalog()).trialDays, 30);
+    assert.equal((await passes.getAdminOverview()).rules.trialDays, 30);
+
+    await passes.saveTrialDays(0, 'fin'); // no trial at all: only the monthly free rides are left
+    const none = await newPassenger(0);
+    const s = await passes.getStatus(none);
+    assert.deepEqual([s.active, s.onTrial, s.daysLeft, s.freeRidesLeft], [false, false, 0, 2]);
+    assert.equal((await ride(none)).access, 'FREE');
+    assert.deepEqual([await days(long), await days(old)], [30, 14]);
+    assert.equal(await reminder(none), undefined);
+
+    // Days bought during a trial still start after that passenger's own trial.
+    await credits.settleOmiseCharge(chargeFor(await buy(long, 'S')));
+    assert.equal(await days(long), 44);
+
+    const count = async () => (await ds.query(`SELECT COUNT(*)::int AS n FROM pass_trial_rules`))[0].n;
+    const n = await count();
+    await passes.saveTrialDays(0, 'fin');
+    assert.equal(await count(), n); // saving the same number adds nothing
+  } finally { await ds.query(`DELETE FROM pass_trial_rules`); }
+});
+
 db('expiry reminder is claimed once per expiry date', async () => {
   const p = await newPassenger(40);
   await credits.settleOmiseCharge(chargeFor(await buy(p, 'MINI')));

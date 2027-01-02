@@ -7,7 +7,10 @@ export type RideAccess = 'PASS' | 'FREE';
 export type PassGrantSource = 'PURCHASE' | 'POINTS' | 'ADMIN' | 'REFERRAL' | 'SHARE';
 type Runner = { query: (sql: string, params?: any[]) => Promise<any> };
 
-const TRIAL_END = `(p.created_at + make_interval(days => ${PASS_RULES.trialDays}))`;
+/** Each passenger keeps the trial length that was in force when they signed up, whatever admins set later. */
+const TRIAL_END = `(p.created_at + make_interval(days => COALESCE(
+  (SELECT r.days FROM pass_trial_rules r WHERE r.effective_from <= p.created_at ORDER BY r.effective_from DESC, r.id DESC LIMIT 1),
+  ${PASS_RULES.trialDays})))`;
 const MONTH_START = `(date_trunc('month', NOW() AT TIME ZONE 'Asia/Bangkok') AT TIME ZONE 'Asia/Bangkok')`;
 /** A ride is reserved just before its trip row is saved; a reservation whose trip never appeared lapses. */
 const PENDING_SAVE = `(t.id IS NULL AND a.created_at > NOW() - INTERVAL '1 minute')`;
@@ -104,6 +107,14 @@ export const readPassPackages = (runner: Runner, all = false): Promise<PassPacka
     [all],
   );
 
+/** Free days a passenger signing up right now gets. 0 = no trial. */
+export const readTrialDays = async (runner: Runner): Promise<number> => {
+  const [row] = await runner.query(
+    `SELECT days FROM pass_trial_rules WHERE effective_from <= NOW() ORDER BY effective_from DESC, id DESC LIMIT 1`,
+  );
+  return row ? Number(row.days) : PASS_RULES.trialDays;
+};
+
 export interface PointOffer {
   name: string;
   points: number;
@@ -160,7 +171,7 @@ export class PassengerPassService {
       freeRidesPerMonth: PASS_RULES.freeRidesPerMonth,
       points: Math.max(0, Math.floor(Number(r?.points) || 0)),
       pointRate: { ...(await currentPointRate(this.dataSource)), maxDaysPerRedeem: MAX_DAYS_PER_REDEEM },
-      trialDays: PASS_RULES.trialDays,
+      trialDays: await readTrialDays(this.dataSource),
       packages: await readPassPackages(this.dataSource),
     };
   }
@@ -294,7 +305,7 @@ export class PassengerPassService {
         staff: daysBySource.ADMIN ?? 0,
         rewards: (daysBySource.REFERRAL ?? 0) + (daysBySource.SHARE ?? 0),
       },
-      rules: PASS_RULES,
+      rules: { ...PASS_RULES, trialDays: await readTrialDays(this.dataSource) },
     };
   }
 
@@ -324,7 +335,22 @@ export class PassengerPassService {
   /** What is on sale. Public: it holds prices only, nothing about any passenger. */
   async getCatalog() {
     if (!passengerPassEnabled()) return { enabled: false as const };
-    return { enabled: true as const, trialDays: PASS_RULES.trialDays, packages: await readPassPackages(this.dataSource) };
+    return { enabled: true as const, trialDays: await readTrialDays(this.dataSource), packages: await readPassPackages(this.dataSource) };
+  }
+
+  /** Applies to sign-ups from now on. Rows are only ever added, so earlier passengers' trials cannot move. */
+  async saveTrialDays(days: number, actor: string) {
+    return this.inTransaction(async (runner) => {
+      await runner.query(`LOCK TABLE pass_trial_rules IN SHARE ROW EXCLUSIVE MODE`);
+      const before = await readTrialDays(runner);
+      if (before !== days) {
+        await runner.query(
+          `INSERT INTO pass_trial_rules (days, effective_from, updated_by) VALUES ($1, clock_timestamp(), $2)`,
+          [days, actor],
+        );
+      }
+      return { before, after: days };
+    });
   }
 
   /**

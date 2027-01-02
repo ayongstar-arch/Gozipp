@@ -112,7 +112,6 @@ export const EN: Record<string, string> = {
   'จำนวนวันและแต้มต่อการแนะนำหนึ่งครั้งกำหนดโดยผู้ดูแลระบบ และอาจเปลี่ยนแปลงได้': 'The days and points per referral are set by GOZIPP and may change.',
   'การทุจริตเพื่อรับรางวัล จะถูกระงับบัญชีทันทีและยกเลิกรางวัลที่ได้รับทั้งหมด': 'Fraud to obtain rewards leads to account suspension and loss of those rewards.',
   'ผู้โดยสารใหม่': 'New passengers',
-  'ใช้ฟรี 14 วัน': '14 days free',
   'ลงทะเบียนใช้งาน': 'Sign up',
   'เริ่มนับทันทีที่ลงทะเบียน ไม่ต้องชำระเงินก่อน': 'Starts when you sign up. No payment needed.',
   'ซื้อ GOZIPP Pass หรือดูประวัติการเงิน': 'Buy GOZIPP Pass or see your payment history',

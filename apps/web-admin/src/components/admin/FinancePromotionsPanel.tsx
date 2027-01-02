@@ -456,7 +456,7 @@ export default function FinancePromotionsPanel() {
               {(passOverview?.members.withPass ?? 0).toLocaleString()} <span className="text-sm font-medium text-slate-400">คนมี Pass</span>
             </div>
             <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
-              ทดลองฟรี {passOverview?.rules?.trialDays ?? catalog.trialDays ?? 14} วัน: {(passOverview?.members.onTrial ?? 0).toLocaleString()} • หมดอายุ: {(passOverview?.members.expired ?? 0).toLocaleString()}
+              อยู่ในช่วงทดลองฟรี: {(passOverview?.members.onTrial ?? 0).toLocaleString()} • หมดอายุ: {(passOverview?.members.expired ?? 0).toLocaleString()}
             </div>
           </div>
         ) : (
