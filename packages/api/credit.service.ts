@@ -14,7 +14,7 @@ import { normalizePromptPayId, promptPayQrDataUrl, qrDataUrl } from './payments/
 import { omiseEnabled, createPromptPayCharge, retrieveCharge, verifyOmiseWebhookSignature, OmiseCharge } from './payments/omise';
 import {
   STRIPE_PAYEE_NAME, StripeError, StripePaymentIntent, StripeRefund, cancelStripeIntent, createStripePromptPay, refundStripeIntent,
-  retrieveStripeIntent, retrieveStripeRefund, stripeEnabled, stripeExpireMinutes, stripeKeyUsable, stripeSelected, verifyStripeWebhookSignature,
+  retrieveStripeIntent, retrieveStripeRefund, stripeEnabled, stripeExpireMinutes, stripeKeyUsable, stripeMoneyOverview, stripeSelected, verifyStripeWebhookSignature,
 } from './payments/stripe';
 
 const TABLE_WALLET = 'wallet';
@@ -1277,6 +1277,17 @@ export class CreditService {
   // ===================================================================
   // PHASE 3: ENTERPRISE ADMIN FINANCE, TOP-UPS, REFUNDS & RECONCILIATION
   // ===================================================================
+
+  /** Our own Stripe balance and bank transfers, for the finance page. Changes nothing. */
+  async stripeOverview() {
+    if (!stripeKeyUsable()) return { connected: false as const };
+    try {
+      return { connected: true as const, ...(await stripeMoneyOverview()) };
+    } catch (e: any) {
+      this.logger.warn(`Stripe overview failed: ${e?.message}`);
+      throw new ServiceUnavailableException('โหลดยอดจาก Stripe ไม่สำเร็จ กรุณาลองใหม่ หรือดูใน Stripe โดยตรง');
+    }
+  }
 
   async listAdminTopups(status?: string, limit = 50) {
     const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));

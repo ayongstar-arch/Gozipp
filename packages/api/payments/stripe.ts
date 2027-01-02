@@ -135,6 +135,43 @@ export async function refundStripeIntent(p: { intentId: string; paymentRef: stri
   }, `refund-${p.paymentRef}-${data.length}-${crypto.createHash('sha256').update(p.email).digest('hex').slice(0, 12)}`);
 }
 
+interface StripePayout {
+  id: string;
+  amount: number; // satang
+  currency: string;
+  status: 'pending' | 'in_transit' | 'paid' | 'failed' | 'canceled' | string;
+  arrival_date: number;
+  failure_message?: string | null;
+  destination?: { bank_name?: string | null; last4?: string | null } | string | null;
+}
+
+/** Read-only view of our own Stripe balance and the latest transfers to our bank (THB). */
+export async function stripeMoneyOverview() {
+  type Funds = Array<{ amount: number; currency: string }>;
+  const [balance, payouts] = await Promise.all([
+    call<{ available: Funds; pending: Funds }>('GET', '/balance'),
+    call<{ data: StripePayout[] }>('GET', '/payouts?limit=10&expand[]=data.destination'),
+  ]);
+  const baht = (funds: Funds) => funds.filter((f) => f.currency === 'thb').reduce((sum, f) => sum + f.amount, 0) / 100;
+  return {
+    testMode: isTestKey(secretKey()),
+    availableBaht: baht(balance.available),
+    pendingBaht: baht(balance.pending),
+    payouts: payouts.data.filter((p) => p.currency === 'thb').map((p) => {
+      const bank = p.destination && typeof p.destination === 'object' ? p.destination : null;
+      return {
+        id: p.id,
+        amountBaht: p.amount / 100,
+        status: p.status,
+        arrivalDate: new Date(p.arrival_date * 1000).toISOString(),
+        bankName: bank?.bank_name || null,
+        bankLast4: bank?.last4 || null,
+        failureMessage: p.failure_message || null,
+      };
+    }),
+  };
+}
+
 /** Verifies Stripe-Signature ("t=...,v1=..."): hex HMAC-SHA256 over "<t>.<raw body>" with the whsec_ secret. */
 export function verifyStripeWebhookSignature(
   rawBody: Buffer | string | undefined,

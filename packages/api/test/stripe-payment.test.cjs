@@ -49,6 +49,15 @@ global.fetch = async (url, init) => {
       intents.set(i.id, i);
       return reply(200, i);
     }
+    if (path === '/balance') return reply(200, { available: [{ amount: 12345, currency: 'thb' }, { amount: 999, currency: 'usd' }], pending: [{ amount: -50, currency: 'thb' }] });
+    if (path === '/payouts') {
+      assert.equal(init.method, 'GET'); // the admin page must never start a transfer
+      return reply(200, { data: [
+        { id: 'po_1', amount: 5000, currency: 'thb', status: 'paid', arrival_date: 1798848000, destination: { bank_name: 'TEST BANK', last4: '6789', routing_number: 'hidden' } },
+        { id: 'po_2', amount: 700, currency: 'thb', status: 'failed', arrival_date: 1798848000, destination: 'ba_1', failure_message: 'closed' },
+        { id: 'po_3', amount: 1, currency: 'usd', status: 'paid', arrival_date: 1798848000, destination: null },
+      ] });
+    }
     const [, kind, id, action] = path.split('/');
     if (kind === 'payment_intents') {
       const i = intents.get(id);
@@ -105,6 +114,23 @@ test('the refund form needs a real email and a reason', () => {
   const errs = (o) => validateSync(plainToInstance(AdminPaymentRefundDto, o), { whitelist: true, forbidNonWhitelisted: true }).length;
   assert.equal(errs({ email: 'a@example.com', reason: 'x' }), 0);
   for (const bad of [{ email: 'a', reason: 'x' }, { email: 'a@example.com' }, { email: 'a@example.com', reason: 'x', amount: 1 }]) assert.ok(errs(bad));
+});
+
+test('the finance overview shows THB only, and never more of the bank account than its last digits', async () => {
+  const svc = Object.assign(Object.create(CreditService.prototype), { logger: quiet });
+  const o = await svc.stripeOverview();
+  assert.deepEqual([o.connected, o.testMode, o.availableBaht, o.pendingBaht], [true, true, 123.45, -0.5]);
+  assert.deepEqual(o.payouts.map((p) => [p.id, p.amountBaht, p.status, p.bankLast4, p.failureMessage]),
+    [['po_1', 50, 'paid', '6789', null], ['po_2', 7, 'failed', null, 'closed']]);
+  assert.ok(!JSON.stringify(o).includes('hidden'));
+  await withEnv({ STRIPE_SECRET_KEY: '' }, async () => assert.deepEqual(await svc.stripeOverview(), { connected: false }));
+  for (const fault of [403, 500, 'lost']) await during(() => fault, () => assert.rejects(svc.stripeOverview(), status(503)));
+});
+
+test('only finance and super admins may open the Stripe overview', () => {
+  const { AdminController } = require('../dist/admin.controller.js');
+  const { ROLES_KEY } = require('../dist/common/guards.js');
+  assert.deepEqual(Reflect.getMetadata(ROLES_KEY || 'roles', AdminController.prototype.getStripeMoney), ['FINANCE', 'SUPER_ADMIN']);
 });
 
 // --- database ---

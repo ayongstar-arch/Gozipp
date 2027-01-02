@@ -29,6 +29,7 @@ import PointOfferForm from './PointOfferForm';
 import ReferralReportPanel from './ReferralReportPanel';
 import DriverRewardsPanel from './DriverRewardsPanel';
 import RefundPaymentModal from './RefundPaymentModal';
+import StripeMoneyCard from './StripeMoneyCard';
 import { useAdminStore } from '@/stores/adminStore';
 
 interface LedgerEntry {
@@ -588,6 +589,7 @@ export default function FinancePromotionsPanel() {
       )}
 
       {/* TAB 2: PASS PURCHASES / TOPUP VERIFICATION */}
+      {activeTab === 'topups' && <StripeMoneyCard refreshKey={refreshKey} />}
       {activeTab === 'topups' && (
         <div className="admin-glass rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">

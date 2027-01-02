@@ -549,6 +549,13 @@ export class AdminController {
     return { topups: items || [] };
   }
 
+  /** Read-only. The payout bank account itself is changed only in the Stripe Dashboard, behind Stripe's own 2FA. */
+  @Get('finance/stripe')
+  @Roles('FINANCE', 'SUPER_ADMIN')
+  async getStripeMoney() {
+    return this.creditService.stripeOverview();
+  }
+
   @Post('finance/topups/:paymentRef/verify')
   @Roles('ADMIN', 'FINANCE', 'SUPER_ADMIN')
   async verifyAdminTopup(
