@@ -243,7 +243,7 @@ export const EN: Record<string, string> = {
   'ศูนย์ช่วยเหลือและบริการลูกค้า': 'Help center & customer service',
   'ติดต่อเจ้าหน้าที่ GoZipp': 'Contact GoZipp support',
   'ฝ่ายบริการลูกค้า': 'Customer support',
-  'โทร: 095-238-7891': 'Call: 095-238-7891',
+  'โทร: 095-238-7891 (08:00–17:00 น.)': 'Call: 095-238-7891 (8:00 am–5:00 pm)',
   'แอดไลน์: @gozipp': 'LINE: @gozipp',
   'อีเมลสนับสนุน': 'Support email',
   'ความเป็นส่วนตัวและความปลอดภัย': 'Privacy & security',

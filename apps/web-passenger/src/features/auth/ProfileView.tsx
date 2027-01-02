@@ -626,7 +626,7 @@ const ProfileView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-bold text-white block">{t('ฝ่ายบริการลูกค้า')}</span>
-                    <span className="text-xs text-slate-400">{t('โทร: 095-238-7891')}</span>
+                    <span className="text-xs text-slate-400">{t('โทร: 095-238-7891 (08:00–17:00 น.)')}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-white" />
